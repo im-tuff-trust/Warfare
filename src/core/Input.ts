@@ -8,6 +8,9 @@ export class Input {
   private keys = new Set<string>();
   private pressedEdges = new Set<string>();
   private releasedEdges = new Set<string>();
+  /** Edges consumed once per rendered frame (UI-level actions), independent of sim ticks. */
+  private framePressed = new Set<string>();
+  private frameReleased = new Set<string>();
   private codeToActions = new Map<string, Action[]>();
   private mouseButtons = new Set<number>();
   private mousePressedEdges = new Set<number>();
@@ -73,6 +76,23 @@ export class Input {
     return false;
   }
 
+  /** Pressed since the last rendered frame (for frame-level actions like wheels and view toggle). */
+  pressedThisFrame(action: Action): boolean {
+    for (const code of DEFAULT_BINDINGS[action]) if (this.framePressed.has(code)) return true;
+    return false;
+  }
+
+  releasedThisFrame(action: Action): boolean {
+    for (const code of DEFAULT_BINDINGS[action]) if (this.frameReleased.has(code)) return true;
+    return false;
+  }
+
+  /** Call at the end of each rendered frame. */
+  endFrame() {
+    this.framePressed.clear();
+    this.frameReleased.clear();
+  }
+
   /** 0 = left, 2 = right. */
   mouseDown(button: number): boolean {
     return this.mouseButtons.has(button);
@@ -114,13 +134,17 @@ export class Input {
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.codeToActions.has(e.code) && this.pointerLocked) e.preventDefault();
     if (e.code === "Tab" || /^F[1-5]$/.test(e.code)) e.preventDefault();
-    if (!this.keys.has(e.code)) this.pressedEdges.add(e.code);
+    if (!this.keys.has(e.code)) {
+      this.pressedEdges.add(e.code);
+      this.framePressed.add(e.code);
+    }
     this.keys.add(e.code);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
     this.releasedEdges.add(e.code);
+    this.frameReleased.add(e.code);
   };
 
   private onBlur = () => {

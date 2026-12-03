@@ -330,6 +330,81 @@
   {
    "type": "box",
    "pos": [
+    -10,
+    0,
+    -60
+   ],
+   "size": [
+    2.6,
+    1.1,
+    0.8
+   ],
+   "color": "#8f8463",
+   "cover": true
+  },
+  {
+   "type": "box",
+   "pos": [
+    9,
+    0,
+    -66
+   ],
+   "size": [
+    2.6,
+    1.1,
+    0.8
+   ],
+   "color": "#8f8463",
+   "cover": true
+  },
+  {
+   "type": "box",
+   "pos": [
+    -3,
+    0,
+    -82
+   ],
+   "size": [
+    2.6,
+    1.1,
+    0.8
+   ],
+   "color": "#8f8463",
+   "cover": true
+  },
+  {
+   "type": "box",
+   "pos": [
+    14,
+    0,
+    -88
+   ],
+   "size": [
+    2.6,
+    1.1,
+    0.8
+   ],
+   "color": "#8f8463",
+   "cover": true
+  },
+  {
+   "type": "box",
+   "pos": [
+    -14,
+    0,
+    -112
+   ],
+   "size": [
+    2.6,
+    1.1,
+    0.8
+   ],
+   "color": "#8f8463",
+   "cover": true
+  },
+  {
+   "type": "box",
+   "pos": [
     6,
     0,
     -48
@@ -1165,7 +1240,8 @@
     -100
    ],
    "yaw": 0,
-   "stance": "crouch"
+   "stance": "crouch",
+   "hostile": "semiRifle"
   },
   {
    "pos": [
@@ -1174,6 +1250,16 @@
     -100
    ],
    "yaw": 0
+  },
+  {
+   "pos": [
+    8,
+    0,
+    -128
+   ],
+   "yaw": 0,
+   "stance": "crouch",
+   "hostile": "lmg"
   },
   {
    "pos": [
@@ -1210,7 +1296,8 @@
     0,
     -22
    ],
-   "yaw": 0.3
+   "yaw": 0.3,
+   "hostile": "smg"
   },
   {
    "pos": [

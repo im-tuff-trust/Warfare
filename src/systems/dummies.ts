@@ -3,15 +3,33 @@ import { BALANCE } from "../config/balance";
 import type { NationDef } from "../data/nations";
 import type { DummySpawn } from "../maps/loader";
 import { SoldierModel } from "../render/models";
-import { newEntityId, type Damageable, type World } from "../core/World";
+import { GROUPS, newEntityId, type Damageable, type World } from "../core/World";
+import { getWeapon, type WeaponDef } from "../data/weapons";
+import { randomInCone } from "./ballistics";
+import type { Combat } from "./combat";
+import { createWeaponState, updateWeapon, type WeaponState } from "./weaponState";
 import { applyInfantryHit, applyRawDamage, createHealth, speedMultiplierFromWounds, tickHealthEffects, type HitZone, type InfantryHealth } from "./damage";
 import { Hitboxes } from "./hitboxes";
 
-/** Passive enemy target for Milestone 2: stands or strafes, falls when killed, respawns. */
+const CENTRE_HEIGHT = { stand: 0.95, crouch: 0.7, prone: 0.2 } as const;
+const EYE_HEIGHT = { stand: 1.65, crouch: 1.1, prone: 0.3 } as const;
+const rand = ([a, b]: readonly number[]) => a + Math.random() * (b - a);
+
+/**
+ * Enemy target. Passive dummies stand or strafe; hostile ones (`spawn.hostile`) also shoot at the
+ * nearest visible enemy with poor accuracy, so squad cover and suppression can be tested (M3).
+ * They fall when killed and respawn.
+ */
 export class TargetDummy implements Damageable {
   readonly id = newEntityId();
   readonly team = 1;
-  readonly label = "Target";
+  readonly label: string;
+  private weapon: WeaponState | null = null;
+  private target: Damageable | null = null;
+  private thinkTimer = Math.random() * 0.3;
+  private burstLeft = 0;
+  private pauseLeft = rand(BALANCE.dummies.hostileBurstPauseSec);
+  private yaw: number;
   private health: InfantryHealth;
   private model: SoldierModel;
   private hitboxes: Hitboxes;
@@ -22,14 +40,24 @@ export class TargetDummy implements Damageable {
   private flash = 0;
 
   constructor(
-    world: World,
+    private world: World,
     nation: NationDef,
     private spawn: DummySpawn,
+    private combat?: Combat,
   ) {
+    this.yaw = spawn.yaw;
+    if (spawn.hostile) {
+      const def: WeaponDef = getWeapon(nation.weapons[spawn.hostile] ?? nation.weapons.semiRifle);
+      this.weapon = createWeaponState(def);
+      this.label = `Enemy ${def.name}`;
+    } else {
+      this.label = "Target";
+    }
     this.health = createHealth(BALANCE.dummies.health);
     this.origin = new THREE.Vector3(...spawn.pos);
     this.pos = this.origin.clone();
-    this.model = new SoldierModel(nation);
+    this.model = new SoldierModel(nation, spawn.hostile ? { highlight: 0xff2000 } : {});
+    if (this.weapon) this.model.setWeaponClass(this.weapon.def.class);
     this.model.setStance(spawn.stance ?? "stand");
     this.model.root.position.copy(this.pos);
     this.model.root.rotation.y = spawn.yaw;
@@ -45,7 +73,11 @@ export class TargetDummy implements Damageable {
   }
 
   centre(out: THREE.Vector3) {
-    return out.copy(this.pos).add(new THREE.Vector3(0, 0.9, 0));
+    return out.copy(this.pos).add(new THREE.Vector3(0, CENTRE_HEIGHT[this.spawn.stance ?? "stand"], 0));
+  }
+
+  private eye(out: THREE.Vector3) {
+    return out.copy(this.pos).add(new THREE.Vector3(0, EYE_HEIGHT[this.spawn.stance ?? "stand"], 0));
   }
 
   applyHit(zone: HitZone, damage: number) {
@@ -66,6 +98,60 @@ export class TargetDummy implements Damageable {
     this.hitboxes.setEnabled(false);
     this.model.setDead(true);
     this.model.root.position.copy(this.pos);
+  }
+
+  private updateHostile(dt: number) {
+    const w = this.weapon!;
+    // Infinite ammo for range targets.
+    if (w.reserve < w.def.magazine) w.reserve += w.def.magazine * 4;
+
+    this.thinkTimer -= dt;
+    if (this.thinkTimer <= 0) {
+      this.thinkTimer = 0.3;
+      this.target = this.findTarget();
+    }
+    let trigger = false;
+    const eye = this.eye(new THREE.Vector3());
+    if (this.target) {
+      const c = this.target.centre(new THREE.Vector3());
+      this.yaw = Math.atan2(-(c.x - eye.x), -(c.z - eye.z));
+      if (this.burstLeft > 0) {
+        this.burstLeft -= dt;
+        trigger = w.def.fireMode === "auto" || Math.random() < dt * 3;
+      } else {
+        this.pauseLeft -= dt;
+        if (this.pauseLeft <= 0) {
+          this.burstLeft = w.def.fireMode === "auto" ? rand([0.3, 0.7]) : rand([0.4, 1.2]);
+          this.pauseLeft = rand(BALANCE.dummies.hostileBurstPauseSec);
+        }
+      }
+    }
+    const shots = updateWeapon(w, dt, trigger);
+    for (let i = 0; i < shots && this.target; i++) {
+      const c = this.target.centre(new THREE.Vector3());
+      const dir = c.sub(eye).normalize();
+      const d = randomInCone(dir, w.def.spreadAimDeg + BALANCE.dummies.hostileExtraSpreadDeg);
+      const shot = new THREE.Vector3(d.x, d.y, d.z).normalize();
+      const muzzle = eye.clone().addScaledVector(shot, 0.7).add(new THREE.Vector3(0, -0.1, 0));
+      this.combat?.fire(this, w.def, eye, shot, muzzle, BALANCE.dummies.hostileDamageMult);
+    }
+  }
+
+  private findTarget(): Damageable | null {
+    const eye = this.eye(new THREE.Vector3());
+    let best: Damageable | null = null;
+    let bestD: number = BALANCE.dummies.hostileRangeM;
+    const c = new THREE.Vector3();
+    for (const d of this.world.allDamageables()) {
+      if (d.team === this.team || !d.isAlive()) continue;
+      const dist = d.centre(c).distanceTo(eye);
+      if (dist >= bestD) continue;
+      const dir = c.clone().sub(eye).divideScalar(dist);
+      if (this.world.raycast(eye, dir, dist - 0.3, GROUPS.cameraQuery)) continue;
+      best = d;
+      bestD = dist;
+    }
+    return best;
   }
 
   private revive() {
@@ -89,8 +175,10 @@ export class TargetDummy implements Damageable {
       if (this.spawn.moving.axis === "x") this.pos.x = this.origin.x + off;
       else this.pos.z = this.origin.z + off;
     }
-    this.hitboxes.follow(this.pos, this.spawn.yaw);
+    if (this.weapon) this.updateHostile(dt);
+    this.hitboxes.follow(this.pos, this.yaw);
     this.model.root.position.copy(this.pos);
+    this.model.root.rotation.y = this.yaw;
     this.flash = Math.max(0, this.flash - dt);
     this.model.root.scale.setScalar(this.flash > 0 ? 1.04 : 1);
   }

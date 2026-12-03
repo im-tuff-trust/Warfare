@@ -35,6 +35,8 @@ export class Combat {
   private rocketMat = new THREE.MeshStandardMaterial({ color: 0x3f4a2a });
   private listeners: HitListener[] = [];
   private tmp = new THREE.Vector3();
+  private tmpB = new THREE.Vector3();
+  private tmpC = new THREE.Vector3();
 
   constructor(
     private world: World,
@@ -50,7 +52,14 @@ export class Combat {
   }
 
   /** Fire one round from `origin` along unit `dir`. */
-  fire(shooter: Damageable, weapon: WeaponDef, origin: THREE.Vector3, dir: THREE.Vector3, muzzle: THREE.Vector3) {
+  fire(
+    shooter: Damageable,
+    weapon: WeaponDef,
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    muzzle: THREE.Vector3,
+    damageMult = 1,
+  ) {
     this.effects.muzzleFlash(muzzle);
     if (weapon.projectile === "rocket") {
       const mesh = new THREE.Mesh(this.rocketGeo, this.rocketMat);
@@ -72,14 +81,38 @@ export class Combat {
     const hit = this.world.raycast(origin, dir, max, undefined, { owner: shooter });
     const end = hit ? hit.point : this.tmp.copy(origin).addScaledVector(dir, max).clone();
     this.effects.tracer(muzzle, end);
+    this.suppressAlong(shooter, weapon, origin, end, hit?.hitbox?.owner);
     if (!hit) return;
     if (hit.hitbox) {
-      const dmg = damageAtDistance(weapon.damage, hit.distance, weapon.effectiveRangeM);
-      const result = hit.hitbox.owner.applyHit(hit.hitbox.zone, dmg, shooter.id);
+      const target = hit.hitbox.owner;
       this.effects.impact(hit.point, hit.normal, true);
-      if (result) this.emit({ attackerId: shooter.id, target: hit.hitbox.owner, result, distance: hit.distance, weapon });
+      if (!this.canDamage(shooter, target)) return;
+      target.noteThreat?.(origin, this.world.time);
+      const dmg = damageAtDistance(weapon.damage, hit.distance, weapon.effectiveRangeM) * damageMult;
+      const result = target.applyHit(hit.hitbox.zone, dmg, shooter.id);
+      if (result) this.emit({ attackerId: shooter.id, target, result, distance: hit.distance, weapon });
     } else {
       this.effects.impact(hit.point, hit.normal, false);
+    }
+  }
+
+  private canDamage(shooter: Damageable, target: Damageable): boolean {
+    return BALANCE.battle.friendlyFire || shooter.team !== target.team;
+  }
+
+  /** Near misses suppress enemies close to the bullet's path (README §3.6). */
+  private suppressAlong(shooter: Damageable, weapon: WeaponDef, a: THREE.Vector3, b: THREE.Vector3, skip?: Damageable) {
+    const radius = BALANCE.weapons.suppressionRadiusM;
+    const amount = weapon.suppression * (shooter.suppressionMult ?? 1);
+    const ab = this.tmpB.copy(b).sub(a);
+    const len2 = ab.lengthSq();
+    const c = this.tmpC;
+    for (const d of this.world.allDamageables()) {
+      if (d === skip || d === shooter || !d.addSuppression || d.team === shooter.team || !d.isAlive()) continue;
+      d.centre(c);
+      const t = len2 > 0 ? Math.max(0, Math.min(1, c.clone().sub(a).dot(ab) / len2)) : 0;
+      const dist = c.distanceTo(this.tmp.copy(a).addScaledVector(ab, t));
+      if (dist < radius) d.addSuppression(amount * (1 - dist / radius), a, this.world.time);
     }
   }
 
@@ -94,7 +127,7 @@ export class Combat {
       const hit = this.world.raycast(r.pos, dir, step, undefined, { owner: r.shooter });
       if (hit || r.life <= 0) {
         const at = hit ? hit.point : r.pos;
-        if (hit?.hitbox) {
+        if (hit?.hitbox && this.canDamage(r.shooter, hit.hitbox.owner)) {
           // Direct hit: full damage to that zone, plus splash to everyone nearby.
           const result = hit.hitbox.owner.applyHit(hit.hitbox.zone, r.weapon.damage, r.shooter.id);
           if (result)
@@ -118,6 +151,8 @@ export class Combat {
     for (const d of this.world.allDamageables()) {
       if (d === alreadyHit || !d.isAlive()) continue;
       const dist = d.centre(c).distanceTo(at);
+      if (dist < radius * 2 && d.team !== r.shooter.team) d.addSuppression?.(r.weapon.suppression, at, this.world.time);
+      if (!this.canDamage(r.shooter, d)) continue;
       const dmg = splashDamage(r.weapon.damage * 0.6, dist, radius);
       if (dmg <= 0) continue;
       const killed = d.applyExplosion(dmg, r.shooter.id);

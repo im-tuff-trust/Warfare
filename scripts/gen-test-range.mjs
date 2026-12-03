@@ -15,6 +15,9 @@ for (const [x, z] of crates) box(x, z, 1.2, 1.2, 1.2, "#6b5233", { cover: true }
 // Firing lane distance posts.
 for (const d of [25, 50, 100, 150, 200]) box(-20, -d, 0.3, 2.5, 0.3, "#d8d2c0", { label: `${d} m` });
 
+// Mid-field cover for the squad.
+for (const [x, z] of [[-10, -60], [9, -66], [-3, -82], [14, -88], [-14, -112]]) box(x, z, 2.6, 1.1, 0.8, "#8f8463", { cover: true });
+
 // Cover for some targets.
 box(6, -48, 3, 1, 0.8, "#8f8463", { cover: true });
 box(-6, -98, 3, 1, 0.8, "#8f8463", { cover: true });
@@ -54,12 +57,13 @@ const dummies = [
   { pos: [6, 0, -50], yaw: 0, stance: "crouch" },
   { pos: [-10, 0, -50], yaw: -0.4 },
   { pos: [0, 0, -75], yaw: 0, moving: { axis: "x", range: 12 } },
-  { pos: [-6, 0, -100], yaw: 0, stance: "crouch" },
+  { pos: [-6, 0, -100], yaw: 0, stance: "crouch", hostile: "semiRifle" },
   { pos: [5, 0, -100], yaw: 0 },
+  { pos: [8, 0, -128], yaw: 0, stance: "crouch", hostile: "lmg" },
   { pos: [0, 0, -150], yaw: 0, moving: { axis: "x", range: 15 } },
   { pos: [-4, 0, -200], yaw: 0 },
   { pos: [4, 0, -200], yaw: 0, stance: "prone" },
-  { pos: [-35, 0, -22], yaw: 0.3 },
+  { pos: [-35, 0, -22], yaw: 0.3, hostile: "smg" },
   { pos: [38, 0, -36], yaw: -0.5, stance: "crouch" },
 ];
 

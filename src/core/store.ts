@@ -20,10 +20,48 @@ export interface Settings {
   flightControls: "mouse" | "direct";
 }
 
-export interface Selection {
-  nation: NationId;
+export interface SquadSlotSelection {
   role: RoleId;
   fireMode: FireMode;
+}
+
+export interface Selection {
+  nation: NationId;
+  /** Commander first, then up to SQUAD_MAX_MEMBERS soldiers. */
+  squad: SquadSlotSelection[];
+}
+
+export interface SquadMemberHud {
+  slot: number;
+  role: string;
+  weapon: string;
+  fireMode: FireMode;
+  health: number;
+  maxHealth: number;
+  alive: boolean;
+  order: string | null;
+  controlled: boolean;
+  commander: boolean;
+  suppressed: boolean;
+}
+
+export interface WheelOption {
+  label: string;
+  sub?: string;
+  disabled?: boolean;
+}
+
+export interface WheelState {
+  kind: "order" | "squad";
+  title: string;
+  options: WheelOption[];
+  selected: number;
+}
+
+export interface Callout {
+  id: number;
+  speaker: string;
+  text: string;
 }
 
 export interface HudState {
@@ -48,8 +86,11 @@ export interface HudState {
   headshots: number;
   shotsFired: number;
   shotsHit: number;
+  squadKills: number;
   fps: number;
   respawnIn: number;
+  suppression: number;
+  damageFlash: number;
 }
 
 export interface HitMarker {
@@ -66,7 +107,7 @@ export interface FeedItem {
 }
 
 const SETTINGS_KEY = "ca44.settings.v1";
-const SELECTION_KEY = "ca44.selection.v1";
+const SELECTION_KEY = "ca44.selection.v2";
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -94,7 +135,16 @@ const defaultSettings: Settings = {
   flightControls: "mouse",
 };
 
-const defaultSelection: Selection = { nation: "usa", role: "regular", fireMode: "semi" };
+export const DEFAULT_SQUAD: SquadSlotSelection[] = [
+  { role: "regular", fireMode: "semi" },
+  { role: "regular", fireMode: "auto" },
+  { role: "heavy", fireMode: "auto" },
+  { role: "recon", fireMode: "semi" },
+  { role: "light", fireMode: "auto" },
+  { role: "heavy", fireMode: "semi" },
+];
+
+const defaultSelection: Selection = { nation: "usa", squad: DEFAULT_SQUAD };
 
 const defaultHud: HudState = {
   health: 100,
@@ -118,8 +168,11 @@ const defaultHud: HudState = {
   headshots: 0,
   shotsFired: 0,
   shotsHit: 0,
+  squadKills: 0,
   fps: 0,
   respawnIn: 0,
+  suppression: 0,
+  damageFlash: 0,
 };
 
 interface GameStore {
@@ -131,6 +184,12 @@ interface GameStore {
   hud: HudState;
   hitMarkers: HitMarker[];
   feed: FeedItem[];
+  squadHud: SquadMemberHud[];
+  wheel: WheelState | null;
+  callouts: Callout[];
+  setSquadHud: (s: SquadMemberHud[]) => void;
+  setWheel: (w: WheelState | null) => void;
+  pushCallout: (speaker: string, text: string) => void;
   setScreen: (s: Screen) => void;
   setPaused: (p: boolean) => void;
   setPointerLocked: (p: boolean) => void;
@@ -141,6 +200,19 @@ interface GameStore {
   pushFeed: (text: string) => void;
 }
 
+const VALID_ROLES = ["recon", "heavy", "light", "regular"];
+
+/** Saved data may come from an older schema or be hand-edited: repair anything invalid. */
+function sanitizeSelection(s: Selection): Selection {
+  const squad = DEFAULT_SQUAD.map((def, i) => {
+    const v = Array.isArray(s.squad) ? s.squad[i] : undefined;
+    if (!v || !VALID_ROLES.includes(v.role) || (v.fireMode !== "semi" && v.fireMode !== "auto")) return def;
+    return { role: v.role, fireMode: v.fireMode };
+  });
+  const nations = ["germany", "ussr", "uk", "france", "usa"];
+  return { nation: nations.includes(s.nation) ? s.nation : "usa", squad };
+}
+
 let nextId = 1;
 
 export const useGameStore = create<GameStore>((set) => ({
@@ -148,10 +220,20 @@ export const useGameStore = create<GameStore>((set) => ({
   paused: false,
   pointerLocked: false,
   settings: load(SETTINGS_KEY, defaultSettings),
-  selection: load(SELECTION_KEY, defaultSelection),
+  selection: sanitizeSelection(load(SELECTION_KEY, defaultSelection)),
   hud: defaultHud,
   hitMarkers: [],
   feed: [],
+  squadHud: [],
+  wheel: null,
+  callouts: [],
+  setSquadHud: (squadHud) => set({ squadHud }),
+  setWheel: (wheel) => set({ wheel }),
+  pushCallout: (speaker, text) => {
+    const id = nextId++;
+    set((st) => ({ callouts: [...st.callouts.slice(-2), { id, speaker, text }] }));
+    setTimeout(() => set((st) => ({ callouts: st.callouts.filter((x) => x.id !== id) })), 2500);
+  },
   setScreen: (screen) => set({ screen }),
   setPaused: (paused) => set({ paused }),
   setPointerLocked: (pointerLocked) => set({ pointerLocked }),

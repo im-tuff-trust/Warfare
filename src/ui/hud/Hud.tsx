@@ -38,6 +38,70 @@ function Feed() {
   );
 }
 
+function SquadPanel() {
+  const squad = useGameStore((s) => s.squadHud);
+  return (
+    <div className="squad-panel">
+      {squad.map((m) => (
+        <div key={m.slot} className={`member ${m.controlled ? "controlled" : ""} ${m.alive ? "" : "dead"}`}>
+          <span className="num">{m.slot}</span>
+          <div className="info">
+            <div className="name">
+              {m.commander && <span className="star">★</span>}
+              {m.role} <small>{m.weapon}</small>
+            </div>
+            <div className="track">
+              <div className="fill" style={{ width: `${(100 * m.health) / m.maxHealth}%`, background: m.health / m.maxHealth < 0.35 ? "#d84a3a" : "#7dbb5a" }} />
+            </div>
+          </div>
+          <span className="order">{m.alive ? (m.controlled ? "YOU" : m.order) : "KIA"}</span>
+          {m.suppressed && m.alive && <span className="sup">!</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Wheel() {
+  const wheel = useGameStore((s) => s.wheel);
+  if (!wheel) return null;
+  const n = wheel.options.length;
+  const R = 130;
+  return (
+    <div className="wheel">
+      <div className="wheel-title">{wheel.title}</div>
+      {wheel.options.map((o, i) => {
+        const a = (i / n) * Math.PI * 2;
+        const x = Math.sin(a) * R;
+        const y = -Math.cos(a) * R;
+        return (
+          <div
+            key={i}
+            className={`wheel-opt ${wheel.selected === i ? "sel" : ""} ${o.disabled ? "disabled" : ""}`}
+            style={{ transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))` }}
+          >
+            <b>{o.label}</b>
+            {o.sub && <small>{o.sub}</small>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Callouts() {
+  const callouts = useGameStore((s) => s.callouts);
+  return (
+    <div className="callouts">
+      {callouts.map((c) => (
+        <div key={c.id}>
+          <span>{c.speaker}:</span> “{c.text}”
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Bar({ value, max, color, label }: { value: number; max: number; color: string; label: string }) {
   return (
     <div className="bar">
@@ -57,13 +121,18 @@ export function Hud() {
 
   return (
     <div className="hud">
+      {hud.suppression > 0.05 && <div className="suppression" style={{ opacity: Math.min(1, hud.suppression * 1.3) }} />}
+      {hud.damageFlash > 0 && <div className="damage-flash" style={{ opacity: hud.damageFlash * 0.6 }} />}
       {hud.scoped ? <div className="scope" /> : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
       {lowHealth && hud.health > 0 && <div className="vignette" />}
       <HitMarkers />
       <Feed />
+      <SquadPanel />
+      <Callouts />
+      <Wheel />
 
       <div className="hud-tl">
-        <div>Kills {hud.kills} · Headshots {hud.headshots} · Accuracy {acc}%</div>
+        <div>Kills {hud.kills} · Headshots {hud.headshots} · Accuracy {acc}% · Squad kills {hud.squadKills}</div>
         <div className="dim">{hud.fps} FPS</div>
       </div>
 
@@ -99,8 +168,8 @@ export function Hud() {
 
       {hud.respawnIn > 0 && (
         <div className="death">
-          <h2>KIA</h2>
-          <p>Respawning in {Math.ceil(hud.respawnIn)}…</p>
+          <h2>SQUAD LOST</h2>
+          <p>Redeploying in {Math.ceil(hud.respawnIn)}…</p>
         </div>
       )}
     </div>

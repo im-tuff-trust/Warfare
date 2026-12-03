@@ -14,6 +14,9 @@ const CONTROLS: [string, string][] = [
   ["H", "Medkit"],
   ["B", "Binoculars (Recon)"],
   ["V", "1st / 3rd person"],
+  ["Hold Q", "Order wheel (aim at a soldier to order only them)"],
+  ["F1–F5", "Take Cover · Hold · Fire · Follow · Rush"],
+  ["1–6 / hold Tab", "Switch soldier"],
   ["Esc", "Pause"],
 ];
 
@@ -60,7 +63,7 @@ export function App() {
       {paused && (
         <div className="pause" onClick={() => gameRef.current?.requestPointerLock()}>
           <div className="pause-box" onClick={(e) => e.stopPropagation()}>
-            <h2>Proving Ground</h2>
+            <h2>Proving Ground — Squad</h2>
             <button className="deploy" onClick={() => gameRef.current?.requestPointerLock()}>
               Click to play
             </button>

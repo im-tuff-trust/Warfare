@@ -23,6 +23,8 @@ export interface DummySpawn {
   yaw: number;
   stance?: Stance;
   moving?: { axis: "x" | "z"; range: number };
+  /** If set, this dummy shoots back with its nation's weapon from this slot. */
+  hostile?: "semiRifle" | "smg" | "lmg";
 }
 
 export interface MapData {

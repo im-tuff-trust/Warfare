@@ -14,6 +14,8 @@ export const BALANCE = {
     ticketCostTank: 5,
     ticketCostPlane: 5,
     respawnDelaySec: 10,
+    /** DESIGN-NOTE: README §15 leaves friendly fire open; off by default so squad AI can't team-kill. */
+    friendlyFire: false,
   },
 
   squad: {
@@ -46,6 +48,33 @@ export const BALANCE = {
     armHitExtraSpreadDeg: 1.2,
     medkitHealFraction: 0.5,
     medkitUseSec: 2.0,
+    suppressionDecayPerSec: 0.25,
+    /** Spread multiplier at full suppression is 1 + this. */
+    suppressionSpreadMult: 1.5,
+  },
+
+  ai: {
+    thinkHz: 10,
+    /** Base enemy spotting range (Recon multiplies it). */
+    spotRangeM: 110,
+    turnRateRadPerSec: 5,
+    /** Aim error in degrees right after acquiring a target, settling to the minimum. */
+    aimErrorStartDeg: 2.5,
+    aimErrorMinDeg: 0.35,
+    aimSettleSec: 1.5,
+    reactionSec: [0.25, 0.6],
+    burstSec: [0.25, 0.55],
+    burstPauseSec: [0.35, 0.8],
+    semiExtraDelaySec: [0.2, 0.55],
+    /** Engage only inside effective range × this (Fire order ignores it). */
+    engageRangeMult: 1.6,
+    /** Suppression above which AI seeks cover on its own. */
+    suppressionCoverThreshold: 0.55,
+    selfCoverSec: 5,
+    coverSearchRadiusM: 15,
+    followSprintDistM: 9,
+    arriveRadiusM: 1.0,
+    areaFireSec: 8,
   },
 
   weapons: {
@@ -103,6 +132,11 @@ export const BALANCE = {
     respawnSec: 3,
     health: 100,
     strafeSpeed: 2.2,
+    /** Hostile dummies: detection range, reaction and accuracy penalty. */
+    hostileRangeM: 130,
+    hostileExtraSpreadDeg: 1.6,
+    hostileBurstPauseSec: [1.2, 2.6],
+    hostileDamageMult: 0.6,
   },
 } as const;
 

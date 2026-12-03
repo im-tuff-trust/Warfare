@@ -1,8 +1,45 @@
 import { NATIONS, NATION_IDS } from "../../data/nations";
 import { ROLES, ROLE_IDS, resolveLoadout } from "../../data/roles";
 import { getWeapon } from "../../data/weapons";
-import { useGameStore } from "../../core/store";
+import { DEFAULT_SQUAD, useGameStore, type SquadSlotSelection } from "../../core/store";
 import { NationMark } from "./NationMark";
+
+function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) {
+  const nation = useGameStore((s) => s.selection.nation);
+  const squad = useGameStore((s) => s.selection.squad);
+  const updateSelection = useGameStore((s) => s.updateSelection);
+  const set = (patch: Partial<SquadSlotSelection>) =>
+    updateSelection({ squad: squad.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
+  const l = resolveLoadout(nation, slot.role, slot.fireMode);
+  const weapons = [l.primary, l.secondary].filter(Boolean).map((id) => getWeapon(id!).name);
+
+  return (
+    <tr>
+      <td className="slot">
+        <b>{index + 1}</b> {index === 0 ? "Commander" : `Soldier`}
+      </td>
+      <td>
+        <div className="seg">
+          {ROLE_IDS.map((r) => (
+            <button key={r} className={slot.role === r ? "on" : ""} onClick={() => set({ role: r })} title={ROLES[r].description}>
+              {ROLES[r].name}
+            </button>
+          ))}
+        </div>
+      </td>
+      <td>
+        <div className="seg">
+          {(["semi", "auto"] as const).map((m) => (
+            <button key={m} className={slot.fireMode === m ? "on" : ""} onClick={() => set({ fireMode: m })}>
+              {m === "semi" ? "Semi" : "Auto"}
+            </button>
+          ))}
+        </div>
+      </td>
+      <td className="weapons">{weapons.join(" + ")}</td>
+    </tr>
+  );
+}
 
 export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
   const selection = useGameStore((s) => s.selection);
@@ -10,14 +47,12 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
   const updateSelection = useGameStore((s) => s.updateSelection);
   const updateSettings = useGameStore((s) => s.updateSettings);
   const nation = NATIONS[selection.nation];
-  const loadout = resolveLoadout(selection.nation, selection.role, selection.fireMode);
-  const weapons = [loadout.primary, loadout.secondary, loadout.pistol].filter(Boolean).map((id) => getWeapon(id!));
 
   return (
     <div className="menu" style={{ ["--accent" as string]: nation.themeColor }}>
       <header className="menu-header">
         <h1>Combined Arms '44</h1>
-        <p className="subtitle">Proving Ground · Milestone 2: Infantry basics</p>
+        <p className="subtitle">Proving Ground · Milestone 3: Squad command</p>
       </header>
 
       <section>
@@ -40,48 +75,32 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
         </div>
       </section>
 
-      <section className="row">
-        <div>
-          <h2>Role</h2>
-          <div className="cards small">
-            {ROLE_IDS.map((id) => (
-              <button
-                key={id}
-                className={`card ${selection.role === id ? "selected" : ""}`}
-                onClick={() => updateSelection({ role: id })}
-                title={ROLES[id].description}
-              >
-                <span>{ROLES[id].name}</span>
-                <small>{ROLES[id].description}</small>
-              </button>
+      <section>
+        <h2>
+          Squad loadout
+          <button className="link" onClick={() => updateSelection({ squad: DEFAULT_SQUAD })}>
+            reset
+          </button>
+        </h2>
+        <table className="squad-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Role</th>
+              <th>Fire mode</th>
+              <th>Weapons (+ {getWeapon(nation.weapons.pistol).name})</th>
+            </tr>
+          </thead>
+          <tbody>
+            {selection.squad.map((slot, i) => (
+              <SquadRow key={i} index={i} slot={slot} />
             ))}
-          </div>
-        </div>
-        <div>
-          <h2>Fire mode</h2>
-          <div className="cards small">
-            {(["semi", "auto"] as const).map((m) => (
-              <button
-                key={m}
-                className={`card ${selection.fireMode === m ? "selected" : ""}`}
-                onClick={() => updateSelection({ fireMode: m })}
-              >
-                <span>{m === "semi" ? "Semi-automatic" : "Automatic"}</span>
-              </button>
-            ))}
-          </div>
-          <h2>Loadout</h2>
-          <ul className="loadout">
-            {weapons.map((w) => (
-              <li key={w.id}>
-                <b>{w.name}</b>
-                <span>
-                  {w.class.replace("_", " ")} · {w.fireMode} · {w.magazine} rds · {w.effectiveRangeM} m
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+          </tbody>
+        </table>
+        <p className="hint">
+          Recon spots at 1.5× range and gets a scope in Semi mode · Heavy carries anti-tank in Semi, a light machine gun in Auto ·
+          Light is fastest · Regular is balanced.
+        </p>
       </section>
 
       <section className="row settings">

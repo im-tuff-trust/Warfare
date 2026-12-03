@@ -40,6 +40,12 @@ export interface Damageable {
   applyExplosion(damage: number, attackerId: number): boolean;
   /** World position of the centre of mass, for splash damage. */
   centre(out: THREE.Vector3): THREE.Vector3;
+  /** Multiplier on suppression this entity's shots cause (role-based). */
+  readonly suppressionMult?: number;
+  /** Optional: receives suppression from near misses. */
+  addSuppression?(amount: number, from: THREE.Vector3, time: number): void;
+  /** Optional: told where a hit came from. */
+  noteThreat?(from: THREE.Vector3, time: number): void;
 }
 
 export interface HitboxRef {

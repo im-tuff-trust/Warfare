@@ -42,6 +42,8 @@ export interface SoldierIntent {
   switchWeapon: number;
   medkit: boolean;
   binoculars: boolean;
+  /** AI only: set this stance directly instead of toggling. */
+  stance?: Stance;
   yaw: number;
   pitch: number;
   /** Optional camera ray used to find the aim point (third-person aiming). */
@@ -90,6 +92,13 @@ export class Soldier implements Damageable {
   sprinting = false;
   usingBinoculars = false;
   medkits: number;
+  /** 0..1, raised by near misses; widens spread and makes AI seek cover. */
+  suppression = 0;
+  /** Where the last suppressing fire came from. */
+  readonly lastThreat = new THREE.Vector3();
+  lastThreatTime = -Infinity;
+  /** Squad slot (1-based key) for display. */
+  slot = 1;
   /** Called for every round fired (camera recoil, view model kick, stats). */
   onFired?: (s: Soldier, recoilDeg: number) => void;
 
@@ -159,8 +168,34 @@ export class Soldier implements Damageable {
     return this.health.alive;
   }
 
+  get suppressionMult() {
+    return this.role.suppressionMult;
+  }
+
+  addSuppression(amount: number, from: THREE.Vector3, time: number) {
+    if (!this.health.alive) return;
+    this.suppression = Math.min(1, this.suppression + amount);
+    this.lastThreat.copy(from);
+    this.lastThreatTime = time;
+  }
+
+  /** Record a threat without suppression (e.g. after being hit). */
+  noteThreat(from: THREE.Vector3, time: number) {
+    this.lastThreat.copy(from);
+    this.lastThreatTime = time;
+  }
+
   centre(out: THREE.Vector3) {
     return out.copy(this.position).add(this.tmpA.set(0, this.height * 0.55, 0));
+  }
+
+  currentHeight() {
+    return this.height;
+  }
+
+  /** Change stance directly (used by AI and on switching control). */
+  forceStance(s: Stance) {
+    this.setStance(s);
   }
 
   eye(out: THREE.Vector3): THREE.Vector3 {
@@ -209,6 +244,7 @@ export class Soldier implements Damageable {
     else if (speed > 0.5) s *= W.spreadMoveMult;
     if (this.stance === "crouch") s *= W.spreadCrouchMult;
     if (this.stance === "prone") s *= W.spreadProneMult;
+    s *= 1 + this.suppression * BALANCE.infantry.suppressionSpreadMult;
     return s + this.weapon.bloomDeg + extraSpreadFromWounds(this.health);
   }
 
@@ -227,6 +263,8 @@ export class Soldier implements Damageable {
     this.pitch = intent.pitch;
 
     // ── Stance ──
+    this.suppression = Math.max(0, this.suppression - BALANCE.infantry.suppressionDecayPerSec * dt);
+    if (intent.stance) this.setStance(intent.stance);
     if (intent.toggleCrouch) this.setStance(this.stance === "crouch" ? "stand" : "crouch");
     if (intent.toggleProne) this.setStance(this.stance === "prone" ? "stand" : "prone");
 
@@ -356,6 +394,7 @@ export class Soldier implements Damageable {
     this.weaponIndex = 0;
     this.medkits = this.role.equipment.medkit ?? 0;
     this.stamina = BALANCE.infantry.staminaMax;
+    this.suppression = 0;
     this.position.set(pos.x, pos.y, pos.z);
     this.body.setTranslation(this.position, true);
     this.yaw = yaw;
@@ -394,6 +433,7 @@ export class Soldier implements Damageable {
       medkitProgress: this.medkitProgress(),
       legWounded: this.health.legSlowSec > 0,
       armWounded: this.health.armSwaySec > 0,
+      suppression: this.suppression,
     };
   }
 }

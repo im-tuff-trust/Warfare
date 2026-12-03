@@ -1,17 +1,21 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { BALANCE } from "../config/balance";
+import type { Action } from "../config/controls";
 import { NATIONS, NATION_IDS } from "../data/nations";
+import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType } from "../ai/tactics";
 import { buildMap, fetchMap } from "../maps/loader";
 import { Effects } from "../render/effects";
+import { SquadMarkers } from "../render/markers";
 import { ViewModel } from "../render/models";
 import { Combat } from "../systems/combat";
 import { TargetDummy } from "../systems/dummies";
-import { Soldier, emptyIntent, type SoldierIntent } from "../systems/infantry";
+import { emptyIntent, type Soldier, type SoldierIntent } from "../systems/infantry";
+import { Squad } from "../systems/squad";
 import { InfantryCameraRig } from "./Camera";
 import { Input } from "./Input";
-import { useGameStore } from "./store";
-import { World } from "./World";
+import { useGameStore, type SquadMemberHud, type WheelState } from "./store";
+import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
 function initRapier() {
@@ -19,9 +23,32 @@ function initRapier() {
   return rapierReady;
 }
 
+const ORDER_HOTKEYS: [Action, OrderType][] = [
+  ["orderTakeCover", "takeCover"],
+  ["orderHold", "hold"],
+  ["orderFire", "fire"],
+  ["orderFollow", "follow"],
+  ["orderRush", "rush"],
+];
+const ORDER_KEY_LABEL: Record<OrderType, string> = { takeCover: "F1", hold: "F2", fire: "F3", follow: "F4", rush: "F5" };
+const SOLDIER_KEYS: Action[] = ["soldier1", "soldier2", "soldier3", "soldier4", "soldier5", "soldier6"];
+const ORDER_RANGE_M = 400;
+/** Aiming at a squadmate closer than this targets an order at them alone. */
+const SINGLE_ORDER_RANGE_M = 30;
+const CALLOUT_COOLDOWN_SEC = 1.5;
+
+interface OpenWheel {
+  kind: "order" | "squad";
+  dx: number;
+  dy: number;
+  selected: number;
+  /** Order wheel: aimed squad member at the time Q was pressed. */
+  only?: Soldier;
+}
+
 /**
  * Owns the render loop and the fixed-step simulation (README §12.3).
- * Milestone 2 scope: one player soldier on a proving ground with target dummies.
+ * Milestone 3 scope: the player's squad on a proving ground with passive and hostile dummies.
  */
 export class Game {
   private renderer!: THREE.WebGLRenderer;
@@ -32,7 +59,8 @@ export class Game {
   private viewModel = new ViewModel();
   private effects!: Effects;
   private combat!: Combat;
-  private player!: Soldier;
+  private markers!: SquadMarkers;
+  private squad!: Squad;
   private dummies: TargetDummy[] = [];
   private spawn = { pos: new THREE.Vector3(), yaw: 0 };
   private sun?: THREE.DirectionalLight;
@@ -45,10 +73,20 @@ export class Game {
   private fpsTime = 0;
   private fps = 0;
   private respawnIn = 0;
-  private stats = { kills: 0, headshots: 0, shotsFired: 0, shotsHit: 0 };
+  /** True between a squad wipe and the redeploy. */
+  private redeploying = false;
+  private stats = { kills: 0, headshots: 0, shotsFired: 0, shotsHit: 0, squadKills: 0 };
   private intent: SoldierIntent = emptyIntent();
+  private wheel: OpenWheel | null = null;
+  private lastHealth = 0;
+  private damageFlash = 0;
+  private lastCallout = new Map<Soldier, number>();
 
   constructor(private container: HTMLElement) {}
+
+  private get player(): Soldier {
+    return this.squad.player;
+  }
 
   async start() {
     const store = useGameStore.getState();
@@ -68,39 +106,46 @@ export class Game {
     this.world = new World();
     this.effects = new Effects(this.world.scene);
     this.combat = new Combat(this.world, this.effects);
+    this.markers = new SquadMarkers(this.world.scene);
     this.world.scene.add(this.camera);
     this.camera.add(this.viewModel.root);
 
     const map = await fetchMap("test_range");
-    buildMap(this.world, map, quality);
+    const coverPoints = buildMap(this.world, map, quality);
+    const cover: CoverBox[] = coverPoints.map((c) => ({
+      x: c.position.x,
+      z: c.position.z,
+      halfX: c.halfX,
+      halfZ: c.halfZ,
+      height: c.height,
+    }));
     this.sun = this.world.scene.getObjectByName("sun") as THREE.DirectionalLight | undefined;
 
     const sel = store.selection;
     this.spawn.pos.set(...map.spawn.pos);
     this.spawn.yaw = map.spawn.yaw;
-    this.player = new Soldier(this.world, this.combat, {
-      nation: sel.nation,
-      role: sel.role,
-      fireMode: sel.fireMode,
-      team: 0,
-      position: this.spawn.pos,
-      yaw: this.spawn.yaw,
-      label: "You",
-    });
+    this.squad = new Squad(this.world, this.combat, sel.nation, sel.squad, this.spawn, cover);
+    this.squad.onCallout = (s, text) => this.callout(s, text);
+    for (const m of this.squad.members) {
+      m.onFired = (s, recoil) => {
+        if (s !== this.player) return;
+        this.rig.addRecoil(recoil);
+        this.viewModel.fired(0.5);
+        this.stats.shotsFired++;
+      };
+    }
     this.rig.yaw = this.spawn.yaw;
-    this.player.onFired = (_s, recoil) => {
-      this.rig.addRecoil(recoil);
-      this.viewModel.fired(0.5);
-      this.stats.shotsFired++;
-    };
+    this.lastHealth = this.player.health.health;
 
     // Dummies wear an enemy nation's colours (first nation that isn't the player's).
     const enemy = NATIONS[NATION_IDS.find((n) => n !== sel.nation) ?? "germany"];
-    for (const d of map.dummies) this.dummies.push(new TargetDummy(this.world, enemy, d));
+    for (const d of map.dummies) this.dummies.push(new TargetDummy(this.world, enemy, d, this.combat));
 
     this.combat.onHit((e) => {
+      const byMember = this.squad.members.some((m) => m.id === e.attackerId);
+      if (!byMember || this.squad.isMember(e.target)) return;
+      if (e.result.killed) this.stats.squadKills++;
       if (e.attackerId !== this.player.id) return;
-      if (e.target === this.player) return;
       this.stats.shotsHit++;
       if (e.result.killed) {
         this.stats.kills++;
@@ -122,6 +167,7 @@ export class Game {
       const st = useGameStore.getState();
       st.setPointerLocked(locked);
       st.setPaused(!locked);
+      if (!locked) this.closeWheel(false);
     };
 
     if (import.meta.env.DEV) Object.assign(window, { __game: this, __store: useGameStore });
@@ -145,6 +191,7 @@ export class Game {
     this.renderer?.dispose();
     this.renderer?.domElement.remove();
     this.world?.physics.free();
+    useGameStore.getState().setWheel(null);
   }
 
   private onResize = () => {
@@ -154,6 +201,13 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
+
+  private callout(s: Soldier, text: string) {
+    const now = this.world.time;
+    if ((this.lastCallout.get(s) ?? -Infinity) > now - CALLOUT_COOLDOWN_SEC) return;
+    this.lastCallout.set(s, now);
+    useGameStore.getState().pushCallout(`${s.slot} · ${s.role.name}`, text);
+  }
 
   private frame = (now: number) => {
     if (!this.running) return;
@@ -173,12 +227,16 @@ export class Game {
     const paused = store.paused;
     this.input.beginFrame();
 
-    // Mouse look runs per rendered frame for responsiveness.
+    // Mouse look runs per rendered frame for responsiveness. While a radial wheel is open the
+    // mouse moves the wheel selection instead of the camera.
     const { dx, dy } = this.input.consumeMouseDelta();
-    if (!paused && this.player.isAlive()) {
-      this.rig.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY, this.player.zoom());
+    if (!paused) {
+      if (this.wheel) this.moveWheel(dx, dy);
+      else if (this.player.isAlive()) {
+        this.rig.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY, this.player.zoom());
+      }
+      this.handleCommandInput();
     }
-    if (this.input.wasPressed("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
 
     if (!paused) {
       const step = 1 / BALANCE.physics.fixedStepHz;
@@ -195,23 +253,165 @@ export class Game {
     }
 
     this.render(dt);
+    this.input.endFrame();
   };
+
+  // ── Squad command input (frame-level) ──────────────────────────────────
+
+  private handleCommandInput() {
+    const inp = this.input;
+    if (inp.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
+    if (this.squad.aliveCount() === 0) return;
+
+    // Direct soldier switching: 1–6.
+    SOLDIER_KEYS.forEach((key, i) => {
+      if (inp.pressedThisFrame(key)) this.switchTo(i);
+    });
+
+    // Order hotkeys F1–F5 (aim at a squad member to order only them).
+    for (const [action, type] of ORDER_HOTKEYS) {
+      if (inp.pressedThisFrame(action)) this.issueOrder(type, this.aimedMember());
+    }
+
+    // Radial wheels: hold Q (orders) / hold Tab (squad).
+    if (!this.wheel && inp.pressedThisFrame("orderWheel")) this.openWheel("order", this.aimedMember());
+    if (!this.wheel && inp.pressedThisFrame("squadWheel")) this.openWheel("squad");
+    if (this.wheel?.kind === "order" && inp.releasedThisFrame("orderWheel")) this.closeWheel(true);
+    if (this.wheel?.kind === "squad" && inp.releasedThisFrame("squadWheel")) this.closeWheel(true);
+  }
+
+  private wheelState(): WheelState | null {
+    const w = this.wheel;
+    if (!w) return null;
+    if (w.kind === "order") {
+      return {
+        kind: "order",
+        title: w.only ? `Order ${w.only.slot} · ${w.only.role.name}` : "Squad order",
+        options: ORDER_TYPES.map((t) => ({ label: ORDER_LABELS[t], sub: ORDER_KEY_LABEL[t] })),
+        selected: w.selected,
+      };
+    }
+    return {
+      kind: "squad",
+      title: "Switch soldier",
+      options: this.squad.members.map((m, i) => ({
+        label: `${m.slot} · ${m.role.name}`,
+        sub: m.isAlive() ? `${m.weapon.def.name} · ${Math.ceil(m.health.health)} HP` : "KIA",
+        disabled: !m.isAlive() || i === this.squad.controlled,
+      })),
+      selected: w.selected,
+    };
+  }
+
+  private openWheel(kind: OpenWheel["kind"], only?: Soldier) {
+    this.wheel = { kind, dx: 0, dy: 0, selected: -1, only };
+    useGameStore.getState().setWheel(this.wheelState());
+  }
+
+  private moveWheel(dx: number, dy: number) {
+    const w = this.wheel!;
+    w.dx += dx;
+    w.dy += dy;
+    const len = Math.hypot(w.dx, w.dy);
+    if (len > 120) {
+      w.dx = (w.dx / len) * 120;
+      w.dy = (w.dy / len) * 120;
+    }
+    const count = w.kind === "order" ? ORDER_TYPES.length : this.squad.members.length;
+    const sel = wheelSector(w.dx, w.dy, count);
+    if (sel !== w.selected) {
+      w.selected = sel;
+      useGameStore.getState().setWheel(this.wheelState());
+    }
+  }
+
+  private closeWheel(apply: boolean) {
+    const w = this.wheel;
+    this.wheel = null;
+    useGameStore.getState().setWheel(null);
+    if (!w || !apply || w.selected < 0) return;
+    if (w.kind === "order") this.issueOrder(ORDER_TYPES[w.selected], w.only);
+    else this.switchTo(w.selected);
+  }
+
+  private switchTo(index: number) {
+    const prev = this.player;
+    if (!this.squad.switchTo(index)) return;
+    prev.aiming = false;
+    const p = this.player;
+    this.rig.yaw = p.yaw;
+    this.rig.pitch = p.pitch;
+    this.rig.recoilPitch = this.rig.recoilYaw = 0;
+    this.lastHealth = p.health.health;
+    useGameStore.getState().pushFeed(`Now controlling ${p.slot} · ${p.role.name} (${p.weapon.def.name})`);
+  }
+
+  /** Camera ray hit, ignoring the controlled soldier. */
+  private aimRay() {
+    const origin = this.camera.position.clone();
+    const dir = this.rig.forward(new THREE.Vector3());
+    return { origin, dir, hit: this.world.raycast(origin, dir, ORDER_RANGE_M, GROUPS.bulletQuery, { owner: this.player }) };
+  }
+
+  private aimedMember(): Soldier | undefined {
+    const owner = this.aimRay().hit?.hitbox?.owner;
+    if (!this.squad.isMember(owner) || !owner.isAlive() || owner === this.player) return undefined;
+    return owner.position.distanceTo(this.player.position) <= SINGLE_ORDER_RANGE_M ? owner : undefined;
+  }
+
+  private issueOrder(type: OrderType, only?: Soldier) {
+    const { origin, dir, hit } = this.aimRay();
+    let point: THREE.Vector3 | undefined;
+    let target: Damageable | undefined;
+    const owner = hit?.hitbox?.owner;
+    if (owner && owner.team !== this.player.team) {
+      target = owner;
+      point = owner.centre(new THREE.Vector3());
+    } else if (hit) {
+      point = hit.point.clone();
+    } else if (dir.y < -0.01) {
+      // Aiming at open ground beyond geometry: intersect the y = 0 plane.
+      const t = -origin.y / dir.y;
+      if (t < ORDER_RANGE_M) point = origin.clone().addScaledVector(dir, t);
+    }
+    if (type === "rush" && !point) {
+      point = this.player.position.clone().add(new THREE.Vector3(-Math.sin(this.rig.yaw), 0, -Math.cos(this.rig.yaw)).multiplyScalar(30));
+    }
+    // Movement orders target the ground under the aim point.
+    if (point && (type === "hold" || type === "rush")) point.y = 0;
+    if (type === "takeCover" || type === "follow") {
+      point = undefined;
+      target = undefined;
+    }
+    if (type === "hold" && !point) point = undefined;
+    if (type !== "fire") target = undefined;
+
+    const fb = this.squad.issue(type, point, target, only);
+    if (fb.members.length === 0) return;
+    this.markers.order(type, target ? undefined : point, target);
+    const who = only ? `${only.slot} · ${only.role.name}` : "Squad";
+    useGameStore.getState().pushFeed(`${who}: ${ORDER_LABELS[type]}${target ? ` → ${target.label}` : ""}`);
+  }
+
+  // ── Simulation ─────────────────────────────────────────────────────────
 
   private buildIntent(): SoldierIntent {
     const i = this.intent;
     const inp = this.input;
+    const wheelOpen = this.wheel !== null;
     i.moveZ = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
     i.moveX = (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
     i.sprint = inp.isDown("sprint");
     i.jump = inp.wasPressed("jump");
     i.toggleCrouch = inp.wasPressed("crouch");
     i.toggleProne = inp.wasPressed("prone");
-    i.aim = inp.mouseDown(2);
-    i.trigger = inp.mouseDown(0) || inp.mousePressed(0);
+    i.aim = inp.mouseDown(2) && !wheelOpen;
+    i.trigger = (inp.mouseDown(0) || inp.mousePressed(0)) && !wheelOpen;
     i.reload = inp.wasPressed("reload");
-    i.switchWeapon = inp.wheelSteps();
+    i.switchWeapon = wheelOpen ? 0 : inp.wheelSteps();
     i.medkit = inp.wasPressed("medkit");
     i.binoculars = inp.isDown("binoculars");
+    i.stance = undefined;
     i.yaw = this.rig.aimYaw();
     i.pitch = this.rig.aimPitch();
     i.aimOrigin = this.camera.position.clone();
@@ -220,14 +420,18 @@ export class Game {
   }
 
   private tick(dt: number) {
-    if (this.player.isAlive()) {
-      this.player.update(dt, this.buildIntent());
+    if (!this.redeploying) {
+      if (this.player.isAlive()) this.player.update(dt, this.buildIntent());
+      this.squad.updateAI(dt);
     } else {
       this.respawnIn -= dt;
       if (this.respawnIn <= 0) {
-        this.player.respawn(this.spawn.pos, this.spawn.yaw);
+        this.redeploying = false;
+        this.squad.respawn(this.spawn);
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
+        this.lastHealth = this.player.health.health;
+        useGameStore.getState().pushFeed("Squad redeployed");
       }
     }
     for (const d of this.dummies) d.update(dt);
@@ -235,33 +439,54 @@ export class Game {
     this.world.step(dt);
     this.input.endTick();
 
-    if (!this.player.isAlive() && this.respawnIn <= 0) {
-      this.respawnIn = BALANCE.battle.respawnDelaySec;
-      useGameStore.getState().pushFeed("You were killed. Respawning…");
+    if (!this.redeploying) {
+      const prev = this.player;
+      const r = this.squad.handleDeaths();
+      if (r.switched) {
+        this.rig.yaw = this.player.yaw;
+        this.rig.pitch = this.player.pitch;
+        this.lastHealth = this.player.health.health;
+        useGameStore.getState().pushFeed(`${prev.slot} · ${prev.role.name} is down — now controlling ${this.player.slot} · ${this.player.role.name}`);
+      }
+      if (r.wiped) {
+        this.redeploying = true;
+        this.respawnIn = BALANCE.battle.respawnDelaySec;
+        this.closeWheel(false);
+        useGameStore.getState().pushFeed("Squad wiped out. Redeploying…");
+      }
     }
+
+    // Damage feedback for the controlled soldier.
+    const hp = this.player.health.health;
+    if (hp < this.lastHealth - 0.5) this.damageFlash = 1;
+    this.lastHealth = hp;
+    this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
   }
+
+  // ── Rendering & HUD ────────────────────────────────────────────────────
 
   private render(dt: number) {
     const p = this.player;
     this.camera.updateMatrixWorld();
     this.rig.setZoom(p.zoom());
     const eye = p.eye(new THREE.Vector3());
-    if (!p.isAlive()) {
-      eye.y = p.position.y + 0.4;
-    }
+    if (!p.isAlive()) eye.y = p.position.y + 0.4;
     this.rig.update(dt, eye, this.world);
 
     const firstPerson = !this.rig.thirdPerson;
-    p.model.setVisible(!firstPerson || !p.isAlive());
+    for (const m of this.squad.members) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
     this.viewModel.root.visible = firstPerson && p.isAlive() && !p.isScoped();
     this.viewModel.setWeaponClass(p.weapon.def.class);
     this.viewModel.update(dt, p.aiming, p.movingAmount(), this.world.time, p.weapon.reloading ? 1 : 0);
 
+    const commander = this.squad.commander >= 0 ? this.squad.members[this.squad.commander] : null;
+    this.markers.syncTags(this.squad.members, p, commander);
+    this.markers.update(dt);
+
     if (this.sun) {
       // Keep the shadow frustum centred on the player.
-      const off = new THREE.Vector3(60, 90, 40);
       this.sun.target.position.copy(p.position);
-      this.sun.position.copy(p.position).add(off);
+      this.sun.position.copy(p.position).add(new THREE.Vector3(60, 90, 40));
     }
 
     this.effects.update(dt);
@@ -270,13 +495,32 @@ export class Game {
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 1 / 20;
-      useGameStore.getState().setHud({
+      const store = useGameStore.getState();
+      store.setHud({
         ...p.hud(),
         ...this.stats,
         thirdPerson: this.rig.thirdPerson,
         fps: this.fps,
-        respawnIn: p.isAlive() ? 0 : Math.max(0, this.respawnIn),
+        respawnIn: this.redeploying ? Math.max(0.01, this.respawnIn) : 0,
+        damageFlash: this.damageFlash,
       });
+      store.setSquadHud(this.squadHud());
     }
+  }
+
+  private squadHud(): SquadMemberHud[] {
+    return this.squad.members.map((m, i) => ({
+      slot: m.slot,
+      role: m.role.name,
+      weapon: m.weapon.def.name,
+      fireMode: m.weapon.def.fireMode,
+      health: m.health.health,
+      maxHealth: m.health.maxHealth,
+      alive: m.isAlive(),
+      order: this.squad.orderOf(i) ? ORDER_LABELS[this.squad.orderOf(i)!] : null,
+      controlled: i === this.squad.controlled,
+      commander: i === this.squad.commander,
+      suppressed: m.suppression > 0.4,
+    }));
   }
 }
