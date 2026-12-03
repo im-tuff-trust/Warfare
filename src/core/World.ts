@@ -134,6 +134,27 @@ export class World {
     this.hitboxes.delete(collider.handle);
   }
 
+  /** Smoke screens that block sight (not bullets). */
+  private smokes: { pos: THREE.Vector3; radius: number; until: number }[] = [];
+
+  addSmoke(pos: THREE.Vector3, radius: number, durationSec: number) {
+    this.smokes.push({ pos: pos.clone(), radius, until: this.time + durationSec });
+  }
+
+  /** True if smoke hides `b` from `a`. */
+  smokeBlocks(a: THREE.Vector3, b: THREE.Vector3): boolean {
+    if (this.smokes.length === 0) return false;
+    this.smokes = this.smokes.filter((s) => s.until > this.time);
+    const ab = b.clone().sub(a);
+    const len2 = ab.lengthSq();
+    for (const s of this.smokes) {
+      const t = len2 > 0 ? Math.max(0, Math.min(1, s.pos.clone().sub(a).dot(ab) / len2)) : 0;
+      const closest = a.clone().addScaledVector(ab, t);
+      if (closest.distanceTo(s.pos) < s.radius) return true;
+    }
+    return false;
+  }
+
   addDamageable(d: Damageable) {
     this.damageables.add(d);
   }

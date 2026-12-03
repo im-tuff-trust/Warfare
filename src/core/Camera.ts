@@ -120,6 +120,8 @@ export class TankCameraRig {
   slotYaw = 0;
   slotPitch = 0;
   gunnerZoom: number = BALANCE.tank.gunnerZoom[0];
+  /** Gunner sight zoom limits (improved optics raise the maximum). */
+  zoomRange: [number, number] = [BALANCE.tank.gunnerZoom[0], BALANCE.tank.gunnerZoom[1]];
   /** A knocked-out gunner reduces sight magnification (README §4.4). */
   zoomMult = 1;
   private shake = 0;
@@ -150,7 +152,7 @@ export class TankCameraRig {
   }
 
   zoomStep(dir: number) {
-    const [lo, hi] = BALANCE.tank.gunnerZoom;
+    const [lo, hi] = this.zoomRange;
     this.gunnerZoom = Math.max(lo, Math.min(hi, this.gunnerZoom * (dir < 0 ? 1.25 : 0.8)));
   }
 

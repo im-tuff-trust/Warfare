@@ -156,6 +156,21 @@ export const BALANCE = {
     coaxSpreadDeg: 0.6,
   },
 
+  /** Garage modules (README §4.2). */
+  modules: {
+    /** Top speed and acceleration scale with (base mass / loaded mass) ^ this. */
+    weightSpeedExponent: 0.8,
+    weightAccelExponent: 1.0,
+    coaxUpgradeMagazine: 250,
+    coaxUpgradeReserveMult: 1.5,
+    coaxUpgradeRpmMult: 1.2,
+    pintleArcDeg: 360,
+    smokeDurationSec: 18,
+    smokeRadiusM: 6,
+    smokeDistanceM: 14,
+    rocketMaxLifeSec: 6,
+  },
+
   /** Crew & component damage (README §4.4). */
   tankDamage: {
     crewHealth: 100,
@@ -191,9 +206,9 @@ export const BALANCE = {
     repairSec: 15,
     /** Bailed crew within this range climb back in when the tank is re-entered. */
     recrewRangeM: 30,
-    /** DESIGN-NOTE: until M6 modules, every tank carries one extinguisher and a spare parts kit. */
-    defaultExtinguishers: 1,
-    defaultRepairKits: 2,
+    /** Without the Garage's extinguisher / spare parts modules a tank carries none. */
+    defaultExtinguishers: 0,
+    defaultRepairKits: 0,
     hullMgRangeM: 250,
     hullMgArcDeg: 25,
     /** Spotting range multiplier while buttoned up (README: −60%). */

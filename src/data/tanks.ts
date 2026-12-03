@@ -193,6 +193,10 @@ export const TANKS: TankDef[] = [
 
 const BY_ID = new Map(TANKS.map((d) => [d.id, d]));
 
+export function findTank(id: string): TankDef | undefined {
+  return BY_ID.get(id);
+}
+
 export function getTank(id: string): TankDef {
   const d = BY_ID.get(id);
   if (!d) throw new Error(`Unknown tank id: ${id}`);

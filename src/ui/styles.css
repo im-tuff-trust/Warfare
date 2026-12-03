@@ -177,3 +177,29 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .minimap { position: absolute; right: 22px; top: 18px; width: 180px; height: 180px; border-radius: 50%; background: rgba(30,36,24,0.72); border: 2px solid rgba(220,210,180,0.45); overflow: hidden; }
 .minimap.offline { display: flex; align-items: center; justify-content: center; color: #d84a3a; font-size: 12px; letter-spacing: 2px; text-align: center; }
 .minimap svg { position: absolute; inset: 0; }
+
+/* M6: deploy choice & garage */
+.deploy-as .card { min-width: 190px; }
+.deploy-as .card .icon { font-size: 26px; }
+.card:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+.garage { display: flex; gap: 16px; align-items: flex-start; }
+.tank-list { display: flex; flex-direction: column; gap: 6px; width: 260px; flex: none; }
+.tank-card { text-align: left; padding: 8px 10px; background: rgba(0,0,0,0.35); border: 1px solid #3d3a2e; color: inherit; cursor: pointer; }
+.tank-card b { display: block; font-size: 14px; }
+.tank-card small { color: #a59d86; font-size: 11px; }
+.tank-card.selected { border-color: var(--accent); background: rgba(0,0,0,0.6); box-shadow: 0 0 0 1px var(--accent) inset; }
+.tank-detail { flex: 1; min-width: 0; }
+.tank-detail h3 { margin: 0 0 6px; font-size: 16px; }
+.tank-detail h3 small { color: #a59d86; font-weight: normal; margin-left: 6px; }
+.tank-detail .stats { border-collapse: collapse; font-size: 13px; margin-bottom: 12px; }
+.tank-detail .stats td { padding: 2px 12px 2px 0; }
+.tank-detail .stats td:first-child { color: #a59d86; }
+.tank-detail .stats em { color: #d8c25a; font-style: normal; }
+.module-cat h4 { margin: 8px 0 4px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #a59d86; }
+.modules { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+.module { text-align: left; padding: 6px 8px; background: rgba(0,0,0,0.35); border: 1px solid #3d3a2e; color: inherit; cursor: pointer; position: relative; }
+.module b { display: block; font-size: 13px; padding-right: 44px; }
+.module small { display: block; color: #a59d86; font-size: 11px; line-height: 1.3; }
+.module em { position: absolute; right: 8px; top: 6px; font-style: normal; font-size: 11px; color: #d8c25a; }
+.module.on { border-color: var(--accent); background: rgba(60,70,30,0.6); }
+.module:disabled { opacity: 0.35; cursor: not-allowed; }

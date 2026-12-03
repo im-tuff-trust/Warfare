@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { NationDef } from "../data/nations";
 import type { TankDef, TankDims } from "../data/tanks";
+import type { ModuleVisual } from "../data/tankModules";
 
 /** Canvas-drawn nation marking (military markings only, README §7). */
 function markingTexture(nation: NationDef): THREE.Texture {
@@ -81,6 +82,8 @@ export class TankModel {
     readonly def: TankDef,
     readonly dims: TankDims,
     nation: NationDef,
+    visuals: readonly ModuleVisual[] = [],
+    gunLengthMult = 1,
   ) {
     const [hw, hh, hl] = dims.hull;
     const [tw, th, tl] = dims.turret;
@@ -156,9 +159,11 @@ export class TankModel {
     this.gun.position.set(0, -th * 0.05, -tl / 2 - 0.2);
     this.turret.add(this.gun);
     const r = 0.05 + def.mainGun.caliberMm / 1400;
-    const barrel = add(this.gun, new THREE.CylinderGeometry(r, r * 1.15, dims.gunLength, 10), metal, 0, 0, -dims.gunLength / 2);
+    const gunLength = dims.gunLength * gunLengthMult;
+    const barrel = add(this.gun, new THREE.CylinderGeometry(r, r * 1.15, gunLength, 10), metal, 0, 0, -gunLength / 2);
     barrel.rotation.x = Math.PI / 2;
-    this.muzzle.position.set(0, 0, -dims.gunLength - 0.1);
+    if (gunLengthMult > 1) add(this.gun, new THREE.CylinderGeometry(r * 1.6, r * 1.6, 0.35, 10), metal, 0, 0, -gunLength + 0.15).rotation.x = Math.PI / 2;
+    this.muzzle.position.set(0, 0, -gunLength - 0.1);
     this.gun.add(this.muzzle);
 
     // Hatch + commander figure.
@@ -178,6 +183,98 @@ export class TankModel {
     hatchBase.add(this.commander);
     this.cupola.position.set(0, 0.62, 0);
     this.commander.add(this.cupola);
+
+    this.addModules(visuals, add, { paint, dark, metal }, hatchBase);
+  }
+
+  /** Placeholder shapes for installed Garage modules (README §4.2). */
+  private addModules(
+    visuals: readonly ModuleVisual[],
+    add: (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => THREE.Mesh,
+    mats: { paint: THREE.Material; dark: THREE.Material; metal: THREE.Material },
+    hatchBase: THREE.Object3D,
+  ) {
+    const [hw, hh, hl] = this.dims.hull;
+    const [tw, th, tl] = this.dims.turret;
+    const tracks = this.dims.trackWidth;
+    const sand = new THREE.MeshStandardMaterial({ color: 0x9c8a62, roughness: 1 });
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x8d8b84, roughness: 1 });
+    const olive = new THREE.MeshStandardMaterial({ color: 0x4a4f36, roughness: 0.8 });
+    const red = new THREE.MeshStandardMaterial({ color: 0xa8372a, roughness: 0.7 });
+    const frontZ = -hl / 2;
+    const deckY = this.hullY + hh / 2;
+    for (const v of new Set(visuals)) {
+      switch (v) {
+        case "trackLinks":
+          for (let i = 0; i < 4; i++) add(this.root, new THREE.BoxGeometry(hw * 0.6, 0.1, 0.22), mats.dark, 0, this.hullY + hh * 0.05 + i * 0.12 - 0.2, frontZ - 0.25 + i * 0.07).rotation.x = -0.9;
+          add(this.turret, new THREE.BoxGeometry(tw * 0.7, 0.1, 0.24), mats.dark, 0, th * 0.25, -tl / 2 - 0.04);
+          break;
+        case "sandbags":
+          for (let i = 0; i < 5; i++) add(this.root, new THREE.BoxGeometry(0.5, 0.25, 0.35), sand, -hw * 0.3 + i * hw * 0.15, this.hullY + hh * 0.2, frontZ + 0.2);
+          for (const side of [-1, 1]) add(this.root, new THREE.BoxGeometry(0.35, 0.3, hl * 0.6), sand, side * (hw / 2 - 0.1), deckY + 0.1, 0);
+          break;
+        case "spacedPlates":
+          for (const side of [-1, 1]) add(this.turret, new THREE.BoxGeometry(0.05, th * 0.85, tl * 0.85), mats.paint, side * (tw / 2 + 0.14), 0, 0.05);
+          break;
+        case "skirts":
+          for (const side of [-1, 1]) add(this.root, new THREE.BoxGeometry(0.04, hh * 0.55, hl * 0.85), mats.paint, side * (hw / 2 + 0.12), this.hullY + hh * 0.05, 0);
+          break;
+        case "concrete":
+          add(this.root, new THREE.BoxGeometry(hw - tracks * 2, hh * 0.8, 0.3), concrete, 0, this.hullY + hh * 0.05, frontZ - 0.32).rotation.x = -0.9;
+          break;
+        case "pintle": {
+          const mg = new THREE.Group();
+          mg.position.set(0.32, 0.35, 0);
+          add(mg, new THREE.CylinderGeometry(0.025, 0.025, 0.4, 6), mats.metal, 0, -0.15, 0);
+          add(mg, new THREE.BoxGeometry(0.08, 0.1, 0.5), mats.metal, 0, 0.05, -0.1);
+          add(mg, new THREE.CylinderGeometry(0.02, 0.02, 0.5, 6), mats.metal, 0, 0.06, -0.5).rotation.x = Math.PI / 2;
+          hatchBase.add(mg);
+          break;
+        }
+        case "coaxUpgrade":
+          add(this.turret, new THREE.BoxGeometry(0.2, 0.18, 0.3), olive, tw * 0.25, -th * 0.15, -tl / 2 + 0.05);
+          break;
+        case "hullMg":
+          add(this.root, new THREE.SphereGeometry(0.14, 8, 6), mats.metal, hw * 0.22, this.hullY + hh * 0.3, frontZ - 0.05);
+          add(this.root, new THREE.CylinderGeometry(0.025, 0.025, 0.45, 6), mats.metal, hw * 0.22, this.hullY + hh * 0.3, frontZ - 0.3).rotation.x = Math.PI / 2;
+          break;
+        case "rocketRails":
+          for (const side of [-1, 1])
+            for (let i = 0; i < 2; i++) add(this.turret, new THREE.CylinderGeometry(0.07, 0.07, 1.4, 8), olive, side * (tw / 2 + 0.25), -th * 0.1 + i * 0.18, -0.2).rotation.x = Math.PI / 2;
+          break;
+        case "calliope": {
+          const rack = new THREE.Group();
+          rack.position.set(0, th / 2 + 0.55, -0.1);
+          for (let x = 0; x < 6; x++)
+            for (let y = 0; y < 3; y++) add(rack, new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), olive, -0.6 + x * 0.24, y * 0.15, 0).rotation.x = Math.PI / 2;
+          this.turret.add(rack);
+          break;
+        }
+        case "schreckMount":
+          for (const side of [-1, 1]) add(this.turret, new THREE.CylinderGeometry(0.06, 0.06, 1.6, 8), olive, side * (tw / 2 + 0.2), th * 0.1, -0.1).rotation.x = Math.PI / 2;
+          break;
+        case "smoke":
+          for (const side of [-1, 1])
+            for (let i = 0; i < 3; i++) add(this.turret, new THREE.CylinderGeometry(0.05, 0.05, 0.22, 6), mats.metal, side * (tw / 2 - 0.05), th * 0.1 + i * 0.1, -tl / 2 + 0.2).rotation.x = -0.6;
+          break;
+        case "optics":
+          add(this.turret, new THREE.BoxGeometry(0.18, 0.18, 0.22), mats.metal, -tw * 0.25, th / 2 + 0.09, -tl * 0.25);
+          break;
+        case "radio":
+          add(this.turret, new THREE.CylinderGeometry(0.012, 0.012, 2.4, 4), mats.dark, -tw * 0.4, th / 2 + 1.2, tl * 0.4);
+          break;
+        case "extinguisher":
+          add(this.root, new THREE.CylinderGeometry(0.09, 0.09, 0.5, 8), red, -hw * 0.3, deckY + 0.1, hl * 0.42).rotation.z = Math.PI / 2;
+          break;
+        case "spareParts":
+          add(this.root, new THREE.BoxGeometry(0.6, 0.3, 0.4), olive, hw * 0.25, deckY + 0.15, hl * 0.38);
+          break;
+        case "longBarrel":
+        case "shortBarrel":
+        case "ammoRacks":
+          break;
+      }
+    }
   }
 
   /** turretYaw/gunPitch in radians, relative to the hull; hatch 0 = closed, 1 = open. */

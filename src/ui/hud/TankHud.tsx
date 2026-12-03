@@ -152,7 +152,7 @@ export function TankHud() {
 
       <div className="tank-panel">
         <div className="tank-title">
-          {t.name} <small>{Math.round(t.speedKmh)} km/h</small>
+          {t.name} <small>{Math.round(t.speedKmh)} km/h · {t.weightTonnes.toFixed(1)} t</small>
         </div>
         <div className="tank-row">
           <DamagePanel t={t} />
@@ -175,6 +175,17 @@ export function TankHud() {
               {t.coaxName}: {t.coaxMag}/{t.coaxReserve}
               {t.hullMg !== null && ` · Hull MG ${t.hullMg}`}
             </div>
+            {(t.pintle || t.rockets || t.smoke !== null) && (
+              <div className="dim">
+                {[
+                  t.pintle && `RMB Pintle ${t.pintle}`,
+                  t.rockets && `R ${t.rockets.name} ×${t.rockets.left}`,
+                  t.smoke !== null && `G Smoke ×${t.smoke}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            )}
             {t.repair > 0 && (
               <div className="progress">
                 Repairing…

@@ -149,6 +149,7 @@ export class TargetDummy implements Damageable {
       if (dist >= bestD) continue;
       const dir = c.clone().sub(eye).divideScalar(dist);
       if (this.world.raycast(eye, dir, dist - 0.3, GROUPS.cameraQuery)) continue;
+      if (this.world.smokeBlocks(eye, c)) continue;
       best = d;
       bestD = dist;
     }

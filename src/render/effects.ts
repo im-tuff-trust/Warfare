@@ -5,7 +5,7 @@ interface Timed {
   obj: THREE.Object3D;
   life: number;
   maxLife: number;
-  kind: "tracer" | "impact" | "explosion" | "flash";
+  kind: "tracer" | "impact" | "explosion" | "flash" | "smoke";
   vel?: THREE.Vector3;
   /** Smoke and flame drift upward instead of falling. */
   rise?: boolean;
@@ -16,7 +16,8 @@ interface Timed {
  */
 export class Effects {
   private active: Timed[] = [];
-  private pools: Record<Timed["kind"], THREE.Object3D[]> = { tracer: [], impact: [], explosion: [], flash: [] };
+  private pools: Record<Timed["kind"], THREE.Object3D[]> = { tracer: [], impact: [], explosion: [], flash: [], smoke: [] };
+  private smokeGeo = new THREE.SphereGeometry(1, 12, 8);
   private tracerMat = new THREE.LineBasicMaterial({ color: 0xffdd88, transparent: true, opacity: 0.9 });
   private impactGeo = new THREE.SphereGeometry(0.08, 6, 4);
   private explosionGeo = new THREE.SphereGeometry(1, 16, 12);
@@ -46,6 +47,9 @@ export class Effects {
         break;
       case "flash":
         obj = new THREE.Mesh(this.flashGeo, new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true }));
+        break;
+      case "smoke":
+        obj = new THREE.Mesh(this.smokeGeo, new THREE.MeshLambertMaterial({ color: 0xd8d6d0, transparent: true, depthWrite: false }));
         break;
     }
     this.scene.add(obj);
@@ -159,6 +163,19 @@ export class Effects {
     this.active.push({ obj: s, life: 2.2, maxLife: 2.2, kind: "impact", vel: new THREE.Vector3((Math.random() - 0.5) * 1.5, 5, (Math.random() - 0.5) * 1.5), rise: true });
   }
 
+  /** Thick smoke screen (tank smoke dischargers): a cluster of slow puffs that fade at the end. */
+  smokeCloud(at: THREE.Vector3, radius: number, durationSec: number) {
+    for (let i = 0; i < 9; i++) {
+      const s = this.take("smoke") as THREE.Mesh;
+      const a = (i / 9) * Math.PI * 2;
+      const r = i === 0 ? 0 : radius * (0.35 + Math.random() * 0.4);
+      s.position.copy(at).add(new THREE.Vector3(Math.cos(a) * r, radius * (0.3 + Math.random() * 0.35), Math.sin(a) * r));
+      s.scale.setScalar(radius * (0.55 + Math.random() * 0.3));
+      const life = durationSec * (0.9 + Math.random() * 0.2);
+      this.active.push({ obj: s, life, maxLife: life, kind: "smoke", vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.25, (Math.random() - 0.5) * 0.4), rise: true });
+    }
+  }
+
   muzzleFlash(at: THREE.Vector3) {
     const m = this.take("flash") as THREE.Mesh;
     m.position.copy(at);
@@ -184,6 +201,10 @@ export class Effects {
         mat.color.setHSL(0.08 - t * 0.08, 1, 0.55 - t * 0.4);
       } else if (e.kind === "impact") {
         ((e.obj as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 1 - t;
+      } else if (e.kind === "smoke") {
+        // Grows a little, stays thick, then thins out over the last quarter.
+        ((e.obj as THREE.Mesh).material as THREE.MeshLambertMaterial).opacity = t < 0.75 ? 0.9 : 0.9 * ((1 - t) / 0.25);
+        if (e.vel) e.vel.y = 0.25;
       }
       if (e.life <= 0) {
         e.obj.visible = false;

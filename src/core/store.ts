@@ -1,5 +1,8 @@
 import { create } from "zustand";
 import type { NationId } from "../data/nations";
+import { defaultTank, findTank, type TankDef } from "../data/tanks";
+import { DEFAULT_MODULES } from "../data/tankModules";
+import { sanitizeLoadout } from "../systems/tankLoadout";
 import type { RoleId } from "../data/roles";
 import type { FireMode } from "../data/weapons";
 import type { TankHudState } from "../systems/tank";
@@ -26,8 +29,12 @@ export interface SquadSlotSelection {
   fireMode: FireMode;
 }
 
+export type DeployAs = "infantry" | "tank" | "plane";
+
 export interface Selection {
   nation: NationId;
+  /** What the player spawns as (README §2): an infantry squad, a tank, or (M7) a plane. */
+  deployAs: DeployAs;
   /** Commander first, then up to SQUAD_MAX_MEMBERS soldiers. */
   squad: SquadSlotSelection[];
 }
@@ -146,6 +153,35 @@ export interface FeedItem {
 
 const SETTINGS_KEY = "ca44.settings.v1";
 const SELECTION_KEY = "ca44.selection.v2";
+const GARAGE_KEY = "ca44.garage.v1";
+
+/** Garage (README §4.2): which tank each nation deploys with, and saved module loadouts per tank. */
+export interface GarageState {
+  selected: Partial<Record<NationId, string>>;
+  loadouts: Record<string, string[]>;
+}
+
+function sanitizeGarage(g: GarageState): GarageState {
+  const out: GarageState = { selected: {}, loadouts: {} };
+  if (g && typeof g === "object") {
+    for (const [nation, id] of Object.entries(g.selected ?? {})) {
+      const def = typeof id === "string" ? findTank(id) : undefined;
+      if (def && def.nation === nation) out.selected[nation as NationId] = id as string;
+    }
+    for (const [id, mods] of Object.entries(g.loadouts ?? {})) {
+      const def = findTank(id);
+      if (def && Array.isArray(mods)) out.loadouts[id] = sanitizeLoadout(mods, def);
+    }
+  }
+  return out;
+}
+
+/** The tank and modules a nation deploys with. */
+export function garageChoice(g: GarageState, nation: NationId): { tank: TankDef; modules: string[] } {
+  const id = g.selected[nation];
+  const tank = (id && findTank(id)) || defaultTank(nation);
+  return { tank, modules: g.loadouts[tank.id] ?? [...DEFAULT_MODULES] };
+}
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -182,7 +218,7 @@ export const DEFAULT_SQUAD: SquadSlotSelection[] = [
   { role: "heavy", fireMode: "semi" },
 ];
 
-const defaultSelection: Selection = { nation: "usa", squad: DEFAULT_SQUAD };
+const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD };
 
 const defaultHud: HudState = {
   health: 100,
@@ -241,6 +277,9 @@ interface GameStore {
   setPointerLocked: (p: boolean) => void;
   updateSettings: (s: Partial<Settings>) => void;
   updateSelection: (s: Partial<Selection>) => void;
+  garage: GarageState;
+  selectTank: (nation: NationId, tankId: string) => void;
+  setLoadout: (tankId: string, modules: string[]) => void;
   setHud: (h: Partial<HudState>) => void;
   pushHitMarker: (m: Omit<HitMarker, "id">) => void;
   pushFeed: (text: string) => void;
@@ -256,7 +295,9 @@ function sanitizeSelection(s: Selection): Selection {
     return { role: v.role, fireMode: v.fireMode };
   });
   const nations = ["germany", "ussr", "uk", "france", "usa"];
-  return { nation: nations.includes(s.nation) ? s.nation : "usa", squad };
+  // DESIGN-NOTE: aircraft arrive in M7; until then a saved "plane" choice falls back to infantry.
+  const deployAs: DeployAs = s.deployAs === "tank" ? "tank" : "infantry";
+  return { nation: nations.includes(s.nation) ? s.nation : "usa", deployAs, squad };
 }
 
 let nextId = 1;
@@ -267,6 +308,21 @@ export const useGameStore = create<GameStore>((set) => ({
   pointerLocked: false,
   settings: load(SETTINGS_KEY, defaultSettings),
   selection: sanitizeSelection(load(SELECTION_KEY, defaultSelection)),
+  garage: sanitizeGarage(load(GARAGE_KEY, { selected: {}, loadouts: {} })),
+  selectTank: (nation, tankId) =>
+    set((st) => {
+      const garage = { ...st.garage, selected: { ...st.garage.selected, [nation]: tankId } };
+      save(GARAGE_KEY, garage);
+      return { garage };
+    }),
+  setLoadout: (tankId, modules) =>
+    set((st) => {
+      const def = findTank(tankId);
+      if (!def) return {};
+      const garage = { ...st.garage, loadouts: { ...st.garage.loadouts, [tankId]: sanitizeLoadout(modules, def) } };
+      save(GARAGE_KEY, garage);
+      return { garage };
+    }),
   hud: defaultHud,
   hitMarkers: [],
   feed: [],

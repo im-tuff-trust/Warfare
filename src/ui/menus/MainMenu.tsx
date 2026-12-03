@@ -3,6 +3,13 @@ import { ROLES, ROLE_IDS, resolveLoadout } from "../../data/roles";
 import { getWeapon } from "../../data/weapons";
 import { DEFAULT_SQUAD, useGameStore, type SquadSlotSelection } from "../../core/store";
 import { NationMark } from "./NationMark";
+import { Garage } from "./Garage";
+
+const DEPLOY_OPTIONS = [
+  { id: "infantry", name: "Infantry squad", sub: "Commander + 5 soldiers on foot", icon: "⚔" },
+  { id: "tank", name: "Tank", sub: "Command a tank from the Garage", icon: "▣" },
+  { id: "plane", name: "Aircraft", sub: "Coming in Milestone 7", icon: "✈", disabled: true },
+] as const;
 
 function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) {
   const nation = useGameStore((s) => s.selection.nation);
@@ -52,7 +59,7 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
     <div className="menu" style={{ ["--accent" as string]: nation.themeColor }}>
       <header className="menu-header">
         <h1>Combined Arms '44</h1>
-        <p className="subtitle">Proving Ground · Milestone 3: Squad command</p>
+        <p className="subtitle">Proving Ground · Milestone 6: Tank garage</p>
       </header>
 
       <section>
@@ -75,6 +82,32 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
         </div>
       </section>
 
+      <section>
+        <h2>Deploy as</h2>
+        <div className="cards deploy-as">
+          {DEPLOY_OPTIONS.map((o) => (
+            <button
+              key={o.id}
+              className={`card ${selection.deployAs === o.id ? "selected" : ""}`}
+              disabled={"disabled" in o && o.disabled}
+              onClick={() => updateSelection({ deployAs: o.id })}
+            >
+              <span className="icon">{o.icon}</span>
+              <span>{o.name}</span>
+              <small>{o.sub}</small>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {selection.deployAs === "tank" && (
+        <section>
+          <h2>Garage</h2>
+          <Garage />
+        </section>
+      )}
+
+      {selection.deployAs === "infantry" && (
       <section>
         <h2>
           Squad loadout
@@ -102,6 +135,7 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
           Light is fastest · Regular is balanced.
         </p>
       </section>
+      )}
 
       <section className="row settings">
         <label>

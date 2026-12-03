@@ -31,6 +31,7 @@ import {
 import type { Combat } from "./combat";
 import type { Soldier } from "./infantry";
 import { createWeaponState, updateWeapon, reloadProgress, type WeaponState } from "./weaponState";
+import { applyModules, type TankLoadoutSpec } from "./tankLoadout";
 import {
   allCrewOut,
   applyDamage,
@@ -64,12 +65,18 @@ export interface TankIntent {
   fireCoax: boolean;
   toggleHatch: boolean;
   selectAmmo: ShellKind | null;
+  /** Pintle MG (commander, hatch open): fire toward this world direction. */
+  firePintle: boolean;
+  pintleDir: THREE.Vector3 | null;
+  fireRockets: boolean;
+  /** Pressed: fire a smoke salvo. */
+  smoke: boolean;
   /** Held: repair with a spare parts kit (or put out a fire with the extinguisher). */
   repair: boolean;
 }
 
 export function emptyTankIntent(): TankIntent {
-  return { throttle: 0, steer: 0, aimYaw: null, aimPitch: null, fireMain: false, fireCoax: false, toggleHatch: false, selectAmmo: null, repair: false };
+  return { throttle: 0, steer: 0, aimYaw: null, aimPitch: null, fireMain: false, fireCoax: false, toggleHatch: false, selectAmmo: null, repair: false, firePintle: false, pintleDir: null, fireRockets: false, smoke: false };
 }
 
 /** Why a tank was knocked out. */
@@ -120,6 +127,10 @@ export interface TankHudState {
   turretJammed: boolean;
   gunBroken: boolean;
   hullMg: string | null;
+  pintle: string | null;
+  rockets: { name: string; left: number } | null;
+  smoke: number | null;
+  weightTonnes: number;
   ammo: Record<ShellKind, number>;
   selected: ShellKind;
   loaded: ShellKind | null;
@@ -169,6 +180,16 @@ export class Tank implements Damageable {
   repairProgress = 0;
   knockoutCause: KnockoutCause | null = null;
   readonly hullMg: WeaponState | null;
+  /** Commander's pintle MG (Garage module). */
+  readonly pintle: WeaponState | null;
+  /** Garage loadout folded into the tank's numbers (README §4.2). */
+  readonly spec: TankLoadoutSpec;
+  /** Base tank data; `def` is the effective one with modules applied. */
+  readonly baseDef: TankDef;
+  readonly def: TankDef;
+  rocketsLeft = 0;
+  smokeLeft = 0;
+  private rocketCooldown = 0;
   /** Fired when the tank is knocked out (immediately on a hit, or later by fire). */
   onKnockedOut?: (t: Tank, attackerId: number, cause: KnockoutCause) => void;
   /** Crew / component news for the player's feed. */
@@ -202,33 +223,52 @@ export class Tank implements Damageable {
     private world: World,
     private combat: Combat,
     private effects: Effects,
-    readonly def: TankDef,
+    baseDef: TankDef,
     readonly team: number,
     pos: THREE.Vector3Like,
     yaw: number,
+    modules: readonly string[] = [],
   ) {
+    this.baseDef = baseDef;
+    this.spec = applyModules(baseDef, modules, { ...BALANCE.modules, ...BALANCE.tank, ...BALANCE.tankDamage });
+    const def = this.spec.def;
+    this.def = def;
     this.nation = NATIONS[def.nation];
     this.label = def.name;
     this.dims = tankDims(def);
     this.position.set(pos.x, pos.y, pos.z);
     this.hullYaw = yaw;
 
-    const total = def.mainGun.ammo;
-    const apcr = Math.min(BALANCE.tank.apcrRounds, Math.floor(total * 0.1));
-    const he = Math.round(total * BALANCE.tank.heFraction);
     // One AP round starts in the breech.
-    this.ammo = { AP: total - he - apcr - 1, HE: he, APCR: apcr };
+    this.ammo = { ...this.spec.ammo };
 
+    const M = BALANCE.modules;
     const lmg: WeaponDef = getWeapon(this.nation.weapons.lmg);
-    this.coax = createWeaponState({ ...lmg, id: `${lmg.id}_coax`, name: `Coax ${lmg.name}`, magazine: 150, reserveMags: 8, reloadSec: 6 });
-    this.hullMg = def.hasRadio ? createWeaponState({ ...lmg, id: `${lmg.id}_hull`, name: `Hull ${lmg.name}`, magazine: 150, reserveMags: 6, reloadSec: 6 }) : null;
+    const up = this.spec.coaxUpgrade;
+    this.coax = createWeaponState({
+      ...lmg,
+      id: `${lmg.id}_coax`,
+      name: `Coax ${lmg.name}`,
+      magazine: up ? M.coaxUpgradeMagazine : 150,
+      reserveMags: up ? Math.round((8 * 150 * M.coaxUpgradeReserveMult) / M.coaxUpgradeMagazine) : 8,
+      reloadSec: 6,
+      rpm: lmg.rpm * (up ? M.coaxUpgradeRpmMult : 1),
+    });
+    this.hullMg = this.spec.hullMg
+      ? createWeaponState({ ...lmg, id: `${lmg.id}_hull`, name: `Hull ${lmg.name}`, magazine: 150, reserveMags: 6 * this.spec.hullMgReserveMult, reloadSec: 6 })
+      : null;
+    this.pintle = this.spec.pintleMg ? createWeaponState({ ...lmg, id: `${lmg.id}_pintle`, name: `Pintle ${lmg.name}`, magazine: 100, reserveMags: 6, reloadSec: 5 }) : null;
+    this.rocketsLeft = this.spec.rockets?.count ?? 0;
+    this.smokeLeft = this.spec.smokeCharges;
+    this.extinguishers = this.spec.extinguishers;
+    this.repairKits = this.spec.repairKits;
     this.reloadTotal = def.mainGun.reloadSec;
 
     this.damage = createDamageState(def, BALANCE.tankDamage);
     this.commanderSeat = def.crew.findIndex((c) => c.role === "commander");
     this.mods = this.computeMods();
 
-    this.model = new TankModel(def, this.dims, this.nation);
+    this.model = new TankModel(def, this.dims, this.nation, this.spec.visuals, this.spec.gunLengthMult);
     world.scene.add(this.model.root);
 
     // Movement body + collider (blocks soldiers and other tanks; hit by nothing).
@@ -587,8 +627,10 @@ export class Tank implements Damageable {
     this.knockoutCause = null;
     this.damage = createDamageState(this.def, BALANCE.tankDamage);
     this.mods = this.computeMods();
-    this.extinguishers = BALANCE.tankDamage.defaultExtinguishers;
-    this.repairKits = BALANCE.tankDamage.defaultRepairKits;
+    this.extinguishers = this.spec.extinguishers;
+    this.repairKits = this.spec.repairKits;
+    this.rocketsLeft = this.spec.rockets?.count ?? 0;
+    this.smokeLeft = this.spec.smokeCharges;
     this.repairProgress = 0;
     this.burnLeft = 0;
     this.speed = 0;
@@ -598,14 +640,11 @@ export class Tank implements Damageable {
     this.hullYaw = yaw;
     this.turretYaw = 0;
     this.gunPitch = 0;
-    const total = this.def.mainGun.ammo;
-    const apcr = Math.min(BALANCE.tank.apcrRounds, Math.floor(total * 0.1));
-    const he = Math.round(total * BALANCE.tank.heFraction);
-    Object.assign(this.ammo, { AP: total - he - apcr - 1, HE: he, APCR: apcr });
+    Object.assign(this.ammo, this.spec.ammo);
     this.selectedAmmo = "AP";
     this.loadedAmmo = "AP";
     this.reloadLeft = 0;
-    for (const mg of [this.coax, this.hullMg]) if (mg) Object.assign(mg, createWeaponState(mg.def));
+    for (const mg of [this.coax, this.hullMg, this.pintle]) if (mg) Object.assign(mg, createWeaponState(mg.def));
     this.body.setTranslation(this.position, true);
     this.body.setRotation(this.yawQuat(yaw), true);
     this.model.setDestroyed(false, this.nation.vehicleColor);
@@ -680,7 +719,13 @@ export class Tank implements Damageable {
   // ── Gun ─────────────────────────────────────────────────────────────────
 
   currentShell(): ShellStats {
-    return shellStats(this.def.mainGun, this.loadedAmmo ?? this.selectedAmmo, BALANCE.tank);
+    return this.shell(this.loadedAmmo ?? this.selectedAmmo);
+  }
+
+  /** Shell stats for this gun with its modules (short barrel → bigger HE burst). */
+  shell(kind: ShellKind): ShellStats {
+    const s = shellStats(this.def.mainGun, kind, BALANCE.tank);
+    return { ...s, splashRadiusM: s.splashRadiusM * this.spec.heSplashMult };
   }
 
   gunDirection(out: THREE.Vector3): THREE.Vector3 {
@@ -724,7 +769,7 @@ export class Tank implements Damageable {
       }
     }
     if (intent.fireMain && this.loadedAmmo && this.mods.canFireMain) {
-      const shell = shellStats(this.def.mainGun, this.loadedAmmo, BALANCE.tank);
+      const shell = this.shell(this.loadedAmmo);
       const d = randomInCone(this.gunDirection(new THREE.Vector3()), SHELL_DISPERSION_DEG);
       const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
       this.combat.fireShell(this, shell, this.def.mainGun.name, this.muzzlePosition(new THREE.Vector3()), dir, this.def.mainGun.caliberMm);
@@ -749,7 +794,9 @@ export class Tank implements Damageable {
       const gunDir = this.gunDirection(new THREE.Vector3());
       const rel = wrapAngle(Math.atan2(-gunDir.x, -gunDir.z) - this.hullYaw);
       const arc = BALANCE.tankDamage.hullMgArcDeg * DEG;
-      const can = this.mods.hullMg && Math.abs(rel) <= arc;
+      // An extra hull MG on a tank without a radio operator is worked by the driver.
+      const manned = this.spec.hullMgNeedsRadio ? this.mods.hullMg : !this.damage.crew.some((c) => c.role === "driver" && crewOut(c));
+      const can = manned && Math.abs(rel) <= arc;
       const n = updateWeapon(hm, dt, intent.fireCoax && can);
       for (let i = 0; i < n; i++) {
         const [hw, hh, hl] = this.dims.hull;
@@ -758,6 +805,50 @@ export class Tank implements Damageable {
         const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
         this.combat.fire(this, hm.def, origin, dir, origin.clone().addScaledVector(dir, 0.3));
       }
+    }
+  }
+
+  private updateModules(dt: number, intent: TankIntent) {
+    // Pintle MG: commander only, hatch open (README §4.2).
+    const p = this.pintle;
+    if (p) {
+      const usable = this.commanderExposed() && !this.def.openTop ? this.hatchT > 0.9 : this.commanderExposed();
+      const n = updateWeapon(p, dt, intent.firePintle && usable && !!intent.pintleDir);
+      for (let i = 0; i < n; i++) {
+        const origin = this.model.cupola.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.25, 0));
+        const d = randomInCone(intent.pintleDir!, BALANCE.tank.coaxSpreadDeg * 2);
+        const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
+        this.combat.fire(this, p.def, origin.clone().addScaledVector(dir, 0.6), dir, origin.clone().addScaledVector(dir, 0.7));
+      }
+    }
+
+    // Rockets from the gunner's position, along the gun.
+    this.rocketCooldown = Math.max(0, this.rocketCooldown - dt);
+    const r = this.spec.rockets;
+    if (r && intent.fireRockets && this.rocketsLeft > 0 && this.rocketCooldown <= 0) {
+      this.rocketsLeft--;
+      this.rocketCooldown = r.intervalSec;
+      const gunDir = this.gunDirection(new THREE.Vector3());
+      const side = this.rocketsLeft % 2 === 0 ? 1 : -1;
+      const right = new THREE.Vector3().crossVectors(gunDir, UP).normalize();
+      const origin = this.model.turret
+        .getWorldPosition(new THREE.Vector3())
+        .addScaledVector(right, side * (this.dims.turret[0] / 2 + 0.3))
+        .addScaledVector(gunDir, 0.8);
+      const d = randomInCone(gunDir, r.spreadDeg);
+      this.combat.fireRocket(this, r, origin, new THREE.Vector3(d.x, d.y, d.z).normalize());
+    }
+
+    // Smoke salvo: a screen a short way ahead of the turret.
+    if (intent.smoke && this.smokeLeft > 0) {
+      this.smokeLeft--;
+      const M = BALANCE.modules;
+      const gunDir = this.gunDirection(new THREE.Vector3());
+      gunDir.y = 0;
+      gunDir.normalize();
+      const at = this.position.clone().addScaledVector(gunDir, M.smokeDistanceM);
+      this.world.addSmoke(at.clone().add(new THREE.Vector3(0, M.smokeRadiusM * 0.5, 0)), M.smokeRadiusM, M.smokeDurationSec);
+      this.effects.smokeCloud(at, M.smokeRadiusM, M.smokeDurationSec);
     }
   }
 
@@ -784,7 +875,7 @@ export class Tank implements Damageable {
     const top = (this.def.topSpeedKmh / 3.6) * this.mods.speedMult;
     const throttle = this.mods.immobile ? 0 : intent.throttle;
     const target = throttle >= 0 ? throttle * top : throttle * top * T.reverseSpeedFraction;
-    const accel = top / T.accelSec;
+    const accel = (top / T.accelSec) * this.spec.accelMult;
     if (Math.abs(target) < 0.01) {
       const dec = T.brakeDecel * 0.5 * dt;
       this.speed = Math.abs(this.speed) <= dec ? 0 : this.speed - Math.sign(this.speed) * dec;
@@ -863,6 +954,7 @@ export class Tank implements Damageable {
     this.syncModel();
     this.syncTurretBody();
     this.updateGun(dt, intent);
+    this.updateModules(dt, intent);
     this.updateRepair(dt, intent.repair);
     if (!this.alive) return;
     this.updateFire(dt);
@@ -938,6 +1030,10 @@ export class Tank implements Damageable {
       turretJammed: this.mods.turretJammed,
       gunBroken: !this.mods.canFireMain,
       hullMg: this.hullMg ? `${this.hullMg.mag + this.hullMg.reserve}` : null,
+      pintle: this.pintle ? `${this.pintle.mag}/${this.pintle.reserve}` : null,
+      rockets: this.spec.rockets ? { name: this.spec.rockets.name, left: this.rocketsLeft } : null,
+      smoke: this.spec.smokeCharges > 0 ? this.smokeLeft : null,
+      weightTonnes: this.baseDef.massTonnes + this.spec.addedWeightTonnes,
     };
   }
 

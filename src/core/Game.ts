@@ -14,12 +14,12 @@ import { emptyIntent, Soldier, type SoldierIntent } from "../systems/infantry";
 import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
-import { CREW_NAMES, defaultTank, getTank, tanksOf, type CrewRole, type ShellKind } from "../data/tanks";
+import { CREW_NAMES, getTank, tanksOf, type CrewRole, type ShellKind } from "../data/tanks";
 import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
-import { useGameStore, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
+import { garageChoice, useGameStore, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
@@ -156,7 +156,9 @@ export class Game {
     const sel = store.selection;
     this.spawn.pos.set(...map.spawn.pos);
     this.spawn.yaw = map.spawn.yaw;
-    this.squad = new Squad(this.world, this.combat, sel.nation, sel.squad, this.spawn, cover);
+    // Deploying as a tank: just the commander, who starts in the hatch (the crew are part of the tank).
+    const loadouts = sel.deployAs === "tank" ? [{ role: "crew" as const, fireMode: "semi" as const }] : sel.squad;
+    this.squad = new Squad(this.world, this.combat, sel.nation, loadouts, this.spawn, cover);
     this.squad.onCallout = (s, text) => this.callout(s, text);
     for (const m of this.squad.members) this.hookSoldier(m);
     this.rig.yaw = this.spawn.yaw;
@@ -168,12 +170,14 @@ export class Game {
 
     // Vehicles: the player's tank at the depot and enemy target tanks down range.
     for (const v of map.vehicles ?? []) {
-      const def = v.team === 0 ? defaultTank(sel.nation) : (() => {
+      // The player's tank and its modules come from the Garage.
+      const mine = garageChoice(store.garage, sel.nation);
+      const def = v.team === 0 ? mine.tank : (() => {
         const list = tanksOf(enemy.id);
         return list[(v.index ?? 0) % list.length];
       })();
       const pos = new THREE.Vector3(...v.pos);
-      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw);
+      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw, v.team === 0 ? mine.modules : []);
       tank.onFired = (t) => {
         if (t === this.playerTank) this.tankRig.kick(0.5 + t.def.mainGun.caliberMm / 200);
       };
@@ -196,6 +200,8 @@ export class Game {
       };
       this.tanks.push({ tank, spawn: { pos, yaw: v.yaw }, respawnIn: 0 });
     }
+
+    if (sel.deployAs === "tank") this.deployInTank();
 
     this.combat.onArmorHit((e) => {
       const mine = this.playerTank && e.attackerId === this.playerTank.id;
@@ -379,6 +385,14 @@ export class Game {
     if (this.wheel?.kind === "squad" && inp.releasedThisFrame("squadWheel")) this.closeWheel(true);
   }
 
+  /** Put the commander straight into the player's tank (tank deployment). */
+  private deployInTank() {
+    const slot = this.tanks.find((s) => s.tank.team === 0);
+    if (!slot) return;
+    this.player.setVehicle(null, slot.tank.position, slot.tank.hullYaw);
+    this.enterTank(slot.tank);
+  }
+
   /** Recoil / stats hooks for a squad member (new crew members get them too). */
   private hookSoldier(m: Soldier) {
     m.onFired = (s, recoil) => {
@@ -409,6 +423,8 @@ export class Game {
     this.crewOrigin.delete(this.player);
     this.closeWheel(false);
     this.tankRig.view = "commander";
+    this.tankRig.zoomRange = t.spec.gunnerZoom;
+    this.tankRig.gunnerZoom = Math.min(this.tankRig.gunnerZoom, t.spec.gunnerZoom[1]);
     this.tankRig.yaw = t.hullYaw + t.turretYaw;
     this.tankRig.pitch = -0.08;
     this.bailHeld = 0;
@@ -662,7 +678,14 @@ export class Game {
     i.throttle = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
     i.steer = slotCycling ? 0 : (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
     i.fireMain = (inp.mouseDown(0) || inp.mousePressed(0)) && !wheelOpen;
-    i.fireCoax = ((inp.mouseDown(2) && rig.view !== "inside") || inp.isDown("jump")) && !wheelOpen;
+    // With a pintle MG, RMB in Commander View fires it where you look; Space always fires the coax.
+    const rmb = inp.mouseDown(2) && rig.view !== "inside" && !wheelOpen;
+    const pintleReady = !!tank.pintle && rig.view === "commander";
+    i.firePintle = rmb && pintleReady;
+    i.pintleDir = pintleReady ? rig.forward(new THREE.Vector3()) : null;
+    i.fireCoax = ((rmb && !pintleReady) || inp.isDown("jump")) && !wheelOpen;
+    i.fireRockets = inp.isDown("reload") && !wheelOpen;
+    i.smoke = inp.wasPressed("grenade");
     i.toggleHatch = inp.wasPressed("hatch");
     i.repair = inp.isDown("repair");
     i.selectAmmo = null;
@@ -717,6 +740,7 @@ export class Game {
         // The player's own tank is replaced at the depot when the squad redeploys.
         for (const s of this.tanks) if (s.tank.team === 0) s.tank.reset(s.spawn.pos, s.spawn.yaw);
         this.squad.respawn(this.spawn);
+        if (useGameStore.getState().selection.deployAs === "tank") this.deployInTank();
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
         this.lastHealth = this.player.health.health;
@@ -880,15 +904,15 @@ export class Game {
     for (const { tank } of this.tanks) {
       if (tank.team !== 0 || !tank.alive || !tank.occupant) continue;
       // Buttoned up, the commander sees far less (README §4.3).
-      const mult = tank.commanderExposed() ? S.tankExposedRangeMult : BALANCE.tankDamage.buttonedSpotMult;
+      const mult = (tank.commanderExposed() ? S.tankExposedRangeMult : BALANCE.tankDamage.buttonedSpotMult) * tank.spec.spotRangeMult;
       out.push({ eye: tank.model.cupola.getWorldPosition(new THREE.Vector3()), rangeMult: mult });
     }
     return out;
   }
 
   private minimap(): MinimapState {
-    const R = BALANCE.spotting.minimapRadiusM;
     const tank = this.playerTank;
+    const R = Math.round(BALANCE.spotting.minimapRadiusM * (tank ? tank.spec.minimapRangeMult : 1));
     if (tank && !tank.mods.minimap) return { offline: true, radiusM: R, items: [] };
     const p = this.player;
     const yaw = tank ? this.tankRig.yaw : this.rig.yaw;

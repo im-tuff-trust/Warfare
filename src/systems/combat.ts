@@ -139,6 +139,33 @@ export class Combat {
     }
   }
 
+  /** Fire a vehicle-mounted rocket (tank rocket rails, Calliope…). */
+  fireRocket(
+    shooter: Damageable,
+    r: { name: string; penetrationMm: number; damage: number; speed: number; splashRadiusM: number; heat: boolean },
+    muzzle: THREE.Vector3,
+    dir: THREE.Vector3,
+  ) {
+    this.effects.muzzleBlast(muzzle, dir, 60);
+    this.launch({
+      pos: muzzle.clone(),
+      start: muzzle.clone(),
+      vel: dir.clone().multiplyScalar(r.speed),
+      life: BALANCE.modules.rocketMaxLifeSec,
+      gravityMult: BALANCE.weapons.rocketGravityMult,
+      shooter,
+      mesh: new THREE.Mesh(this.rocketGeo, this.rocketMat),
+      name: r.name,
+      damage: r.damage,
+      penetrationMm: r.penetrationMm,
+      heat: r.heat,
+      extraLossPer100m: 0,
+      splashRadiusM: r.splashRadiusM,
+      splashDamage: r.damage * 0.7,
+      suppression: 1.5,
+    });
+  }
+
   /** Fire a tank main-gun shell. */
   fireShell(shooter: Damageable, shell: ShellStats, gunName: string, muzzle: THREE.Vector3, dir: THREE.Vector3, caliberMm: number) {
     this.effects.muzzleBlast(muzzle, dir, caliberMm);

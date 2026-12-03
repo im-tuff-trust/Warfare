@@ -38,6 +38,7 @@ export class Spotting {
         const range = S.rangeM * s.rangeMult * sizeMult;
         const dist = s.eye.distanceTo(target);
         if (dist > range) continue;
+        if (this.world.smokeBlocks(s.eye, target)) continue;
         this.dir.copy(target).sub(s.eye).normalize();
         const block = this.world.raycast(s.eye, this.dir, dist - 0.5, GROUPS.cameraQuery);
         if (block) continue;
