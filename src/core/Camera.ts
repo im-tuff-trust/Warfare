@@ -83,3 +83,110 @@ export class InfantryCameraRig {
     cam.lookAt(this.tmp.copy(cam.position).add(fwd));
   }
 }
+
+export type TankView = "commander" | "gunner" | "inside";
+
+/** Vision slot directions relative to the turret, in order: front, right, rear, left. */
+export const VISION_SLOTS = [
+  { name: "Front", yaw: 0 },
+  { name: "Right", yaw: -Math.PI / 2 },
+  { name: "Rear", yaw: Math.PI },
+  { name: "Left", yaw: Math.PI / 2 },
+] as const;
+
+export interface TankCameraTarget {
+  /** World pivot above the turret (commander's head when turned out). */
+  cupola: THREE.Vector3;
+  /** World position and direction of the gun sight. */
+  gunPivot: THREE.Vector3;
+  gunDir: THREE.Vector3;
+  /** World yaw of the turret. */
+  turretWorldYaw: number;
+}
+
+/**
+ * Tank camera (README §4.3):
+ * - commander: third-person orbit around the turret with a full 360° free look,
+ * - gunner: zoomed sight that follows the actual gun (it lags while the turret traverses),
+ * - inside: buttoned-up view through one vision slot at a time.
+ */
+export class TankCameraRig {
+  /** Free-look / desired aim direction (world). */
+  yaw = 0;
+  pitch = 0;
+  view: TankView = "commander";
+  slot = 0;
+  /** Look offset inside the current slot (radians). */
+  slotYaw = 0;
+  slotPitch = 0;
+  gunnerZoom: number = BALANCE.tank.gunnerZoom[0];
+  private shake = 0;
+  private tmp = new THREE.Vector3();
+
+  constructor(readonly camera: THREE.PerspectiveCamera) {}
+
+  look(dx: number, dy: number, sensitivity: number, invertY: boolean) {
+    const zoom = this.view === "gunner" ? this.gunnerZoom : 1;
+    const k = (0.0022 * sensitivity) / zoom;
+    const sy = invertY ? -1 : 1;
+    if (this.view === "inside") {
+      const lim = BALANCE.tank.slotLookDeg * DEG;
+      this.slotYaw -= dx * k;
+      this.slotPitch = Math.max(-10 * DEG, Math.min(12 * DEG, this.slotPitch - dy * k * sy));
+      // Looking past the edge of a slot moves to the neighbouring slot (cycle with the mouse).
+      if (this.slotYaw > lim + 6 * DEG) this.cycleSlot(-1);
+      else if (this.slotYaw < -lim - 6 * DEG) this.cycleSlot(1);
+      return;
+    }
+    this.yaw -= dx * k;
+    this.pitch = Math.max(-35 * DEG, Math.min(45 * DEG, this.pitch - dy * k * sy));
+  }
+
+  cycleSlot(dir: number) {
+    this.slot = (this.slot + dir + VISION_SLOTS.length) % VISION_SLOTS.length;
+    this.slotYaw = dir > 0 ? BALANCE.tank.slotLookDeg * DEG * 0.8 : -BALANCE.tank.slotLookDeg * DEG * 0.8;
+  }
+
+  zoomStep(dir: number) {
+    const [lo, hi] = BALANCE.tank.gunnerZoom;
+    this.gunnerZoom = Math.max(lo, Math.min(hi, this.gunnerZoom * (dir < 0 ? 1.25 : 0.8)));
+  }
+
+  kick(amount: number) {
+    this.shake = Math.min(1, this.shake + amount);
+  }
+
+  forward(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+  }
+
+  update(dt: number, t: TankCameraTarget) {
+    const cam = this.camera;
+    const T = BALANCE.tank;
+    this.shake = Math.max(0, this.shake - dt * 3);
+    let fov: number = BALANCE.camera.fovDeg;
+    const jitter = new THREE.Vector3((Math.random() - 0.5) * this.shake * 0.15, (Math.random() - 0.5) * this.shake * 0.15, 0);
+
+    if (this.view === "commander") {
+      const fwd = this.forward(this.tmp);
+      const pivot = t.cupola.clone().add(new THREE.Vector3(0, 1.2, 0));
+      cam.position.copy(pivot).addScaledVector(fwd, -T.commanderCamDist).add(new THREE.Vector3(0, T.commanderCamHeight - 1.2, 0));
+      if (cam.position.y < 0.6) cam.position.y = 0.6;
+      cam.position.add(jitter);
+      cam.lookAt(pivot.addScaledVector(fwd, 30));
+    } else if (this.view === "gunner") {
+      fov = BALANCE.camera.fovDeg / this.gunnerZoom;
+      cam.position.copy(t.gunPivot).add(new THREE.Vector3(0, 0.18, 0)).addScaledVector(t.gunDir, 0.5).add(jitter.multiplyScalar(0.3));
+      cam.lookAt(this.tmp.copy(cam.position).add(t.gunDir));
+    } else {
+      fov = T.slotFovDeg;
+      const s = VISION_SLOTS[this.slot];
+      const yaw = t.turretWorldYaw + s.yaw + this.slotYaw;
+      const dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(this.slotPitch), Math.sin(this.slotPitch), -Math.cos(yaw) * Math.cos(this.slotPitch));
+      cam.position.copy(t.cupola).addScaledVector(dir, 0.35).add(jitter.multiplyScalar(0.3));
+      cam.lookAt(this.tmp.copy(cam.position).add(dir));
+    }
+    cam.fov += (fov - cam.fov) * Math.min(1, BALANCE.camera.aimFovLerpPerSec * dt);
+    cam.updateProjectionMatrix();
+  }
+}

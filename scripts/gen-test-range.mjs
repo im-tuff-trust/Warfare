@@ -42,11 +42,18 @@ building(30, -110, 9, 9, 3.4, "#978d7e");
 // Hedgerow strips (bocage feel).
 for (let x = -90; x <= 90; x += 6) if (Math.abs(x) > 26) box(x, -140, 6, 2.2, 1.6, "#3f5a2c", { cover: true });
 
+// Tank gunnery lane beyond the hedgerow (M4): distance posts and some hard cover.
+for (const d of [200, 300, 400, 500]) box(-34, -d, 0.4, 3, 0.4, "#d8d2c0", { label: `${d} m` });
+box(-20, -265, 8, 2.2, 1.2, "#6e6a4f", { cover: true });
+box(28, -380, 1.2, 2.4, 9, "#6e6a4f", { cover: true });
+// Low earth ramp to test driving over obstacles.
+box(-40, -35, 10, 0.35, 6, "#6b6a4a");
+
 // Perimeter berms.
-box(0, 160, 320, 3, 4, "#6e6a4f");
-box(0, -260, 320, 3, 4, "#6e6a4f");
-box(-160, -50, 4, 3, 420, "#6e6a4f");
-box(160, -50, 4, 3, 420, "#6e6a4f");
+box(0, 160, 360, 3, 4, "#6e6a4f");
+box(0, -560, 360, 3, 4, "#6e6a4f");
+box(-180, -200, 4, 3, 720, "#6e6a4f");
+box(180, -200, 4, 3, 720, "#6e6a4f");
 
 const dummies = [
   { pos: [-3, 0, -15], yaw: 0 },
@@ -70,11 +77,20 @@ const dummies = [
 const map = {
   id: "test_range",
   name: "Proving Ground",
-  size: 600,
+  size: 1200,
   groundColor: "#5b6b3a",
   spawn: { pos: [0, 0, 8], yaw: 0 },
   objects,
   dummies,
+  // team 0 = the player's nation (index into its roster), team 1 = enemy target tanks.
+  vehicles: [
+    { team: 0, pos: [16, 0, 10], yaw: 0 },
+    // Enemy targets face the player (yaw PI points their front at +Z): angled, side-on, frontal.
+    { team: 1, index: 3, pos: [-12, 0, -230], yaw: Math.PI - 0.55 },
+    { team: 1, index: 1, pos: [14, 0, -300], yaw: Math.PI / 2 },
+    { team: 1, index: 0, pos: [-6, 0, -420], yaw: Math.PI },
+    { team: 1, index: 4, pos: [18, 0, -500], yaw: Math.PI + 0.3 },
+  ],
 };
 writeFileSync(new URL("../public/maps/test_range/map.json", import.meta.url), JSON.stringify(map, null, 1));
 console.log(`objects: ${objects.length}, dummies: ${dummies.length}`);

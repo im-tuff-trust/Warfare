@@ -35,6 +35,16 @@ export interface MapData {
   spawn: { pos: [number, number, number]; yaw: number };
   objects: MapObject[];
   dummies: DummySpawn[];
+  vehicles?: VehicleSpawn[];
+}
+
+export interface VehicleSpawn {
+  /** 0 = player's side, 1 = enemy. */
+  team: 0 | 1;
+  /** Index into that nation's tank roster (wraps). Team 0 uses the player's chosen tank. */
+  index?: number;
+  pos: [number, number, number];
+  yaw: number;
 }
 
 export interface CoverPoint {
@@ -111,7 +121,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   u["mieDirectionalG"].value = 0.8;
   u["sunPosition"].value.copy(sun);
   scene.add(sky);
-  scene.fog = new THREE.Fog(0x9fb0bd, 150, 750);
+  scene.fog = new THREE.Fog(0x9fb0bd, 250, 1600);
 
   // Lights
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x4a4630, 2.0));

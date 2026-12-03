@@ -189,7 +189,7 @@ export class Squad {
   updateAI(dt: number) {
     const ctx = this.context();
     this.members.forEach((m, i) => {
-      if (i === this.controlled || !m.isAlive()) return;
+      if (i === this.controlled || !m.isAlive() || m.vehicle) return;
       m.update(dt, this.brains[i].update(dt, ctx));
     });
   }

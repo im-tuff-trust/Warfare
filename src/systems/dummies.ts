@@ -7,6 +7,7 @@ import { GROUPS, newEntityId, type Damageable, type World } from "../core/World"
 import { getWeapon, type WeaponDef } from "../data/weapons";
 import { randomInCone } from "./ballistics";
 import type { Combat } from "./combat";
+import { isMounted } from "../ai/squadAI";
 import { createWeaponState, updateWeapon, type WeaponState } from "./weaponState";
 import { applyInfantryHit, applyRawDamage, createHealth, speedMultiplierFromWounds, tickHealthEffects, type HitZone, type InfantryHealth } from "./damage";
 import { Hitboxes } from "./hitboxes";
@@ -128,7 +129,7 @@ export class TargetDummy implements Damageable {
     }
     const shots = updateWeapon(w, dt, trigger);
     for (let i = 0; i < shots && this.target; i++) {
-      const c = this.target.centre(new THREE.Vector3());
+      const c = this.target.aimPoint ? this.target.aimPoint(new THREE.Vector3()) : this.target.centre(new THREE.Vector3());
       const dir = c.sub(eye).normalize();
       const d = randomInCone(dir, w.def.spreadAimDeg + BALANCE.dummies.hostileExtraSpreadDeg);
       const shot = new THREE.Vector3(d.x, d.y, d.z).normalize();
@@ -143,8 +144,8 @@ export class TargetDummy implements Damageable {
     let bestD: number = BALANCE.dummies.hostileRangeM;
     const c = new THREE.Vector3();
     for (const d of this.world.allDamageables()) {
-      if (d.team === this.team || !d.isAlive()) continue;
-      const dist = d.centre(c).distanceTo(eye);
+      if (d.team === this.team || !d.isAlive() || isMounted(d)) continue;
+      const dist = (d.aimPoint ? d.aimPoint(c) : d.centre(c)).distanceTo(eye);
       if (dist >= bestD) continue;
       const dir = c.clone().sub(eye).divideScalar(dist);
       if (this.world.raycast(eye, dir, dist - 0.3, GROUPS.cameraQuery)) continue;

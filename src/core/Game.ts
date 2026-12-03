@@ -12,7 +12,11 @@ import { Combat } from "../systems/combat";
 import { TargetDummy } from "../systems/dummies";
 import { emptyIntent, type Soldier, type SoldierIntent } from "../systems/infantry";
 import { Squad } from "../systems/squad";
-import { InfantryCameraRig } from "./Camera";
+import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
+import { defaultTank, getTank, tanksOf, type ShellKind } from "../data/tanks";
+import { ballisticDropAngle } from "../systems/ballistics";
+import { yawTo } from "../ai/tactics";
+import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
 import { useGameStore, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
@@ -36,6 +40,18 @@ const ORDER_RANGE_M = 400;
 /** Aiming at a squadmate closer than this targets an order at them alone. */
 const SINGLE_ORDER_RANGE_M = 30;
 const CALLOUT_COOLDOWN_SEC = 1.5;
+const AMMO_KEYS: [Action, ShellKind][] = [
+  ["soldier1", "AP"],
+  ["soldier2", "HE"],
+  ["soldier3", "APCR"],
+];
+
+
+interface TankSlot {
+  tank: Tank;
+  spawn: { pos: THREE.Vector3; yaw: number };
+  respawnIn: number;
+}
 
 interface OpenWheel {
   kind: "order" | "squad";
@@ -48,7 +64,7 @@ interface OpenWheel {
 
 /**
  * Owns the render loop and the fixed-step simulation (README §12.3).
- * Milestone 3 scope: the player's squad on a proving ground with passive and hostile dummies.
+ * Milestone 4 scope: the player's squad and tank on a proving ground with infantry and tank targets.
  */
 export class Game {
   private renderer!: THREE.WebGLRenderer;
@@ -56,6 +72,12 @@ export class Game {
   private world!: World;
   private input!: Input;
   private rig = new InfantryCameraRig(this.camera);
+  private tankRig = new TankCameraRig(this.camera);
+  private tanks: TankSlot[] = [];
+  private tankIntent: TankIntent = emptyTankIntent();
+  private bailHeld = 0;
+  /** Screen position of where the gun is pointing (commander view), for the HUD. */
+  private gunScreen: { x: number; y: number } | null = null;
   private viewModel = new ViewModel();
   private effects!: Effects;
   private combat!: Combat;
@@ -86,6 +108,11 @@ export class Game {
 
   private get player(): Soldier {
     return this.squad.player;
+  }
+
+  /** The tank the controlled soldier is commanding, if any. */
+  private get playerTank(): Tank | null {
+    return this.player.vehicle;
   }
 
   async start() {
@@ -141,17 +168,56 @@ export class Game {
     const enemy = NATIONS[NATION_IDS.find((n) => n !== sel.nation) ?? "germany"];
     for (const d of map.dummies) this.dummies.push(new TargetDummy(this.world, enemy, d, this.combat));
 
+    // Vehicles: the player's tank at the depot and enemy target tanks down range.
+    for (const v of map.vehicles ?? []) {
+      const def = v.team === 0 ? defaultTank(sel.nation) : (() => {
+        const list = tanksOf(enemy.id);
+        return list[(v.index ?? 0) % list.length];
+      })();
+      const pos = new THREE.Vector3(...v.pos);
+      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw);
+      tank.onFired = (t) => {
+        if (t === this.playerTank) this.tankRig.kick(0.5 + t.def.mainGun.caliberMm / 200);
+      };
+      this.tanks.push({ tank, spawn: { pos, yaw: v.yaw }, respawnIn: 0 });
+    }
+
+    this.combat.onArmorHit((e) => {
+      const mine = this.playerTank && e.attackerId === this.playerTank.id;
+      const store = useGameStore.getState();
+      if (mine || e.attackerId === this.player.id) {
+        const r = e.result;
+        const text =
+          r.outcome === "penetrated" ? (r.killed ? "TARGET DESTROYED" : "PENETRATION") : r.outcome === "ricochet" ? "RICOCHET" : "NO PENETRATION";
+        store.pushShotResult(
+          text,
+          r.outcome,
+          `${Math.round(r.penetrationMm)} mm vs ${Math.round(r.effectiveArmorMm)} mm (${r.armorMm} mm ${r.facing} @ ${Math.round(r.angleDeg)}°) · ${Math.round(e.distance)} m`,
+        );
+        if (r.killed) {
+          this.stats.kills++;
+          this.stats.squadKills++;
+          store.pushFeed(`${e.target.label} knocked out · ${e.weaponName} · ${Math.round(e.distance)} m`);
+        }
+      }
+      // Being hit in our own tank.
+      if (this.playerTank && e.target === this.playerTank) {
+        this.tankRig.kick(0.6);
+        if (e.result.outcome === "penetrated") this.damageFlash = 1;
+      }
+    });
+
     this.combat.onHit((e) => {
-      const byMember = this.squad.members.some((m) => m.id === e.attackerId);
+      const byMember = this.squad.members.some((m) => m.id === e.attackerId || m.vehicle?.id === e.attackerId);
       if (!byMember || this.squad.isMember(e.target)) return;
       if (e.result.killed) this.stats.squadKills++;
-      if (e.attackerId !== this.player.id) return;
+      if (e.attackerId !== this.player.id && e.attackerId !== this.playerTank?.id) return;
       this.stats.shotsHit++;
       if (e.result.killed) {
         this.stats.kills++;
         if (e.result.headshot) this.stats.headshots++;
         useGameStore.getState().pushFeed(
-          `${e.result.headshot ? "HEADSHOT — " : ""}${e.target.label} down · ${e.weapon.name} · ${Math.round(e.distance)} m`,
+          `${e.result.headshot ? "HEADSHOT — " : ""}${e.target.label} down · ${e.weaponName} · ${Math.round(e.distance)} m`,
         );
       }
       useGameStore.getState().pushHitMarker({
@@ -232,7 +298,9 @@ export class Game {
     const { dx, dy } = this.input.consumeMouseDelta();
     if (!paused) {
       if (this.wheel) this.moveWheel(dx, dy);
-      else if (this.player.isAlive()) {
+      else if (this.playerTank) {
+        this.tankRig.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY);
+      } else if (this.player.isAlive()) {
         this.rig.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY, this.player.zoom());
       }
       this.handleCommandInput();
@@ -260,13 +328,23 @@ export class Game {
 
   private handleCommandInput() {
     const inp = this.input;
-    if (inp.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
+    const tank = this.playerTank;
+    if (!tank && inp.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
     if (this.squad.aliveCount() === 0) return;
 
-    // Direct soldier switching: 1–6.
-    SOLDIER_KEYS.forEach((key, i) => {
-      if (inp.pressedThisFrame(key)) this.switchTo(i);
-    });
+    if (tank) {
+      this.handleTankViewInput(tank);
+    } else {
+      // Direct soldier switching: 1–6 (in a tank, 1–3 select ammo instead).
+      SOLDIER_KEYS.forEach((key, i) => {
+        if (inp.pressedThisFrame(key)) this.switchTo(i);
+      });
+      // Enter a friendly tank.
+      if (inp.pressedThisFrame("interact") && this.player.isAlive()) {
+        const t = this.tanks.map((s) => s.tank).find((t) => t.canEnter(this.player));
+        if (t) this.enterTank(t);
+      }
+    }
 
     // Order hotkeys F1–F5 (aim at a squad member to order only them).
     for (const [action, type] of ORDER_HOTKEYS) {
@@ -278,6 +356,50 @@ export class Game {
     if (!this.wheel && inp.pressedThisFrame("squadWheel")) this.openWheel("squad");
     if (this.wheel?.kind === "order" && inp.releasedThisFrame("orderWheel")) this.closeWheel(true);
     if (this.wheel?.kind === "squad" && inp.releasedThisFrame("squadWheel")) this.closeWheel(true);
+  }
+
+  private enterTank(t: Tank) {
+    t.mount(this.player);
+    this.closeWheel(false);
+    this.tankRig.view = "commander";
+    this.tankRig.yaw = t.hullYaw + t.turretYaw;
+    this.tankRig.pitch = -0.08;
+    this.bailHeld = 0;
+    useGameStore.getState().pushFeed(`Commanding ${t.def.name} — X: hatch · Shift: gunner sight · hold B: bail out`);
+  }
+
+  private exitTank(t: Tank) {
+    t.model.gun.visible = true;
+    t.dismount();
+    this.rig.yaw = t.hullYaw;
+    this.rig.pitch = 0;
+    useGameStore.getState().pushFeed(`Left the ${t.def.name}`);
+  }
+
+  /** Gunner sight / vision slots / zoom (frame-level). */
+  private handleTankViewInput(tank: Tank) {
+    const inp = this.input;
+    const rig = this.tankRig;
+    const wantGunner = inp.isDown("sprint");
+    const next = wantGunner ? "gunner" : tank.hatchOpen ? "commander" : "inside";
+    if (next !== rig.view) {
+      if (next === "gunner") {
+        // Sight starts where the gun is pointing.
+        const d = tank.gunDirection(new THREE.Vector3());
+        rig.yaw = Math.atan2(-d.x, -d.z);
+        rig.pitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
+      }
+      if (next === "inside") {
+        rig.slot = 0;
+        rig.slotYaw = 0;
+        rig.slotPitch = 0;
+      }
+      rig.view = next;
+    }
+    if (rig.view === "inside" && inp.mouseDown(2)) {
+      if (inp.pressedThisFrame("moveLeft")) rig.cycleSlot(-1);
+      if (inp.pressedThisFrame("moveRight")) rig.cycleSlot(1);
+    }
   }
 
   private wheelState(): WheelState | null {
@@ -349,8 +471,9 @@ export class Game {
   /** Camera ray hit, ignoring the controlled soldier. */
   private aimRay() {
     const origin = this.camera.position.clone();
-    const dir = this.rig.forward(new THREE.Vector3());
-    return { origin, dir, hit: this.world.raycast(origin, dir, ORDER_RANGE_M, GROUPS.bulletQuery, { owner: this.player }) };
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const others = this.playerTank ? [this.playerTank] : [];
+    return { origin, dir, hit: this.world.raycast(origin, dir, ORDER_RANGE_M, GROUPS.bulletQuery, { owner: this.player, others }) };
   }
 
   private aimedMember(): Soldier | undefined {
@@ -375,7 +498,7 @@ export class Game {
       if (t < ORDER_RANGE_M) point = origin.clone().addScaledVector(dir, t);
     }
     if (type === "rush" && !point) {
-      point = this.player.position.clone().add(new THREE.Vector3(-Math.sin(this.rig.yaw), 0, -Math.cos(this.rig.yaw)).multiplyScalar(30));
+      point = this.player.position.clone().add(new THREE.Vector3(dir.x, 0, dir.z).normalize().multiplyScalar(30));
     }
     // Movement orders target the ground under the aim point.
     if (point && (type === "hold" || type === "rush")) point.y = 0;
@@ -419,14 +542,65 @@ export class Game {
     return i;
   }
 
+  private buildTankIntent(tank: Tank): TankIntent {
+    const i = this.tankIntent;
+    const inp = this.input;
+    const rig = this.tankRig;
+    const wheelOpen = this.wheel !== null;
+    const slotCycling = rig.view === "inside" && inp.mouseDown(2);
+    i.throttle = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
+    i.steer = slotCycling ? 0 : (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
+    i.fireMain = (inp.mouseDown(0) || inp.mousePressed(0)) && !wheelOpen;
+    i.fireCoax = ((inp.mouseDown(2) && rig.view !== "inside") || inp.isDown("jump")) && !wheelOpen;
+    i.toggleHatch = inp.wasPressed("hatch");
+    i.selectAmmo = null;
+    for (const [key, kind] of AMMO_KEYS) if (inp.wasPressed(key)) i.selectAmmo = kind;
+    const steps = wheelOpen ? 0 : inp.wheelSteps();
+    if (steps !== 0 && rig.view === "gunner") rig.zoomStep(steps);
+
+    i.aimYaw = null;
+    i.aimPitch = null;
+    const pivot = tank.gunPivot(new THREE.Vector3());
+    const v = tank.currentShell().muzzleVelocity;
+    if (rig.view === "commander") {
+      // Turret follows the free-look camera; elevation compensates for drop (arcade convenience).
+      const origin = this.camera.position.clone();
+      const dir = rig.forward(new THREE.Vector3());
+      const hit = this.world.raycast(origin, dir, 2500, GROUPS.bulletQuery, { owner: tank, others: [this.player] });
+      const target = hit ? hit.point : origin.addScaledVector(dir, 2500);
+      const dist = Math.hypot(target.x - pivot.x, target.z - pivot.z);
+      i.aimYaw = yawTo({ x: pivot.x, z: pivot.z }, { x: target.x, z: target.z });
+      i.aimPitch = Math.atan2(target.y - pivot.y, dist) + ballisticDropAngle(dist, v);
+    } else if (rig.view === "gunner") {
+      // Gunner aims manually using the range scale.
+      i.aimYaw = rig.yaw;
+      i.aimPitch = rig.pitch;
+    }
+    return i;
+  }
+
   private tick(dt: number) {
+    const ptank = this.playerTank;
     if (!this.redeploying) {
-      if (this.player.isAlive()) this.player.update(dt, this.buildIntent());
+      if (ptank) {
+        ptank.update(dt, this.buildTankIntent(ptank));
+        // Hold B to bail out (M5 expands this into a full crew bail-out).
+        this.bailHeld = this.input.isDown("binoculars") ? this.bailHeld + dt : 0;
+        if (this.bailHeld >= BALANCE.tank.bailHoldSec) {
+          this.bailHeld = 0;
+          this.exitTank(ptank);
+        }
+      } else if (this.player.isAlive()) {
+        this.player.update(dt, this.buildIntent());
+      }
       this.squad.updateAI(dt);
     } else {
       this.respawnIn -= dt;
       if (this.respawnIn <= 0) {
         this.redeploying = false;
+        for (const s of this.tanks) if (s.tank.occupant) s.tank.dismount();
+        // The player's own tank is replaced at the depot when the squad redeploys.
+        for (const s of this.tanks) if (s.tank.team === 0 && !s.tank.alive) s.tank.reset(s.spawn.pos, s.spawn.yaw);
         this.squad.respawn(this.spawn);
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
@@ -435,6 +609,21 @@ export class Game {
       }
     }
     for (const d of this.dummies) d.update(dt);
+    const idle = emptyTankIntent();
+    for (const slot of this.tanks) {
+      const t = slot.tank;
+      if (t !== this.playerTank) t.update(dt, idle);
+      // A commander killed in the hatch leaves the tank empty.
+      if (t.occupant && !t.occupant.isAlive()) t.dismount();
+      if (!t.alive) {
+        if (slot.respawnIn <= 0) slot.respawnIn = BALANCE.tank.targetRespawnSec;
+        slot.respawnIn -= dt;
+        if (slot.respawnIn <= 0 && t.team !== 0) {
+          slot.respawnIn = 0;
+          t.reset(slot.spawn.pos, slot.spawn.yaw);
+        }
+      }
+    }
     this.combat.update(dt);
     this.world.step(dt);
     this.input.endTick();
@@ -467,14 +656,30 @@ export class Game {
 
   private render(dt: number) {
     const p = this.player;
+    const tank = this.playerTank;
     this.camera.updateMatrixWorld();
-    this.rig.setZoom(p.zoom());
-    const eye = p.eye(new THREE.Vector3());
-    if (!p.isAlive()) eye.y = p.position.y + 0.4;
-    this.rig.update(dt, eye, this.world);
+    if (tank) {
+      const cupola = tank.model.cupola.getWorldPosition(new THREE.Vector3());
+      this.tankRig.update(dt, {
+        cupola,
+        gunPivot: tank.gunPivot(new THREE.Vector3()),
+        gunDir: tank.gunDirection(new THREE.Vector3()),
+        turretWorldYaw: tank.hullYaw + tank.turretYaw,
+      });
+      // The gun barrel would fill the gunner sight; hide it while sighting.
+      tank.model.gun.visible = this.tankRig.view !== "gunner";
+      this.camera.updateMatrixWorld();
+      this.gunScreen = this.projectGunAim(tank);
+    } else {
+      this.rig.setZoom(p.zoom());
+      const eye = p.eye(new THREE.Vector3());
+      if (!p.isAlive()) eye.y = p.position.y + 0.4;
+      this.rig.update(dt, eye, this.world);
+      this.gunScreen = null;
+    }
 
-    const firstPerson = !this.rig.thirdPerson;
-    for (const m of this.squad.members) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
+    const firstPerson = !tank && !this.rig.thirdPerson;
+    for (const m of this.squad.members) if (!m.vehicle) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
     this.viewModel.root.visible = firstPerson && p.isAlive() && !p.isScoped();
     this.viewModel.setWeaponClass(p.weapon.def.class);
     this.viewModel.update(dt, p.aiming, p.movingAmount(), this.world.time, p.weapon.reloading ? 1 : 0);
@@ -503,9 +708,45 @@ export class Game {
         fps: this.fps,
         respawnIn: this.redeploying ? Math.max(0.01, this.respawnIn) : 0,
         damageFlash: this.damageFlash,
+        mode: tank ? "tank" : "infantry",
+        nearTank: !tank && this.tanks.some((s) => s.tank.canEnter(p)),
       });
+      store.setTankHud(
+        tank
+          ? {
+              ...tank.hud(),
+              view: this.tankRig.view,
+              slotName: VISION_SLOTS[this.tankRig.slot].name,
+              zoom: this.tankRig.gunnerZoom,
+              fovDeg: this.camera.fov,
+              gunScreen: this.gunScreen,
+              bail: this.bailHeld / BALANCE.tank.bailHoldSec,
+              rangeM: this.rangeAlongGun(tank),
+            }
+          : null,
+      );
       store.setSquadHud(this.squadHud());
     }
+  }
+
+  /** Where the gun currently points, projected to normalised screen coords (commander view). */
+  private projectGunAim(tank: Tank): { x: number; y: number } | null {
+    if (this.tankRig.view !== "commander") return null;
+    const pivot = tank.gunPivot(new THREE.Vector3());
+    const dir = tank.gunDirection(new THREE.Vector3());
+    const hit = this.world.raycast(pivot, dir, 2500, GROUPS.bulletQuery, { owner: tank, others: [this.player] });
+    const p = hit ? hit.point : pivot.addScaledVector(dir, 2500);
+    const v = p.project(this.camera);
+    if (v.z > 1) return null;
+    return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
+  }
+
+  /** Distance to whatever the gun is pointing at (shown in the gunner sight). */
+  private rangeAlongGun(tank: Tank): number | null {
+    const pivot = tank.gunPivot(new THREE.Vector3());
+    const dir = tank.gunDirection(new THREE.Vector3());
+    const hit = this.world.raycast(pivot, dir, 2500, GROUPS.bulletQuery, { owner: tank, others: [this.player] });
+    return hit ? hit.distance : null;
   }
 
   private squadHud(): SquadMemberHud[] {

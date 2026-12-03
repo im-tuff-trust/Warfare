@@ -7,6 +7,8 @@ interface Timed {
   maxLife: number;
   kind: "tracer" | "impact" | "explosion" | "flash";
   vel?: THREE.Vector3;
+  /** Smoke and flame drift upward instead of falling. */
+  rise?: boolean;
 }
 
 /**
@@ -91,6 +93,72 @@ export class Effects {
     }
   }
 
+  /** Metal-on-metal sparks (bullets on armour, ricochets). */
+  spark(at: THREE.Vector3, normal: THREE.Vector3, size = 1) {
+    for (let i = 0; i < 3 + size * 2; i++) {
+      const m = this.take("impact") as THREE.Mesh;
+      (m.material as THREE.MeshBasicMaterial).color.set(0xffd27a);
+      m.position.copy(at);
+      m.scale.setScalar(0.5 * size);
+      const vel = normal
+        .clone()
+        .multiplyScalar(3 + Math.random() * 4)
+        .add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).multiplyScalar(6));
+      this.active.push({ obj: m, life: 0.25, maxLife: 0.25, kind: "impact", vel });
+    }
+  }
+
+  /** Bright flash for a penetrating hit. */
+  penetration(at: THREE.Vector3) {
+    const m = this.take("explosion") as THREE.Mesh;
+    m.position.copy(at);
+    m.userData.radius = 1.2;
+    this.active.push({ obj: m, life: 0.25, maxLife: 0.25, kind: "explosion" });
+  }
+
+  /** Dirt kicked up by a solid shot. */
+  dust(at: THREE.Vector3, size: number) {
+    for (let i = 0; i < 6; i++) {
+      const d = this.take("impact") as THREE.Mesh;
+      (d.material as THREE.MeshBasicMaterial).color.set(0x6a5a40);
+      d.position.copy(at);
+      d.scale.setScalar(2 * size);
+      const vel = new THREE.Vector3(Math.random() - 0.5, 0.6 + Math.random(), Math.random() - 0.5).multiplyScalar(5 * size);
+      this.active.push({ obj: d, life: 0.7, maxLife: 0.7, kind: "impact", vel });
+    }
+  }
+
+  /** Main-gun muzzle blast scaled by calibre. */
+  muzzleBlast(at: THREE.Vector3, dir: THREE.Vector3, caliberMm: number) {
+    const k = caliberMm / 75;
+    const m = this.take("explosion") as THREE.Mesh;
+    m.position.copy(at).addScaledVector(dir, 0.6 * k);
+    m.userData.radius = 1.4 * k;
+    this.active.push({ obj: m, life: 0.12, maxLife: 0.12, kind: "explosion" });
+    for (let i = 0; i < 5; i++) {
+      const d = this.take("impact") as THREE.Mesh;
+      (d.material as THREE.MeshBasicMaterial).color.set(0x9a948a);
+      d.position.copy(at);
+      d.scale.setScalar(4 * k);
+      const vel = dir.clone().multiplyScalar(4 + Math.random() * 4).add(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.5, Math.random() - 0.5).multiplyScalar(3));
+      this.active.push({ obj: d, life: 0.6, maxLife: 0.6, kind: "impact", vel });
+    }
+  }
+
+  /** One puff of fire + smoke for a burning wreck; call repeatedly. */
+  burn(at: THREE.Vector3) {
+    const f = this.take("impact") as THREE.Mesh;
+    (f.material as THREE.MeshBasicMaterial).color.setHSL(0.05 + Math.random() * 0.05, 1, 0.5);
+    f.position.copy(at).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0, (Math.random() - 0.5) * 1.2));
+    f.scale.setScalar(3 + Math.random() * 3);
+    this.active.push({ obj: f, life: 0.5, maxLife: 0.5, kind: "impact", vel: new THREE.Vector3(0, 4, 0), rise: true });
+    const s = this.take("impact") as THREE.Mesh;
+    (s.material as THREE.MeshBasicMaterial).color.set(0x262422);
+    s.position.copy(at).add(new THREE.Vector3(0, 1, 0));
+    s.scale.setScalar(6 + Math.random() * 6);
+    this.active.push({ obj: s, life: 2.2, maxLife: 2.2, kind: "impact", vel: new THREE.Vector3((Math.random() - 0.5) * 1.5, 5, (Math.random() - 0.5) * 1.5), rise: true });
+  }
+
   muzzleFlash(at: THREE.Vector3) {
     const m = this.take("flash") as THREE.Mesh;
     m.position.copy(at);
@@ -104,7 +172,8 @@ export class Effects {
       e.life -= dt;
       const t = 1 - e.life / e.maxLife;
       if (e.vel) {
-        e.vel.y -= 9.81 * dt;
+        if (e.rise) e.vel.multiplyScalar(1 - dt * 0.6);
+        else e.vel.y -= 9.81 * dt;
         e.obj.position.addScaledVector(e.vel, dt);
       }
       if (e.kind === "explosion") {

@@ -336,7 +336,7 @@ export class SoldierBrain {
     let bestD = Infinity;
     const c = new THREE.Vector3();
     for (const d of ctx.world.allDamageables()) {
-      if (d.team === s.team || !d.isAlive()) continue;
+      if (d.team === s.team || !d.isAlive() || d.isVehicle || isMounted(d)) continue;
       const dist = d.centre(c).distanceTo(s.position);
       if (dist > engageRange || dist >= bestD) continue;
       // Keep current target if still visible (prevents flicking).
@@ -427,4 +427,9 @@ function rotate(v: Vec2, a: number): Vec2 {
   const c = Math.cos(a);
   const s = Math.sin(a);
   return { x: v.x * c - v.z * s, z: v.x * s + v.z * c };
+}
+
+/** Soldiers riding inside a vehicle aren't valid small-arms targets. */
+export function isMounted(d: Damageable): boolean {
+  return "vehicle" in d && (d as { vehicle: unknown }).vehicle !== null;
 }

@@ -21,6 +21,7 @@ import {
   type InfantryHealth,
 } from "./damage";
 import { Hitboxes } from "./hitboxes";
+import type { Tank } from "./tank";
 import { cancelReload, createWeaponState, reloadProgress, startReload, updateWeapon, type WeaponState } from "./weaponState";
 
 /**
@@ -99,6 +100,8 @@ export class Soldier implements Damageable {
   lastThreatTime = -Infinity;
   /** Squad slot (1-based key) for display. */
   slot = 1;
+  /** The vehicle this soldier is crewing, if any. */
+  vehicle: Tank | null = null;
   /** Called for every round fired (camera recoil, view model kick, stats). */
   onFired?: (s: Soldier, recoilDeg: number) => void;
 
@@ -387,6 +390,35 @@ export class Soldier implements Damageable {
     this.onFired?.(this, recoil);
   }
 
+  /**
+   * Enter or leave a vehicle. While mounted the soldier has no body, hitboxes or model of its own;
+   * the vehicle positions it and owns any exposed-crew hitboxes.
+   */
+  setVehicle(v: Tank | null, exitAt?: THREE.Vector3Like, yaw?: number) {
+    this.vehicle = v;
+    const on = v === null;
+    this.collider.setEnabled(on && this.health.alive);
+    this.hitboxes.setEnabled(on && this.health.alive);
+    this.model.setVisible(on);
+    this.aiming = false;
+    this.sprinting = false;
+    if (on && exitAt) {
+      this.position.set(exitAt.x, exitAt.y, exitAt.z);
+      this.body.setTranslation(this.position, true);
+      this.hitboxes.follow(this.position, yaw ?? this.yaw);
+      if (yaw !== undefined) this.yaw = yaw;
+      this.vy = 0;
+      this.setStance("stand");
+    }
+  }
+
+  /** Called by a vehicle each tick to carry its crew along. */
+  carryTo(pos: THREE.Vector3Like, yaw: number) {
+    this.position.set(pos.x, pos.y, pos.z);
+    this.yaw = yaw;
+    this.body.setNextKinematicTranslation(this.position);
+  }
+
   /** Teleport, restoring full health/ammo (used for respawn). */
   respawn(pos: THREE.Vector3Like, yaw: number) {
     Object.assign(this.health, createHealth(this.role.health));
@@ -395,6 +427,8 @@ export class Soldier implements Damageable {
     this.medkits = this.role.equipment.medkit ?? 0;
     this.stamina = BALANCE.infantry.staminaMax;
     this.suppression = 0;
+    this.vehicle = null;
+    this.model.setVisible(true);
     this.position.set(pos.x, pos.y, pos.z);
     this.body.setTranslation(this.position, true);
     this.yaw = yaw;

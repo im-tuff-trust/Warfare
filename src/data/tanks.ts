@@ -1,0 +1,216 @@
+import type { NationId } from "./nations";
+
+export type TankClass = "light" | "medium" | "heavy" | "td";
+export type CrewRole = "commander" | "gunner" | "loader" | "driver" | "radio";
+
+/**
+ * A crew seat. `position` is in normalised hull space (each axis -0.5..0.5 of the hull box,
+ * -Z = front, +Y = up); the tank scales it to the real hull size. `hitboxSize` is in metres.
+ */
+export interface CrewSeat {
+  role: CrewRole;
+  position: [number, number, number];
+  hitboxSize: [number, number, number];
+  /** Turret seats rotate with the turret. */
+  inTurret: boolean;
+}
+
+export interface ArmorFacings {
+  front: number;
+  side: number;
+  rear: number;
+}
+
+export interface MainGunDef {
+  name: string;
+  caliberMm: number;
+  /** AP penetration at 100 m, mm. */
+  penetrationMm: number;
+  reloadSec: number;
+  ammo: number;
+  muzzleVelocity: number;
+}
+
+export interface TankDef {
+  id: string;
+  nation: NationId;
+  name: string;
+  class: TankClass;
+  /**
+   * Armour in mm. DESIGN-NOTE: the placeholder hull is an axis-aligned box, so sloped plates are
+   * entered as their line-of-sight thickness (e.g. T-34 45 mm @ 60° → ~90 mm) rather than modelling
+   * slope geometry. Real angling of the whole tank still changes the impact angle.
+   */
+  armor: {
+    hull: ArmorFacings;
+    turret: ArmorFacings;
+  };
+  mainGun: MainGunDef;
+  topSpeedKmh: number;
+  turretTraverseDegPerSec: number;
+  /** Gun depression / elevation limits, degrees. */
+  elevationDeg: [number, number];
+  /** Casemate tank destroyers: gun traverse limit either side of the hull axis. */
+  casemateTraverseDeg?: number;
+  crew: CrewSeat[];
+  moduleSlots: number;
+  massTonnes: number;
+  /** Has a radio (and radio operator): enables the minimap while buttoned up. */
+  hasRadio: boolean;
+  /** Open-topped turret (e.g. M10): crew exposed even when "buttoned up". */
+  openTop?: boolean;
+}
+
+const SEAT = {
+  commander: { role: "commander", position: [0, 0.75, 0.15], hitboxSize: [0.5, 0.8, 0.5], inTurret: true },
+  gunner: { role: "gunner", position: [-0.2, 0.45, -0.05], hitboxSize: [0.5, 0.8, 0.5], inTurret: true },
+  loader: { role: "loader", position: [0.2, 0.45, 0.05], hitboxSize: [0.5, 0.8, 0.5], inTurret: true },
+  driver: { role: "driver", position: [-0.22, 0.05, -0.32], hitboxSize: [0.5, 0.7, 0.6], inTurret: false },
+  radio: { role: "radio", position: [0.22, 0.05, -0.32], hitboxSize: [0.5, 0.7, 0.6], inTurret: false },
+} as const satisfies Record<CrewRole, CrewSeat>;
+
+function crew(...roles: CrewRole[]): CrewSeat[] {
+  return roles.map((r) => {
+    const s = SEAT[r];
+    return { ...s, position: [...s.position] as [number, number, number], hitboxSize: [...s.hitboxSize] as [number, number, number] };
+  });
+}
+
+/** Casemate vehicles: everyone sits in the hull. */
+function casemateCrew(...roles: CrewRole[]): CrewSeat[] {
+  return crew(...roles).map((s) => ({ ...s, inTurret: false, position: [s.position[0], Math.min(s.position[1], 0.35), s.position[2]] }));
+}
+
+const FULL = crew("commander", "gunner", "loader", "driver", "radio");
+const SLOTS: Record<TankClass, number> = { light: 3, medium: 4, heavy: 5, td: 4 };
+
+type TankInput = Omit<TankDef, "moduleSlots" | "elevationDeg" | "crew"> & Partial<Pick<TankDef, "elevationDeg" | "crew">>;
+const t = (d: TankInput): TankDef => ({
+  elevationDeg: [-8, 20],
+  crew: FULL,
+  moduleSlots: SLOTS[d.class],
+  ...d,
+});
+
+const gun = (name: string, caliberMm: number, penetrationMm: number, reloadSec: number, ammo: number, muzzleVelocity: number): MainGunDef => ({
+  name,
+  caliberMm,
+  penetrationMm,
+  reloadSec,
+  ammo,
+  muzzleVelocity,
+});
+
+const arm = (front: number, side: number, rear: number): ArmorFacings => ({ front, side, rear });
+
+export const TANKS: TankDef[] = [
+  // ── Germany ──────────────────────────────────────────────
+  t({ id: "de_pz3j", nation: "germany", name: "Panzer III Ausf. J", class: "medium", armor: { hull: arm(50, 30, 50), turret: arm(57, 30, 30) }, mainGun: gun("5 cm KwK 39", 50, 70, 3.6, 84, 835), topSpeedKmh: 40, turretTraverseDegPerSec: 20, massTonnes: 21.5, hasRadio: true }),
+  t({ id: "de_pz4h", nation: "germany", name: "Panzer IV Ausf. H", class: "medium", armor: { hull: arm(80, 30, 20), turret: arm(50, 30, 30) }, mainGun: gun("7.5 cm KwK 40 L/48", 75, 110, 5.5, 87, 790), topSpeedKmh: 38, turretTraverseDegPerSec: 14, massTonnes: 25, hasRadio: true }),
+  t({ id: "de_panther_g", nation: "germany", name: "Panther Ausf. G", class: "medium", armor: { hull: arm(140, 50, 40), turret: arm(110, 45, 45) }, mainGun: gun("7.5 cm KwK 42 L/70", 75, 160, 6.5, 81, 935), topSpeedKmh: 46, turretTraverseDegPerSec: 18, massTonnes: 45, hasRadio: true }),
+  t({ id: "de_tiger1", nation: "germany", name: "Tiger I", class: "heavy", armor: { hull: arm(100, 80, 80), turret: arm(100, 80, 80) }, mainGun: gun("8.8 cm KwK 36", 88, 150, 8.0, 92, 773), topSpeedKmh: 38, turretTraverseDegPerSec: 12, massTonnes: 57, hasRadio: true }),
+  t({ id: "de_stug3g", nation: "germany", name: "StuG III Ausf. G", class: "td", armor: { hull: arm(80, 30, 50), turret: arm(80, 30, 30) }, mainGun: gun("7.5 cm StuK 40 L/48", 75, 110, 5.0, 54, 790), topSpeedKmh: 40, turretTraverseDegPerSec: 8, casemateTraverseDeg: 10, massTonnes: 24, hasRadio: true, crew: casemateCrew("commander", "gunner", "loader", "driver") }),
+
+  // ── USSR ─────────────────────────────────────────────────
+  t({ id: "su_t34_76", nation: "ussr", name: "T-34/76", class: "medium", armor: { hull: arm(90, 45, 40), turret: arm(52, 52, 52) }, mainGun: gun("76 mm F-34", 76, 75, 5.5, 77, 662), topSpeedKmh: 53, turretTraverseDegPerSec: 25, massTonnes: 30, hasRadio: true, crew: crew("commander", "loader", "driver", "radio") }),
+  t({ id: "su_t34_85", nation: "ussr", name: "T-34-85", class: "medium", armor: { hull: arm(90, 45, 40), turret: arm(90, 75, 52) }, mainGun: gun("85 mm ZiS-S-53", 85, 125, 7.0, 56, 792), topSpeedKmh: 54, turretTraverseDegPerSec: 22, massTonnes: 32, hasRadio: true }),
+  t({ id: "su_kv1", nation: "ussr", name: "KV-1", class: "heavy", armor: { hull: arm(75, 75, 60), turret: arm(95, 75, 75) }, mainGun: gun("76 mm ZiS-5", 76, 80, 6.0, 111, 662), topSpeedKmh: 35, turretTraverseDegPerSec: 13, massTonnes: 45, hasRadio: true }),
+  t({ id: "su_is2", nation: "ussr", name: "IS-2", class: "heavy", armor: { hull: arm(150, 90, 60), turret: arm(100, 90, 90) }, mainGun: gun("122 mm D-25T", 122, 175, 18, 28, 781), topSpeedKmh: 37, turretTraverseDegPerSec: 13, massTonnes: 46, hasRadio: true, crew: crew("commander", "gunner", "loader", "driver") }),
+  t({ id: "su_su100", nation: "ussr", name: "SU-100", class: "td", armor: { hull: arm(110, 45, 45), turret: arm(110, 45, 45) }, mainGun: gun("100 mm D-10S", 100, 185, 9.0, 33, 895), topSpeedKmh: 50, turretTraverseDegPerSec: 8, casemateTraverseDeg: 8, massTonnes: 31.6, hasRadio: true, crew: casemateCrew("commander", "gunner", "loader", "driver") }),
+
+  // ── United Kingdom ───────────────────────────────────────
+  t({ id: "uk_cromwell", nation: "uk", name: "Cromwell", class: "medium", armor: { hull: arm(64, 32, 32), turret: arm(76, 63, 57) }, mainGun: gun("QF 75 mm", 75, 90, 5.0, 64, 620), topSpeedKmh: 64, turretTraverseDegPerSec: 24, massTonnes: 28, hasRadio: true }),
+  t({ id: "uk_firefly", nation: "uk", name: "Sherman Firefly", class: "medium", armor: { hull: arm(90, 38, 38), turret: arm(76, 51, 51) }, mainGun: gun("QF 17-pounder", 76, 170, 7.5, 77, 884), topSpeedKmh: 40, turretTraverseDegPerSec: 18, massTonnes: 34, hasRadio: true, crew: crew("commander", "gunner", "loader", "driver") }),
+  t({ id: "uk_matilda2", nation: "uk", name: "Matilda II", class: "medium", armor: { hull: arm(78, 65, 55), turret: arm(75, 75, 75) }, mainGun: gun("QF 2-pounder", 40, 58, 3.0, 93, 792), topSpeedKmh: 24, turretTraverseDegPerSec: 18, massTonnes: 27, hasRadio: true, crew: crew("commander", "gunner", "loader", "driver") }),
+  t({ id: "uk_churchill7", nation: "uk", name: "Churchill Mk VII", class: "heavy", armor: { hull: arm(152, 95, 50), turret: arm(152, 95, 95) }, mainGun: gun("QF 75 mm", 75, 90, 5.5, 84, 620), topSpeedKmh: 20, turretTraverseDegPerSec: 14, massTonnes: 41, hasRadio: true }),
+
+  // ── France ───────────────────────────────────────────────
+  t({ id: "fr_r35", nation: "france", name: "Renault R35", class: "light", armor: { hull: arm(40, 40, 40), turret: arm(45, 40, 40) }, mainGun: gun("37 mm SA 18", 37, 25, 3.0, 100, 388), topSpeedKmh: 20, turretTraverseDegPerSec: 20, massTonnes: 10.6, hasRadio: false, crew: crew("commander", "driver") }),
+  t({ id: "fr_h39", nation: "france", name: "Hotchkiss H39", class: "light", armor: { hull: arm(40, 40, 40), turret: arm(45, 40, 40) }, mainGun: gun("37 mm SA 38", 37, 45, 3.0, 100, 705), topSpeedKmh: 36, turretTraverseDegPerSec: 20, massTonnes: 12, hasRadio: false, crew: crew("commander", "driver") }),
+  t({ id: "fr_s35", nation: "france", name: "Somua S35", class: "medium", armor: { hull: arm(47, 40, 40), turret: arm(56, 46, 46) }, mainGun: gun("47 mm SA 35", 47, 60, 3.5, 118, 671), topSpeedKmh: 40, turretTraverseDegPerSec: 22, massTonnes: 19.5, hasRadio: true, crew: crew("commander", "driver", "radio") }),
+  t({ id: "fr_b1bis", nation: "france", name: "Char B1 bis", class: "heavy", armor: { hull: arm(60, 55, 55), turret: arm(56, 46, 46) }, mainGun: gun("47 mm SA 35", 47, 60, 3.5, 50, 671), topSpeedKmh: 28, turretTraverseDegPerSec: 15, massTonnes: 31, hasRadio: true, crew: crew("commander", "loader", "driver", "radio") }),
+
+  // ── USA ──────────────────────────────────────────────────
+  t({ id: "us_m24", nation: "usa", name: "M24 Chaffee", class: "light", armor: { hull: arm(50, 25, 19), turret: arm(38, 25, 25) }, mainGun: gun("75 mm M6", 75, 90, 4.5, 48, 619), topSpeedKmh: 56, turretTraverseDegPerSec: 30, massTonnes: 18.4, hasRadio: true }),
+  t({ id: "us_m4a3", nation: "usa", name: "M4A3 Sherman", class: "medium", armor: { hull: arm(90, 38, 38), turret: arm(76, 51, 51) }, mainGun: gun("75 mm M3", 75, 90, 5.0, 104, 619), topSpeedKmh: 42, turretTraverseDegPerSec: 24, massTonnes: 31, hasRadio: true }),
+  t({ id: "us_m4a3e8", nation: "usa", name: "M4A3E8 Sherman", class: "medium", armor: { hull: arm(100, 38, 38), turret: arm(89, 63, 63) }, mainGun: gun("76 mm M1", 76, 125, 5.5, 71, 792), topSpeedKmh: 48, turretTraverseDegPerSec: 24, massTonnes: 33, hasRadio: true }),
+  t({ id: "us_m26", nation: "usa", name: "M26 Pershing", class: "heavy", armor: { hull: arm(170, 76, 51), turret: arm(102, 76, 76) }, mainGun: gun("90 mm M3", 90, 160, 7.5, 70, 853), topSpeedKmh: 40, turretTraverseDegPerSec: 18, massTonnes: 41.9, hasRadio: true }),
+  t({ id: "us_m10", nation: "usa", name: "M10 Wolverine", class: "td", armor: { hull: arm(60, 25, 25), turret: arm(57, 25, 25) }, mainGun: gun("3-inch M7", 76, 125, 6.0, 54, 792), topSpeedKmh: 51, turretTraverseDegPerSec: 10, massTonnes: 29.6, hasRadio: true, openTop: true }),
+];
+
+const BY_ID = new Map(TANKS.map((d) => [d.id, d]));
+
+export function getTank(id: string): TankDef {
+  const d = BY_ID.get(id);
+  if (!d) throw new Error(`Unknown tank id: ${id}`);
+  return d;
+}
+
+export function tanksOf(nation: NationId): TankDef[] {
+  return TANKS.filter((d) => d.nation === nation);
+}
+
+/**
+ * The tank the player starts next to. DESIGN-NOTE: until the Garage (M6) lets the player choose,
+ * use the nation's first turreted medium tank.
+ */
+export function defaultTank(nation: NationId): TankDef {
+  const list = tanksOf(nation);
+  return list.find((t) => t.class === "medium" && t.casemateTraverseDeg === undefined) ?? list[0];
+}
+
+/** Placeholder geometry derived from mass so every tank gets plausible proportions. */
+export interface TankDims {
+  hull: [number, number, number]; // width, height, length (m)
+  turret: [number, number, number];
+  /** Turret centre offset along Z (negative = forward). */
+  turretZ: number;
+  gunLength: number;
+  trackWidth: number;
+}
+
+export function tankDims(def: TankDef): TankDims {
+  const s = Math.cbrt(def.massTonnes / 30);
+  const hull: [number, number, number] = [3.0 * s, 1.25 * s, 6.0 * s];
+  const casemate = def.casemateTraverseDeg !== undefined;
+  const turret: [number, number, number] = casemate ? [2.4 * s, 0.75 * s, 2.6 * s] : [2.0 * s, 0.85 * s, 2.4 * s];
+  return {
+    hull,
+    turret,
+    turretZ: casemate ? -0.6 * s : -0.2 * s,
+    gunLength: 1.6 + def.mainGun.penetrationMm / 45,
+    trackWidth: 0.55 * s,
+  };
+}
+
+/** Shell types the main gun can load. */
+export type ShellKind = "AP" | "HE" | "APCR";
+
+export interface ShellStats {
+  kind: ShellKind;
+  penetrationMm: number;
+  muzzleVelocity: number;
+  /** Damage dealt inside a tank on penetration (M4 structure model) or to infantry on a direct hit. */
+  damage: number;
+  /** HE splash radius, metres (0 for AP). */
+  splashRadiusM: number;
+}
+
+/** Derive per-ammo stats from the gun. Tunables live in balance.ts. */
+export function shellStats(g: MainGunDef, kind: ShellKind, k: { heSplashPerMm: number; hePenFraction: number; apcrPenMult: number; apcrVelMult: number }): ShellStats {
+  const base = 25 + g.caliberMm * 0.55;
+  switch (kind) {
+    case "AP":
+      return { kind, penetrationMm: g.penetrationMm, muzzleVelocity: g.muzzleVelocity, damage: base, splashRadiusM: 0 };
+    case "HE":
+      return {
+        kind,
+        penetrationMm: g.caliberMm * k.hePenFraction,
+        muzzleVelocity: g.muzzleVelocity * 0.85,
+        damage: base * 1.4,
+        splashRadiusM: g.caliberMm * k.heSplashPerMm,
+      };
+    case "APCR":
+      return { kind, penetrationMm: g.penetrationMm * k.apcrPenMult, muzzleVelocity: g.muzzleVelocity * k.apcrVelMult, damage: base * 0.8, splashRadiusM: 0 };
+  }
+}

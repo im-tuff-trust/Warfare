@@ -103,3 +103,38 @@ export function splashDamage(baseDamage: number, distanceM: number, radiusM: num
   if (distanceM >= radiusM) return 0;
   return baseDamage * (1 - distanceM / radiusM);
 }
+
+export type Facing = "front" | "side" | "rear" | "top";
+
+/**
+ * Which armour facing a hit landed on, from the surface normal in the part's local frame
+ * (-Z = front, +Y = up). Box geometry means the dominant axis decides.
+ */
+export function armorFacing(localNormal: Vec3): Facing {
+  const ax = Math.abs(localNormal.x);
+  const ay = Math.abs(localNormal.y);
+  const az = Math.abs(localNormal.z);
+  if (ay >= ax && ay >= az) return localNormal.y > 0 ? "top" : "side";
+  if (ax >= az) return "side";
+  return localNormal.z < 0 ? "front" : "rear";
+}
+
+/** Armour thickness for a facing. Roof/belly armour is taken as half the side armour. */
+export function facingThickness(armor: { front: number; side: number; rear: number }, facing: Facing): number {
+  return facing === "top" ? armor.side * 0.5 : armor[facing];
+}
+
+/** Penetration of a round at range, including HEAT (no loss) and APCR (extra loss). */
+export function roundPenetrationAt(basePenMm: number, distanceM: number, heat: boolean, extraLossPer100m = 0): number {
+  if (heat) return basePenMm;
+  const pen = penetrationAtDistance(basePenMm, distanceM);
+  if (extraLossPer100m <= 0) return pen;
+  const minFrac = BALANCE.ballistics.penetrationMinFraction;
+  return Math.max(basePenMm * minFrac * 0.8, pen * (1 - (distanceM / 100) * extraLossPer100m));
+}
+
+/** Gun elevation needed to hit a target at `distanceM` (flat-fire approximation), radians. */
+export function ballisticDropAngle(distanceM: number, velocity: number, gravity = 9.81): number {
+  const s = (gravity * distanceM) / (velocity * velocity);
+  return s >= 1 ? Math.PI / 4 : 0.5 * Math.asin(s);
+}

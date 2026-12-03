@@ -1,4 +1,5 @@
 import { useGameStore } from "../../core/store";
+import { TankHud } from "./TankHud";
 
 function Crosshair({ spreadDeg, aiming }: { spreadDeg: number; aiming: boolean }) {
   // Convert spread cone angle to an approximate pixel gap at the current vertical FOV.
@@ -123,7 +124,8 @@ export function Hud() {
     <div className="hud">
       {hud.suppression > 0.05 && <div className="suppression" style={{ opacity: Math.min(1, hud.suppression * 1.3) }} />}
       {hud.damageFlash > 0 && <div className="damage-flash" style={{ opacity: hud.damageFlash * 0.6 }} />}
-      {hud.scoped ? <div className="scope" /> : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
+      {hud.mode === "tank" ? <TankHud /> : hud.scoped ? <div className="scope" /> : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
+      {hud.nearTank && <div className="prompt">E — enter tank</div>}
       {lowHealth && hud.health > 0 && <div className="vignette" />}
       <HitMarkers />
       <Feed />
@@ -138,8 +140,8 @@ export function Hud() {
 
       <div className="hud-bl">
         <Bar label="HP" value={hud.health} max={hud.maxHealth} color={lowHealth ? "#d84a3a" : "#7dbb5a"} />
-        <Bar label="ST" value={hud.stamina} max={100} color="#d8c25a" />
-        <div className="status">
+        {hud.mode === "infantry" && <Bar label="ST" value={hud.stamina} max={100} color="#d8c25a" />}
+        <div className="status" style={{ display: hud.mode === "tank" ? "none" : undefined }}>
           <span className="chip">{hud.stance.toUpperCase()}</span>
           <span className="chip">MEDKIT ×{hud.medkits}</span>
           {hud.legWounded && <span className="chip warn">LEG HIT</span>}
@@ -153,6 +155,7 @@ export function Hud() {
         )}
       </div>
 
+      {hud.mode === "infantry" && (
       <div className="hud-br">
         <div className="weapon-name">{hud.weaponName}</div>
         <div className="ammo">
@@ -165,6 +168,7 @@ export function Hud() {
           </div>
         )}
       </div>
+      )}
 
       {hud.respawnIn > 0 && (
         <div className="death">

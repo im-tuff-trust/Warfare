@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { NationId } from "../data/nations";
 import type { RoleId } from "../data/roles";
 import type { FireMode } from "../data/weapons";
+import type { TankHudState } from "../systems/tank";
 
 /**
  * Shared state between React UI and the game loop.
@@ -91,6 +92,28 @@ export interface HudState {
   respawnIn: number;
   suppression: number;
   damageFlash: number;
+  mode: "infantry" | "tank";
+  /** Standing next to an enterable tank (show "E: enter"). */
+  nearTank: boolean;
+}
+
+export interface TankHud extends TankHudState {
+  view: "commander" | "gunner" | "inside";
+  slotName: string;
+  zoom: number;
+  fovDeg: number;
+  /** Normalised screen position the gun points at (commander view). */
+  gunScreen: { x: number; y: number } | null;
+  /** Bail-out hold progress 0..1. */
+  bail: number;
+  rangeM: number | null;
+}
+
+export interface ShotResult {
+  id: number;
+  text: string;
+  kind: "penetrated" | "ricochet" | "blocked";
+  detail: string;
 }
 
 export interface HitMarker {
@@ -173,6 +196,8 @@ const defaultHud: HudState = {
   respawnIn: 0,
   suppression: 0,
   damageFlash: 0,
+  mode: "infantry",
+  nearTank: false,
 };
 
 interface GameStore {
@@ -188,6 +213,10 @@ interface GameStore {
   wheel: WheelState | null;
   callouts: Callout[];
   setSquadHud: (s: SquadMemberHud[]) => void;
+  tankHud: TankHud | null;
+  setTankHud: (t: TankHud | null) => void;
+  shotResult: ShotResult | null;
+  pushShotResult: (text: string, kind: ShotResult["kind"], detail: string) => void;
   setWheel: (w: WheelState | null) => void;
   pushCallout: (speaker: string, text: string) => void;
   setScreen: (s: Screen) => void;
@@ -228,6 +257,14 @@ export const useGameStore = create<GameStore>((set) => ({
   wheel: null,
   callouts: [],
   setSquadHud: (squadHud) => set({ squadHud }),
+  tankHud: null,
+  setTankHud: (tankHud) => set({ tankHud }),
+  shotResult: null,
+  pushShotResult: (text, kind, detail) => {
+    const id = nextId++;
+    set({ shotResult: { id, text, kind, detail } });
+    setTimeout(() => set((st) => (st.shotResult?.id === id ? { shotResult: null } : {})), 2200);
+  },
   setWheel: (wheel) => set({ wheel }),
   pushCallout: (speaker, text) => {
     const id = nextId++;

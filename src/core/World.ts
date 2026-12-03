@@ -30,6 +30,37 @@ export const GROUPS = {
   moverQuery: groups([Group.MOVER], [Group.WORLD, Group.MOVER]),
 };
 
+export type ArmorPart = "hull" | "turret";
+export type ArmorFacing = "front" | "side" | "rear" | "top";
+export type ArmorOutcome = "ricochet" | "penetrated" | "blocked";
+
+/** A projectile striking an armoured part. Directions/points are world space. */
+export interface ArmorHit {
+  part: ArmorPart;
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  dir: THREE.Vector3;
+  distance: number;
+  /** Penetration before distance loss (mm). */
+  penetrationMm: number;
+  /** HEAT rockets don't lose penetration with range. */
+  heat: boolean;
+  /** Extra penetration loss per 100 m (APCR). */
+  extraLossPer100m?: number;
+  damage: number;
+  attackerId: number;
+}
+
+export interface ArmorResult {
+  outcome: ArmorOutcome;
+  facing: ArmorFacing;
+  armorMm: number;
+  effectiveArmorMm: number;
+  penetrationMm: number;
+  angleDeg: number;
+  killed: boolean;
+}
+
 /** Anything that can be hit by bullets and explosions. */
 export interface Damageable {
   readonly id: number;
@@ -46,11 +77,20 @@ export interface Damageable {
   addSuppression?(amount: number, from: THREE.Vector3, time: number): void;
   /** Optional: told where a hit came from. */
   noteThreat?(from: THREE.Vector3, time: number): void;
+  /** Vehicles: infantry AI ignores them as small-arms targets. */
+  readonly isVehicle?: boolean;
+  /** Best point to shoot at (e.g. an exposed tank commander). Defaults to centre(). */
+  aimPoint?(out: THREE.Vector3): THREE.Vector3;
+  /** Armoured targets: resolve a projectile hitting an armour part. */
+  applyArmorHit?(hit: ArmorHit): ArmorResult;
 }
 
 export interface HitboxRef {
   owner: Damageable;
-  zone: HitZone;
+  /** Infantry body zone, or… */
+  zone?: HitZone;
+  /** …an armour part of a vehicle. */
+  part?: ArmorPart;
 }
 
 export interface RayHit {
@@ -108,11 +148,15 @@ export class World {
     dir: THREE.Vector3,
     maxDist: number,
     queryGroups: number = GROUPS.bulletQuery,
-    exclude?: { body?: RAPIER.RigidBody; owner?: Damageable },
+    exclude?: { body?: RAPIER.RigidBody; owner?: Damageable; others?: readonly Damageable[] },
   ): RayHit | null {
     const ray = new RAPIER.Ray(origin, dir);
-    const predicate = exclude?.owner
-      ? (c: RAPIER.Collider) => this.hitboxes.get(c.handle)?.owner !== exclude.owner
+    const skip = exclude?.owner || exclude?.others?.length ? [exclude.owner, ...(exclude.others ?? [])] : null;
+    const predicate = skip
+      ? (c: RAPIER.Collider) => {
+          const o = this.hitboxes.get(c.handle)?.owner;
+          return !o || !skip.includes(o);
+        }
       : undefined;
     const hit = this.physics.castRayAndGetNormal(
       ray,

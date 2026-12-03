@@ -121,6 +121,43 @@ export const BALANCE = {
     penetrationMinFraction: 0.5,
   },
 
+  tank: {
+    /** Seconds to accelerate from 0 to top speed (scaled by power-to-weight later in M6). */
+    accelSec: 6,
+    brakeDecel: 8,
+    reverseSpeedFraction: 0.3,
+    /** Neutral-steer turn rate at standstill by class, degrees/sec. */
+    turnRateDeg: { light: 42, medium: 34, heavy: 24, td: 30 },
+    /** Turn rate multiplier at top speed (turning is slower when fast). */
+    turnAtSpeedMult: 0.6,
+    gunElevateDegPerSec: 8,
+    hatchSec: 1.0,
+    enterRangeM: 4.5,
+    bailHoldSec: 1.5,
+    /** Gunner sight zoom range (README: 2.5× to 5× by optics). */
+    gunnerZoom: [2.5, 5] as [number, number],
+    commanderCamDist: 9,
+    commanderCamHeight: 3.2,
+    /** Inside view: vision slot field of view and how far you can look within a slot. */
+    slotFovDeg: 48,
+    slotLookDeg: 28,
+    /** Ammo counts for the special round (APCR), taken from the main gun's total. */
+    apcrRounds: 6,
+    heFraction: 0.35,
+    heSplashPerMm: 0.05,
+    hePenFraction: 0.18,
+    apcrPenMult: 1.35,
+    apcrVelMult: 1.2,
+    /** APCR loses penetration faster with range. */
+    apcrExtraLossPer100m: 0.04,
+    shellGravityMult: 1,
+    shellMaxLifeSec: 5,
+    /** M4 structure model: hit points of a tank (replaced by crew/components in M5). */
+    structure: 100,
+    targetRespawnSec: 12,
+    coaxSpreadDeg: 0.6,
+  },
+
   camera: {
     fovDeg: 75,
     thirdPersonOffset: { right: 0.75, up: 0.3, back: 2.4 },

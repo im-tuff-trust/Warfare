@@ -28,6 +28,7 @@ export type Action =
   | "orderFire"
   | "orderFollow"
   | "orderRush"
+  | "hatch"
   | "pause";
 
 /** Default key bindings, as KeyboardEvent.code values. */
@@ -60,5 +61,6 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   orderFire: ["F3"],
   orderFollow: ["F4"],
   orderRush: ["F5"],
+  hatch: ["KeyX"],
   pause: ["Escape", "KeyP"],
 };
