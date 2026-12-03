@@ -23,6 +23,7 @@ const CONTROLS: [string, string][] = [
   ["Tank: Space (or RMB)", "Coax MG (+ hull MG within ±25° of the hull front)"],
   ["Tank: RMB with pintle MG", "Pintle MG where you look (hatch open)"],
   ["Tank: R · G", "Rockets · smoke (Garage modules)"],
+  ["Tank: V", "Outside view while buttoned up"],
   ["Tank: Shift (hold) · wheel", "Gunner sight · zoom"],
   ["Tank: X · 1/2/3 · hold B", "Hatch · AP/HE/APCR · bail out"],
   ["Tank: hold F", "Repair (spare parts) · extinguish fire"],

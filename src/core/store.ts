@@ -105,7 +105,7 @@ export interface HudState {
 }
 
 export interface TankHud extends TankHudState {
-  view: "commander" | "gunner" | "inside";
+  view: "commander" | "gunner" | "inside" | "outside";
   slotName: string;
   zoom: number;
   fovDeg: number;

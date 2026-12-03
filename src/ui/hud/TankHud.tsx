@@ -96,7 +96,7 @@ function VisionSlot({ t }: { t: TankHudData }) {
     <div className="vision-slot">
       <div className="slit" />
       <div className="slot-name">
-        {t.slotName} vision slot · mouse or RMB + A/D to change · Shift: gunner sight
+        {t.slotName} vision slot · mouse or RMB + A/D to change · Shift: gunner sight · V: outside view
       </div>
     </div>
   );
@@ -133,7 +133,7 @@ export function TankHud() {
     <>
       {t.view === "gunner" && <GunnerSight t={t} />}
       {t.view === "inside" && <VisionSlot t={t} />}
-      {t.view === "commander" && (
+      {(t.view === "commander" || t.view === "outside") && (
         <>
           <div className="tank-cross" />
           {t.gunScreen && (
@@ -201,7 +201,7 @@ export function TankHud() {
             HATCH {t.hatch.toUpperCase()}
             {t.exposed ? " · EXPOSED" : ""}
           </span>
-          <span className="chip">{t.view === "commander" ? "COMMANDER" : t.view === "gunner" ? "GUNNER SIGHT" : "BUTTONED UP"}</span>
+          <span className="chip">{t.view === "commander" ? "COMMANDER" : t.view === "gunner" ? "GUNNER SIGHT" : t.view === "outside" ? "BUTTONED UP · OUTSIDE VIEW" : "BUTTONED UP"}</span>
           {t.buttonedOnly && <span className="chip warn">NO COMMANDER</span>}
           {t.onFire && <span className="chip bad">FIRE · F: extinguish ×{t.extinguishers}</span>}
           {t.immobile && <span className="chip bad">IMMOBILE</span>}

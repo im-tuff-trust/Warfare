@@ -508,7 +508,15 @@ export class Game {
     const rig = this.tankRig;
     const wantGunner = inp.isDown("sprint");
     rig.zoomMult = tank.mods.zoomMult;
-    const next = wantGunner ? "gunner" : tank.hatchOpen ? "commander" : "inside";
+    if (inp.pressedThisFrame("toggleView")) {
+      rig.outside = !rig.outside;
+      if (rig.outside && rig.view === "inside") {
+        // Start the outside camera looking where the vision slot was.
+        rig.yaw = tank.hullYaw + tank.turretYaw + VISION_SLOTS[rig.slot].yaw + rig.slotYaw;
+        rig.pitch = -0.08;
+      }
+    }
+    const next = wantGunner ? "gunner" : tank.hatchOpen ? "commander" : rig.outside ? "outside" : "inside";
     if (next !== rig.view) {
       if (next === "gunner") {
         // Sight starts where the gun is pointing.
@@ -680,7 +688,7 @@ export class Game {
     i.fireMain = (inp.mouseDown(0) || inp.mousePressed(0)) && !wheelOpen;
     // With a pintle MG, RMB in Commander View fires it where you look; Space always fires the coax.
     const rmb = inp.mouseDown(2) && rig.view !== "inside" && !wheelOpen;
-    const pintleReady = !!tank.pintle && rig.view === "commander";
+    const pintleReady = !!tank.pintle && (rig.view === "commander" || rig.view === "outside");
     i.firePintle = rmb && pintleReady;
     i.pintleDir = pintleReady ? rig.forward(new THREE.Vector3()) : null;
     i.fireCoax = ((rmb && !pintleReady) || inp.isDown("jump")) && !wheelOpen;
@@ -697,7 +705,7 @@ export class Game {
     i.aimPitch = null;
     const pivot = tank.gunPivot(new THREE.Vector3());
     const v = tank.currentShell().muzzleVelocity;
-    if (rig.view === "commander") {
+    if (rig.view === "commander" || rig.view === "outside") {
       // Turret follows the free-look camera; elevation compensates for drop (arcade convenience).
       const origin = this.camera.position.clone();
       const dir = rig.forward(new THREE.Vector3());
@@ -875,7 +883,7 @@ export class Game {
 
   /** Where the gun currently points, projected to normalised screen coords (commander view). */
   private projectGunAim(tank: Tank): { x: number; y: number } | null {
-    if (this.tankRig.view !== "commander") return null;
+    if (this.tankRig.view !== "commander" && this.tankRig.view !== "outside") return null;
     const pivot = tank.gunPivot(new THREE.Vector3());
     const dir = tank.gunDirection(new THREE.Vector3());
     const hit = this.world.raycast(pivot, dir, 2500, GROUPS.bulletQuery, { owner: tank, others: [this.player] });

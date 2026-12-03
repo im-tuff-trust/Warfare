@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { BALANCE } from "../../config/balance";
+import type { GaragePreview } from "../../render/garagePreview";
 import { garageChoice, useGameStore } from "../../core/store";
 import { tanksOf, type TankDef } from "../../data/tanks";
 import { MODULE_CATEGORY_NAMES, TANK_MODULES, type ModuleCategory } from "../../data/tankModules";
@@ -10,6 +12,36 @@ const K = { ...BALANCE.modules, ...BALANCE.tank, ...BALANCE.tankDamage };
 
 function armorText(a: { front: number; side: number; rear: number }) {
   return `${a.front}/${a.side}/${a.rear}`;
+}
+
+/** Live 3D view of the tank with its modules (three.js loads on demand). */
+function Preview({ tank, modules }: { tank: TankDef; modules: string[] }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const preview = useRef<GaragePreview | null>(null);
+  const key = `${tank.id}:${modules.join(",")}`;
+  const latest = useRef({ tank, modules });
+  latest.current = { tank, modules };
+
+  useEffect(() => {
+    let disposed = false;
+    void import("../../render/garagePreview").then(({ GaragePreview }) => {
+      if (disposed || !canvas.current) return;
+      preview.current = new GaragePreview(canvas.current);
+      const { tank: t, modules: m } = latest.current;
+      preview.current.show(t, applyModules(t, m, K));
+    });
+    return () => {
+      disposed = true;
+      preview.current?.dispose();
+      preview.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    preview.current?.show(tank, applyModules(tank, modules, K));
+  }, [key]);
+
+  return <canvas ref={canvas} className="garage-preview" title="Drag to rotate" />;
 }
 
 /** Garage (README §4.2): pick the tank you deploy with and fill its module slots. */
@@ -49,6 +81,7 @@ export function Garage() {
         <h3>
           {tank.name} <small>{CLASS_NAMES[tank.class]}</small>
         </h3>
+        <Preview tank={tank} modules={modules} />
         <table className="stats">
           <tbody>
             <tr>

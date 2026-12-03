@@ -84,7 +84,11 @@ export class InfantryCameraRig {
   }
 }
 
-export type TankView = "commander" | "gunner" | "inside";
+/**
+ * "outside": external orbit camera while buttoned up (V). DESIGN-NOTE: an arcade concession on top
+ * of README §4.3 — the commander stays protected; only the camera is outside.
+ */
+export type TankView = "commander" | "gunner" | "inside" | "outside";
 
 /** Vision slot directions relative to the turret, in order: front, right, rear, left. */
 export const VISION_SLOTS = [
@@ -115,6 +119,8 @@ export class TankCameraRig {
   yaw = 0;
   pitch = 0;
   view: TankView = "commander";
+  /** Buttoned up: show the external camera instead of the vision slots (toggle with V). */
+  outside = false;
   slot = 0;
   /** Look offset inside the current slot (radians). */
   slotYaw = 0;
@@ -171,7 +177,7 @@ export class TankCameraRig {
     let fov: number = BALANCE.camera.fovDeg;
     const jitter = new THREE.Vector3((Math.random() - 0.5) * this.shake * 0.15, (Math.random() - 0.5) * this.shake * 0.15, 0);
 
-    if (this.view === "commander") {
+    if (this.view === "commander" || this.view === "outside") {
       const fwd = this.forward(this.tmp);
       const pivot = t.cupola.clone().add(new THREE.Vector3(0, 1.2, 0));
       cam.position.copy(pivot).addScaledVector(fwd, -T.commanderCamDist).add(new THREE.Vector3(0, T.commanderCamHeight - 1.2, 0));
