@@ -1,0 +1,399 @@
+import RAPIER from "@dimforge/rapier3d-compat";
+import * as THREE from "three";
+import { BALANCE } from "../config/balance";
+import { NATIONS, type NationDef, type NationId } from "../data/nations";
+import { ROLES, resolveLoadout, type RoleId, type SoldierRoleDef } from "../data/roles";
+import { getWeapon, type FireMode } from "../data/weapons";
+import { GROUPS, newEntityId, type Damageable, type World } from "../core/World";
+import type { HudState, Stance } from "../core/store";
+import { SoldierModel } from "../render/models";
+import { randomInCone } from "./ballistics";
+import type { Combat } from "./combat";
+import {
+  applyInfantryHit,
+  applyRawDamage,
+  createHealth,
+  extraSpreadFromWounds,
+  healFraction,
+  speedMultiplierFromWounds,
+  tickHealthEffects,
+  type HitZone,
+  type InfantryHealth,
+} from "./damage";
+import { Hitboxes } from "./hitboxes";
+import { cancelReload, createWeaponState, reloadProgress, startReload, updateWeapon, type WeaponState } from "./weaponState";
+
+/**
+ * What a soldier wants to do this tick. Produced by the player's Input or by AI (M3+),
+ * consumed by the simulation. This is the "commands" layer between input and simulation.
+ */
+export interface SoldierIntent {
+  /** Local move axes: x = strafe right, z = forward. Range -1..1. */
+  moveX: number;
+  moveZ: number;
+  sprint: boolean;
+  jump: boolean;
+  toggleCrouch: boolean;
+  toggleProne: boolean;
+  aim: boolean;
+  trigger: boolean;
+  reload: boolean;
+  /** -1 / +1 to cycle weapons, 0 = none. */
+  switchWeapon: number;
+  medkit: boolean;
+  binoculars: boolean;
+  yaw: number;
+  pitch: number;
+  /** Optional camera ray used to find the aim point (third-person aiming). */
+  aimOrigin?: THREE.Vector3;
+  aimDir?: THREE.Vector3;
+}
+
+export function emptyIntent(): SoldierIntent {
+  return {
+    moveX: 0,
+    moveZ: 0,
+    sprint: false,
+    jump: false,
+    toggleCrouch: false,
+    toggleProne: false,
+    aim: false,
+    trigger: false,
+    reload: false,
+    switchWeapon: 0,
+    medkit: false,
+    binoculars: false,
+    yaw: 0,
+    pitch: 0,
+  };
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const SWITCH_TIME = 0.45;
+
+export class Soldier implements Damageable {
+  readonly id = newEntityId();
+  readonly team: number;
+  readonly nation: NationDef;
+  readonly role: SoldierRoleDef;
+  readonly label: string;
+  readonly model: SoldierModel;
+  readonly health: InfantryHealth;
+  readonly weapons: WeaponState[] = [];
+  readonly position = new THREE.Vector3();
+  weaponIndex = 0;
+  stance: Stance = "stand";
+  stamina: number = BALANCE.infantry.staminaMax;
+  yaw = 0;
+  pitch = 0;
+  aiming = false;
+  sprinting = false;
+  usingBinoculars = false;
+  medkits: number;
+  /** Called for every round fired (camera recoil, view model kick, stats). */
+  onFired?: (s: Soldier, recoilDeg: number) => void;
+
+  private body: RAPIER.RigidBody;
+  private collider: RAPIER.Collider;
+  private controller: RAPIER.KinematicCharacterController;
+  private hitboxes: Hitboxes;
+  private vy = 0;
+  private grounded = false;
+  private height: number = BALANCE.infantry.standHeight;
+  private switchTimer = 0;
+  private medkitTimer = 0;
+  private horizVel = new THREE.Vector3();
+  private scopeOnPrimary: boolean;
+  private tmpA = new THREE.Vector3();
+  private tmpB = new THREE.Vector3();
+
+  constructor(
+    private world: World,
+    private combat: Combat,
+    opts: { nation: NationId; role: RoleId; fireMode: FireMode; team: number; position: THREE.Vector3Like; yaw?: number; label?: string },
+  ) {
+    this.team = opts.team;
+    this.nation = NATIONS[opts.nation];
+    this.role = ROLES[opts.role];
+    this.label = opts.label ?? `${this.nation.adjective} ${this.role.name}`;
+    this.health = createHealth(this.role.health);
+    this.medkits = this.role.equipment.medkit ?? 0;
+    this.scopeOnPrimary = (this.role.equipment.scope ?? 0) > 0 && opts.fireMode === "semi";
+
+    const loadout = resolveLoadout(opts.nation, opts.role, opts.fireMode);
+    this.weapons.push(createWeaponState(getWeapon(loadout.primary)));
+    if (loadout.secondary) this.weapons.push(createWeaponState(getWeapon(loadout.secondary)));
+    this.weapons.push(createWeaponState(getWeapon(loadout.pistol)));
+
+    this.position.set(opts.position.x, opts.position.y, opts.position.z);
+    this.yaw = opts.yaw ?? 0;
+
+    const { radius, standHeight } = BALANCE.infantry;
+    this.body = world.physics.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(this.position.x, this.position.y, this.position.z),
+    );
+    this.collider = world.physics.createCollider(
+      RAPIER.ColliderDesc.capsule(standHeight / 2 - radius, radius)
+        .setTranslation(0, standHeight / 2, 0)
+        .setCollisionGroups(GROUPS.mover),
+      this.body,
+    );
+    this.controller = world.physics.createCharacterController(0.02);
+    this.controller.setUp(UP);
+    this.controller.enableAutostep(0.45, 0.25, false);
+    this.controller.enableSnapToGround(0.3);
+    this.controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
+
+    this.hitboxes = new Hitboxes(world, this, this.position);
+    this.model = new SoldierModel(this.nation);
+    world.scene.add(this.model.root);
+    this.model.setWeaponClass(this.weapon.def.class);
+    world.addDamageable(this);
+  }
+
+  get weapon(): WeaponState {
+    return this.weapons[this.weaponIndex];
+  }
+
+  isAlive() {
+    return this.health.alive;
+  }
+
+  centre(out: THREE.Vector3) {
+    return out.copy(this.position).add(this.tmpA.set(0, this.height * 0.55, 0));
+  }
+
+  eye(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(this.position.x, this.position.y + this.height - BALANCE.infantry.eyeOffsetFromTop, this.position.z);
+  }
+
+  /** Current aim zoom factor for the camera. */
+  zoom(): number {
+    if (this.usingBinoculars) return BALANCE.weapons.scopeZoom;
+    if (!this.aiming) return 1;
+    if (this.scopeOnPrimary && this.weaponIndex === 0) return BALANCE.weapons.scopeZoom;
+    return this.weapon.def.aimZoom;
+  }
+
+  isScoped(): boolean {
+    return this.usingBinoculars || (this.aiming && this.scopeOnPrimary && this.weaponIndex === 0);
+  }
+
+  applyHit(zone: HitZone, damage: number) {
+    const r = applyInfantryHit(this.health, zone, damage);
+    if (r.killed) this.die();
+    return r;
+  }
+
+  applyExplosion(damage: number) {
+    const killed = applyRawDamage(this.health, damage);
+    if (killed) this.die();
+    return killed;
+  }
+
+  private die() {
+    this.hitboxes.setEnabled(false);
+    this.collider.setEnabled(false);
+    this.model.setDead(true);
+    this.aiming = false;
+  }
+
+  /** Current cone half-angle in degrees. */
+  spreadDeg(): number {
+    const W = BALANCE.weapons;
+    const def = this.weapon.def;
+    let s = this.aiming ? def.spreadAimDeg : def.spreadHipDeg;
+    const speed = this.horizVel.length();
+    if (!this.grounded) s *= W.spreadAirMult;
+    else if (this.sprinting) s *= W.spreadSprintMult;
+    else if (speed > 0.5) s *= W.spreadMoveMult;
+    if (this.stance === "crouch") s *= W.spreadCrouchMult;
+    if (this.stance === "prone") s *= W.spreadProneMult;
+    return s + this.weapon.bloomDeg + extraSpreadFromWounds(this.health);
+  }
+
+  private setStance(next: Stance) {
+    if (next === this.stance) return;
+    this.stance = next;
+    this.hitboxes.setStance(next);
+    this.model.setStance(next);
+  }
+
+  update(dt: number, intent: SoldierIntent) {
+    if (!this.health.alive) return;
+    const I = BALANCE.infantry;
+    tickHealthEffects(this.health, dt);
+    this.yaw = intent.yaw;
+    this.pitch = intent.pitch;
+
+    // ── Stance ──
+    if (intent.toggleCrouch) this.setStance(this.stance === "crouch" ? "stand" : "crouch");
+    if (intent.toggleProne) this.setStance(this.stance === "prone" ? "stand" : "prone");
+
+    const canSprint = intent.sprint && intent.moveZ > 0.1 && this.stamina > I.staminaMinToSprint && !intent.aim && this.medkitTimer <= 0;
+    if (canSprint && this.stance !== "stand") this.setStance("stand");
+    this.sprinting = canSprint && this.grounded;
+
+    // Stamina
+    if (this.sprinting) this.stamina = Math.max(0, this.stamina - (I.staminaDrainPerSec / this.role.staminaMult) * dt);
+    else this.stamina = Math.min(I.staminaMax, this.stamina + I.staminaRegenPerSec * this.role.staminaMult * dt);
+
+    // Capsule height follows stance smoothly.
+    const targetH = this.stance === "stand" ? I.standHeight : this.stance === "crouch" ? I.crouchHeight : I.proneHeight;
+    this.height += (targetH - this.height) * Math.min(1, I.stanceLerpPerSec * dt);
+    const r = Math.min(I.radius, this.height / 2);
+    const shape = this.collider.shape as RAPIER.Capsule;
+    if (Math.abs(shape.halfHeight - (this.height / 2 - r)) > 0.005) {
+      this.collider.setRadius(r);
+      this.collider.setHalfHeight(Math.max(0.001, this.height / 2 - r));
+      this.collider.setTranslationWrtParent({ x: 0, y: this.height / 2, z: 0 });
+    }
+
+    // ── Movement ──
+    let speed = this.stance === "prone" ? I.proneSpeed : this.stance === "crouch" ? I.crouchSpeed : I.walkSpeed;
+    if (this.sprinting) speed = I.sprintSpeed * this.role.sprintMult;
+    speed *= this.role.moveSpeedMult * speedMultiplierFromWounds(this.health);
+    if (this.aiming) speed *= I.aimMoveMult;
+    if (this.medkitTimer > 0) speed *= 0.4;
+
+    const fwd = this.tmpA.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = this.tmpB.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const wish = new THREE.Vector3().addScaledVector(fwd, intent.moveZ).addScaledVector(right, intent.moveX);
+    if (wish.lengthSq() > 1) wish.normalize();
+    wish.multiplyScalar(speed);
+    if (this.grounded) this.horizVel.copy(wish);
+    else this.horizVel.lerp(wish, Math.min(1, I.airControl * dt * 4));
+
+    if (this.grounded) {
+      this.vy = -1;
+      if (intent.jump && this.stance === "stand") this.vy = I.jumpVelocity;
+    } else {
+      this.vy += BALANCE.physics.gravity * dt;
+    }
+
+    const desired = { x: this.horizVel.x * dt, y: this.vy * dt, z: this.horizVel.z * dt };
+    this.controller.computeColliderMovement(this.collider, desired, undefined, GROUPS.moverQuery);
+    const m = this.controller.computedMovement();
+    this.grounded = this.controller.computedGrounded();
+    if (this.grounded && this.vy > 0 && desired.y > 0 && m.y < desired.y * 0.5) this.vy = 0; // bumped head
+    this.position.set(this.position.x + m.x, this.position.y + m.y, this.position.z + m.z);
+    if (this.position.y < -20) this.position.set(0, 2, 0); // fell out of the world
+    this.body.setNextKinematicTranslation(this.position);
+    this.hitboxes.follow(this.position, this.yaw);
+
+    // ── Equipment ──
+    this.usingBinoculars = intent.binoculars && (this.role.equipment.binoculars ?? 0) > 0 && !this.sprinting;
+    this.aiming = intent.aim && !this.sprinting && this.switchTimer <= 0 && !this.usingBinoculars;
+
+    if (intent.medkit && this.medkits > 0 && this.medkitTimer <= 0 && this.health.health < this.health.maxHealth) {
+      this.medkitTimer = I.medkitUseSec;
+      cancelReload(this.weapon);
+    }
+    if (this.medkitTimer > 0) {
+      this.medkitTimer -= dt;
+      if (this.medkitTimer <= 0) {
+        this.medkitTimer = 0;
+        this.medkits -= 1;
+        healFraction(this.health, I.medkitHealFraction);
+      }
+    }
+
+    // ── Weapons ──
+    if (intent.switchWeapon !== 0 && this.weapons.length > 1 && this.medkitTimer <= 0) {
+      cancelReload(this.weapon);
+      this.weaponIndex = (this.weaponIndex + intent.switchWeapon + this.weapons.length) % this.weapons.length;
+      this.switchTimer = SWITCH_TIME;
+      this.model.setWeaponClass(this.weapon.def.class);
+    }
+    this.switchTimer = Math.max(0, this.switchTimer - dt);
+
+    const w = this.weapon;
+    if (intent.reload && this.medkitTimer <= 0) startReload(w);
+    const canFire = !this.sprinting && this.switchTimer <= 0 && this.medkitTimer <= 0 && !this.usingBinoculars;
+    const shots = updateWeapon(w, dt, intent.trigger && canFire);
+    w.bloomDeg = Math.max(0, w.bloomDeg - BALANCE.weapons.spreadBloomRecoverPerSec * dt);
+    for (let i = 0; i < shots; i++) this.fireOne(intent);
+
+    // ── Visuals ──
+    this.model.root.position.copy(this.position);
+    this.model.root.rotation.y = this.yaw;
+    this.model.setAimPitch(this.pitch);
+  }
+
+  private fireOne(intent: SoldierIntent) {
+    const def = this.weapon.def;
+    const eye = this.eye(new THREE.Vector3());
+    // Find the aim point along the camera ray, then fire from the soldier's eye toward it.
+    let dir: THREE.Vector3;
+    if (intent.aimOrigin && intent.aimDir) {
+      const hit = this.world.raycast(intent.aimOrigin, intent.aimDir, BALANCE.weapons.bulletMaxRangeM, undefined, { owner: this });
+      const target = hit ? hit.point : intent.aimOrigin.clone().addScaledVector(intent.aimDir, BALANCE.weapons.bulletMaxRangeM);
+      dir = target.sub(eye).normalize();
+      // If the target point is behind the eye (camera clipped past a wall), fall back to camera dir.
+      if (dir.dot(intent.aimDir) < 0.2) dir = intent.aimDir.clone();
+    } else {
+      dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    }
+    const spread = this.spreadDeg();
+    const d = randomInCone(dir, spread);
+    const shotDir = new THREE.Vector3(d.x, d.y, d.z).normalize();
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const muzzle = eye.clone().addScaledVector(right, 0.18).add(new THREE.Vector3(0, -0.15, 0)).addScaledVector(shotDir, 0.7);
+    this.combat.fire(this, def, eye, shotDir, muzzle);
+
+    const W = BALANCE.weapons;
+    if (def.fireMode === "auto") this.weapon.bloomDeg = Math.min(W.spreadBloomMaxDeg, this.weapon.bloomDeg + W.spreadBloomPerShotDeg);
+    let recoil = def.recoilDeg;
+    if (this.stance === "crouch") recoil *= 0.8;
+    if (this.stance === "prone") recoil *= 0.55;
+    this.onFired?.(this, recoil);
+  }
+
+  /** Teleport, restoring full health/ammo (used for respawn). */
+  respawn(pos: THREE.Vector3Like, yaw: number) {
+    Object.assign(this.health, createHealth(this.role.health));
+    for (let i = 0; i < this.weapons.length; i++) this.weapons[i] = createWeaponState(this.weapons[i].def);
+    this.weaponIndex = 0;
+    this.medkits = this.role.equipment.medkit ?? 0;
+    this.stamina = BALANCE.infantry.staminaMax;
+    this.position.set(pos.x, pos.y, pos.z);
+    this.body.setTranslation(this.position, true);
+    this.yaw = yaw;
+    this.vy = 0;
+    this.setStance("stand");
+    this.collider.setEnabled(true);
+    this.hitboxes.setEnabled(true);
+    this.model.setDead(false);
+    this.model.setWeaponClass(this.weapon.def.class);
+  }
+
+  medkitProgress(): number {
+    return this.medkitTimer > 0 ? 1 - this.medkitTimer / BALANCE.infantry.medkitUseSec : 0;
+  }
+
+  movingAmount(): number {
+    return Math.min(1, this.horizVel.length() / BALANCE.infantry.walkSpeed);
+  }
+
+  hud(): Partial<HudState> {
+    const w = this.weapon;
+    return {
+      health: this.health.health,
+      maxHealth: this.health.maxHealth,
+      stamina: this.stamina,
+      weaponName: w.def.name,
+      fireMode: w.def.fireMode,
+      mag: w.mag,
+      reserve: w.reserve,
+      reloading: reloadProgress(w),
+      stance: this.stance,
+      aiming: this.aiming || this.usingBinoculars,
+      scoped: this.isScoped(),
+      spreadDeg: this.spreadDeg(),
+      medkits: this.medkits,
+      medkitProgress: this.medkitProgress(),
+      legWounded: this.health.legSlowSec > 0,
+      armWounded: this.health.armSwaySec > 0,
+    };
+  }
+}

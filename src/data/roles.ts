@@ -1,0 +1,110 @@
+import { NATIONS, type NationId, type NationWeaponSet } from "./nations";
+import type { FireMode } from "./weapons";
+
+export type RoleId = "recon" | "heavy" | "light" | "regular";
+
+/**
+ * How a role picks a weapon from its nation's weapon set.
+ * Each entry is an ordered preference list of nation slots; the first one the nation fills is used.
+ */
+export interface WeaponSlotRule {
+  primary: (keyof NationWeaponSet)[];
+  /** Optional secondary weapon slot (e.g. anti-tank launcher for Heavy semi). */
+  secondary?: keyof NationWeaponSet;
+}
+
+export type EquipmentId = "binoculars" | "scope" | "at_launcher" | "at_grenades" | "grenade" | "smoke" | "medkit";
+
+export interface SoldierRoleDef {
+  id: RoleId;
+  name: string;
+  description: string;
+  moveSpeedMult: number;
+  sprintMult: number;
+  staminaMult: number;
+  health: number;
+  spotRangeMult: number;
+  /** Multiplier on suppression this soldier's shots apply. */
+  suppressionMult: number;
+  weapons: { semi: WeaponSlotRule; auto: WeaponSlotRule };
+  equipment: Partial<Record<EquipmentId, number>>;
+}
+
+export const ROLES: Record<RoleId, SoldierRoleDef> = {
+  recon: {
+    id: "recon",
+    name: "Recon",
+    description: "Spots enemies at 1.5× distance. Binoculars. Lower health.",
+    moveSpeedMult: 1.0,
+    sprintMult: 1.0,
+    staminaMult: 1.0,
+    health: 80,
+    spotRangeMult: 1.5,
+    suppressionMult: 1.0,
+    // DESIGN-NOTE: README asks for a "scoped semi-auto rifle". We reuse the nation's semi rifle and
+    // give the role a "scope" item that raises aim zoom, instead of duplicating every rifle entry.
+    weapons: { semi: { primary: ["semiRifle"] }, auto: { primary: ["smg"] } },
+    equipment: { binoculars: 1, scope: 1, grenade: 1, medkit: 1 },
+  },
+  heavy: {
+    id: "heavy",
+    name: "Heavy",
+    description: "Slow. Anti-tank weapon. Stronger suppression.",
+    moveSpeedMult: 0.82,
+    sprintMult: 0.9,
+    staminaMult: 0.8,
+    health: 110,
+    spotRangeMult: 1.0,
+    suppressionMult: 1.5,
+    weapons: {
+      semi: { primary: ["semiRifle"], secondary: "antiTank" },
+      auto: { primary: ["lmg"] },
+    },
+    equipment: { at_grenades: 2, medkit: 1 },
+  },
+  light: {
+    id: "light",
+    name: "Light",
+    description: "Fastest movement, longest stamina. Extra grenades. Lowest armour.",
+    moveSpeedMult: 1.15,
+    sprintMult: 1.15,
+    staminaMult: 1.5,
+    health: 85,
+    spotRangeMult: 1.0,
+    suppressionMult: 1.0,
+    weapons: { semi: { primary: ["carbine", "semiRifle"] }, auto: { primary: ["smg"] } },
+    equipment: { grenade: 4, medkit: 1 },
+  },
+  regular: {
+    id: "regular",
+    name: "Regular",
+    description: "Balanced line infantry. 2 grenades, 1 smoke.",
+    moveSpeedMult: 1.0,
+    sprintMult: 1.0,
+    staminaMult: 1.0,
+    health: 100,
+    spotRangeMult: 1.0,
+    suppressionMult: 1.0,
+    weapons: { semi: { primary: ["semiRifle"] }, auto: { primary: ["assaultRifle", "smg"] } },
+    equipment: { grenade: 2, smoke: 1, medkit: 1 },
+  },
+};
+
+export const ROLE_IDS: readonly RoleId[] = ["recon", "heavy", "light", "regular"];
+
+export interface ResolvedLoadout {
+  primary: string;
+  secondary?: string;
+  pistol: string;
+}
+
+/** Resolve the concrete weapon ids a soldier carries for a nation/role/fire-mode choice. */
+export function resolveLoadout(nation: NationId, role: RoleId, mode: FireMode): ResolvedLoadout {
+  const set = NATIONS[nation].weapons;
+  const rule = ROLES[role].weapons[mode];
+  const primarySlot = rule.primary.find((slot) => set[slot] !== undefined);
+  if (!primarySlot) throw new Error(`No primary weapon for ${nation}/${role}/${mode}`);
+  const primary = set[primarySlot] as string;
+  const secondary = rule.secondary ? set[rule.secondary] : undefined;
+  return { primary, secondary, pistol: set.pistol };
+}

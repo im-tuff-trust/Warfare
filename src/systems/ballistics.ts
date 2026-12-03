@@ -1,0 +1,105 @@
+import { BALANCE } from "../config/balance";
+
+/**
+ * Pure ballistics maths. No Three.js / Rapier dependencies so it can be unit tested.
+ */
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+const DEG = Math.PI / 180;
+
+/** Bullet damage after range falloff. Full damage up to effective range, linear down to a floor at 2× range. */
+export function damageAtDistance(baseDamage: number, distanceM: number, effectiveRangeM: number): number {
+  if (distanceM <= effectiveRangeM) return baseDamage;
+  const minFrac = BALANCE.weapons.minDamageFractionAtTwiceRange;
+  const t = Math.min(1, (distanceM - effectiveRangeM) / effectiveRangeM);
+  return baseDamage * (1 - t * (1 - minFrac));
+}
+
+/** Line-of-sight armour thickness: thickness / cos(impact angle from the plate normal). */
+export function effectiveArmor(thicknessMm: number, impactAngleDeg: number): number {
+  const a = Math.min(Math.abs(impactAngleDeg), 89.9);
+  return thicknessMm / Math.cos(a * DEG);
+}
+
+export function isRicochet(impactAngleDeg: number): boolean {
+  return Math.abs(impactAngleDeg) > BALANCE.ballistics.ricochetAngleDeg;
+}
+
+/** Shell penetration after distance loss. */
+export function penetrationAtDistance(basePenMm: number, distanceM: number): number {
+  const { penetrationLossPer100m, penetrationMinFraction } = BALANCE.ballistics;
+  const frac = Math.max(penetrationMinFraction, 1 - (distanceM / 100) * penetrationLossPer100m);
+  return basePenMm * frac;
+}
+
+export type PenetrationOutcome = "ricochet" | "penetrated" | "blocked";
+
+export interface PenetrationResult {
+  outcome: PenetrationOutcome;
+  effectiveArmorMm: number;
+  penetrationMm: number;
+}
+
+export function resolvePenetration(
+  basePenMm: number,
+  distanceM: number,
+  armorMm: number,
+  impactAngleDeg: number,
+): PenetrationResult {
+  const pen = penetrationAtDistance(basePenMm, distanceM);
+  const eff = effectiveArmor(armorMm, impactAngleDeg);
+  if (isRicochet(impactAngleDeg)) return { outcome: "ricochet", effectiveArmorMm: eff, penetrationMm: pen };
+  return { outcome: pen >= eff ? "penetrated" : "blocked", effectiveArmorMm: eff, penetrationMm: pen };
+}
+
+/** Angle in degrees between an incoming direction and a surface normal (0 = head-on). */
+export function impactAngleDeg(dir: Vec3, normal: Vec3): number {
+  const dl = Math.hypot(dir.x, dir.y, dir.z) || 1;
+  const nl = Math.hypot(normal.x, normal.y, normal.z) || 1;
+  const dot = -(dir.x * normal.x + dir.y * normal.y + dir.z * normal.z) / (dl * nl);
+  return Math.acos(Math.max(-1, Math.min(1, dot))) / DEG;
+}
+
+/**
+ * Random unit vector inside a cone of half-angle `halfAngleDeg` around `dir` (assumed normalized).
+ * `rng` returns [0,1).
+ */
+export function randomInCone(dir: Vec3, halfAngleDeg: number, rng: () => number = Math.random): Vec3 {
+  if (halfAngleDeg <= 0) return { ...dir };
+  const half = halfAngleDeg * DEG;
+  // Uniform on the spherical cap.
+  const cosMax = Math.cos(half);
+  const cosT = 1 - rng() * (1 - cosMax);
+  const sinT = Math.sqrt(1 - cosT * cosT);
+  const phi = rng() * Math.PI * 2;
+  // Orthonormal basis around dir.
+  const up = Math.abs(dir.y) < 0.99 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+  let ux = up.y * dir.z - up.z * dir.y;
+  let uy = up.z * dir.x - up.x * dir.z;
+  let uz = up.x * dir.y - up.y * dir.x;
+  const ul = Math.hypot(ux, uy, uz);
+  ux /= ul;
+  uy /= ul;
+  uz /= ul;
+  const vx = dir.y * uz - dir.z * uy;
+  const vy = dir.z * ux - dir.x * uz;
+  const vz = dir.x * uy - dir.y * ux;
+  const a = sinT * Math.cos(phi);
+  const b = sinT * Math.sin(phi);
+  return {
+    x: dir.x * cosT + ux * a + vx * b,
+    y: dir.y * cosT + uy * a + vy * b,
+    z: dir.z * cosT + uz * a + vz * b,
+  };
+}
+
+/** Splash damage falloff: full at centre, zero at radius. */
+export function splashDamage(baseDamage: number, distanceM: number, radiusM: number): number {
+  if (distanceM >= radiusM) return 0;
+  return baseDamage * (1 - distanceM / radiusM);
+}

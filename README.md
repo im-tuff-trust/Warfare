@@ -1,1 +1,599 @@
-//hi
+# Combined Arms '44 — Game Design Document
+
+> **Working title:** Combined Arms '44
+> **Genre:** 3D combined-arms WWII action game (infantry squad command, tank combat, air combat)
+> **Platform:** Web browser (desktop), deployed as a static site on **Vercel**
+> **Audience for this doc:** Claude Code (and human contributors) building the game in this repository
+
+---
+
+## 0. Instructions for Claude Code
+
+Read this whole document before writing code. Then:
+
+1. **Build in the milestone order in [Section 13](#13-development-milestones).** Each milestone must be playable and deployable to Vercel before you start the next one.
+2. **All game content is data-driven.** Nations, weapons, tanks, planes, modules and soldier roles live in typed data files under `src/data/`. Do not hard-code stats in gameplay systems.
+3. **Keep it static.** No backend server. The game must work as `npm run build` → static files in `dist/` → deployed on Vercel. Save data goes in `localStorage`.
+4. **Use placeholder art first.** Primitive shapes (boxes, cylinders) with distinct colors per nation are fine until Milestone 7. Gameplay comes first.
+5. **Every tunable number goes in `src/config/balance.ts`** so it can be tweaked without touching systems.
+6. **After each milestone:** run `npm run build`, `npm run typecheck`, `npm run test`, and fix all errors before committing.
+7. If something in this document is ambiguous, choose the simplest option that fits the design pillars, and leave a `// DESIGN-NOTE:` comment explaining the choice.
+
+---
+
+## 1. Vision
+
+A WWII battlefield where the player can fight as **infantry, tank crew, or pilot**, and move between those roles in a single battle. You lead a small squad on foot, command a tank you built yourself, or fly a customized aircraft from a rear airstrip. When your vehicle is lost, you **bail out** and keep fighting on foot.
+
+### Design pillars
+
+| Pillar | What it means |
+|---|---|
+| **Combined arms** | Infantry, tanks and planes all matter, and they affect each other on the same map. |
+| **Command, not just shoot** | The player gives orders to a squad and can take over any soldier personally. |
+| **Crew & component damage** | Hits disable specific abilities (minimap, reload speed, steering) instead of only reducing an HP bar. |
+| **Your machine** | Tanks and planes are customized with weapons, armor and gear before the battle. |
+| **Never out of the fight** | Bailing out from a tank or plane turns you into infantry instead of ending the round. |
+
+### Playable nations
+
+**Germany, USSR, United Kingdom, France, USA.** Every tank and aircraft for the chosen nation is **unlocked from the start**, with no grinding or unlock trees.
+
+---
+
+## 2. Core Game Loop
+
+```
+Main Menu
+  └─ Choose Nation → Choose Map → Choose Enemy Nation (AI)
+       └─ Loadout Screen
+            ├─ Infantry squad: roles + weapons per soldier
+            ├─ Tank garage: pick tank + modules
+            └─ Hangar: pick plane + modules
+       └─ Deploy Screen: choose spawn type
+            ├─ Infantry (front-line spawn)
+            ├─ Tank (vehicle depot spawn)
+            ├─ Plane (rear airstrip spawn)
+            └─ Paratrooper (drop from transport plane)
+       └─ Battle
+            ├─ Capture/hold objectives, destroy enemies
+            ├─ Switch roles via bail-out / redeploy
+            └─ Win: hold majority of objectives until timer ends OR enemy tickets reach 0
+       └─ After-Action Report (kills, objectives, vehicles lost)
+```
+
+### Game mode (v1): **Skirmish vs AI**
+
+- Two teams: player's nation vs an AI nation (any of the other four, or a mirror match).
+- **Ticket system:** each team starts with 300 tickets. A soldier death costs 1, a tank loss costs 5, a plane loss costs 5.
+- **Objectives:** 3–5 capture points. Holding more points than the enemy drains enemy tickets slowly.
+- **Redeploy:** when the player dies (and has no squad members left to switch to), they return to the Deploy Screen after a 10-second respawn timer.
+
+Multiplayer is **out of scope** for v1 (Vercel static hosting has no persistent game server). The code should still separate input → commands → simulation, so networking could be added later.
+
+---
+
+## 3. Infantry
+
+### 3.1 The squad
+
+- The player is the **squad commander** and leads **up to 5 soldiers** (squad size = commander + 5, configurable as `SQUAD_MAX_MEMBERS = 5`).
+- Squad members are AI-controlled unless the player takes control of one.
+- **Soldier switching:** the player can take direct control of **any living squad member** at any time:
+  - `1`–`6` keys jump to a specific soldier (1 = commander).
+  - `Tab` opens a squad wheel showing each soldier's role, weapon and health.
+  - When the player leaves a soldier, that soldier goes back to AI and follows the last squad order.
+  - If the soldier the player controls dies, control moves automatically to the nearest living squad member. If the commander dies, the next soldier the player picks becomes the new commander.
+
+### 3.2 Squad orders
+
+Orders are issued with a radial menu (hold `Q`) or hotkeys. They apply to the whole squad, or to one soldier if one is targeted (aim at the soldier and press `Q`).
+
+| Order | Key | Behavior |
+|---|---|---|
+| **Take Cover** | `F1` | Each soldier finds the nearest cover point (walls, sandbags, craters, wrecks) within 15 m that faces the known threat, then crouches/goes prone. |
+| **Hold Position** | `F2` | Soldiers stay at their current spot (or at the point where the player aims) and only engage enemies in range. They do not chase. |
+| **Fire** | `F3` | Soldiers open fire on the target the player aims at (enemy, vehicle, or area for suppressive fire). Without a target, they fire at will. |
+| **Follow** | `F4` | Soldiers form a loose wedge around the controlled character and move with them. This is the default order. |
+| **Rush** | `F5` | Soldiers sprint to the aimed position, ignoring cover, firing on the move. Fast but dangerous. |
+
+Order feedback: a short voice line/text callout ("Taking cover!") and a marker on the ground or target.
+
+### 3.3 Soldier roles
+
+The player picks a **role** for each soldier on the Loadout Screen. Each role also gets a **fire mode choice: Automatic or Semi-automatic**, set per soldier.
+
+| Role | Purpose | Stats & abilities | Weapon options |
+|---|---|---|---|
+| **Recon** | Scouting and long-range fire | Spots enemies at 1.5× distance; spotted enemies appear on the minimap for the whole team. Has binoculars (`B`). Lower health. | Semi: scoped semi-auto rifle · Auto: SMG |
+| **Heavy** | Suppression and anti-tank | Slow movement. Carries an anti-tank weapon (bazooka/Panzerschreck/PIAT etc.) as a secondary. Suppression effect on enemies is stronger. | Semi: semi-auto rifle + AT launcher · Auto: light machine gun + AT grenades |
+| **Light** | Fast assault and flanking | Fastest movement and sprint, longer stamina. Lowest armor. Carries extra grenades. | Semi: semi-auto carbine · Auto: SMG |
+| **Regular** | All-rounder line infantry | Balanced stats. Carries 2 grenades and 1 smoke grenade. | Semi: semi-auto rifle · Auto: SMG or assault rifle |
+
+### 3.4 Infantry weapons by nation
+
+These are data entries in `src/data/weapons.ts`. Where a nation had no standard-issue semi-auto rifle in the role, the closest historical option is used and noted.
+
+| Nation | Semi-auto rifle | Automatic (SMG/AR) | Light MG (Heavy, auto) | Anti-tank (Heavy) | Pistol |
+|---|---|---|---|---|---|
+| Germany | Gewehr 43 | MP 40 / StG 44 | MG 42 | Panzerschreck | Walther P38 |
+| USSR | SVT-40 | PPSh-41 | DP-28 | PTRD anti-tank rifle | TT-33 |
+| UK | Lee-Enfield No. 4 *(fast bolt, treated as "semi" for balance)* | Sten Mk II | Bren | PIAT | Enfield No. 2 |
+| France | RSC Mle 1917 | MAS-38 | FM 24/29 | Rifle grenade launcher (VB) | MAS 1935 |
+| USA | M1 Garand / M1 Carbine | M1 Thompson | BAR M1918 | M1 Bazooka | M1911 |
+
+Weapon stats (per entry): damage, rate of fire, magazine size, reload time, effective range, spread (hip / aimed), recoil, suppression value.
+
+### 3.5 Infantry controls
+
+| Action | Input |
+|---|---|
+| Move / sprint | `WASD` / `Shift` |
+| Crouch / prone | `C` / `Z` |
+| Aim / fire | Right mouse / left mouse |
+| Reload | `R` |
+| Grenade / smoke | `G` / `T` |
+| Switch weapon | `Mouse wheel` |
+| Interact / enter vehicle | `E` |
+| Squad order wheel | Hold `Q` |
+| Switch soldier | `1`–`6`, `Tab` for wheel |
+| Third-person ↔ first-person | `V` |
+
+### 3.6 Damage model (infantry)
+
+- Hit zones: head (instant kill), torso, limbs. Leg hits slow movement. Arm hits increase weapon sway.
+- **Suppression:** incoming fire near a soldier blurs the screen edges and increases spread. AI soldiers under heavy suppression go to cover by themselves.
+- No health regeneration. Each squad has 1 medkit per soldier (`H`) that heals 50%.
+
+---
+
+## 4. Tanks
+
+### 4.1 Tank roster (all available at start)
+
+| Nation | Light / Medium | Heavy / Other |
+|---|---|---|
+| Germany | Panzer III Ausf. J, Panzer IV Ausf. H, Panther Ausf. G | Tiger I, StuG III Ausf. G |
+| USSR | T-34/76, T-34-85 | KV-1, IS-2, SU-100 |
+| UK | Cromwell, Sherman Firefly, Matilda II | Churchill Mk VII |
+| France | Renault R35, Hotchkiss H39, Somua S35 | Char B1 bis |
+| USA | M24 Chaffee, M4A3 Sherman, M4A3E8 Sherman | M26 Pershing, M10 Wolverine |
+
+Each tank data entry: hull and turret armor (front/side/rear in mm), main gun (caliber, penetration, reload), top speed, turret traverse speed, crew positions, base module slots, minimap/radio availability.
+
+### 4.2 Tank customization (Garage)
+
+Each tank has a number of **module slots** (light tanks: 3, medium: 4, heavy: 5). Every module adds **weight**, which lowers top speed and acceleration.
+
+| Module category | Examples | Effect |
+|---|---|---|
+| **Armor** | Extra track links, sandbags, spaced armor plates, side skirts (Schürzen), concrete on hull | + armor on a facing, + weight |
+| **Machine guns** | Pintle-mounted MG on the commander hatch, coaxial MG upgrade, extra hull MG | Extra anti-infantry weapon. Pintle MG can only be used with the commander hatch open. |
+| **Rockets ("bazookas")** | Side-mounted rocket rails, Calliope-style rocket rack (USA), Panzerschreck mount | Limited-ammo, high-damage launchers fired from the gunner position |
+| **Main gun** | Alternate gun variant (e.g. short ↔ long barrel), extra ammo racks, HE / AP / APCR ammo mix | Changes penetration, reload, ammo count |
+| **Utility** | Smoke dischargers, better optics (zoom range), improved radio (bigger minimap range), fire extinguisher, spare parts kit (field repair of tracks) | Various |
+
+The tank's 3D model shows installed modules (even as simple placeholder shapes). Loadouts can be saved per tank in `localStorage`.
+
+### 4.3 Commander views
+
+The player plays as the **tank commander**. There are two commander modes plus the gunner sight:
+
+#### A) Commander View (hatch open, "turned out")
+
+- Third-person/over-the-hatch camera with **full 360° view** of the battlefield.
+- Full minimap and target spotting.
+- Can fire the **pintle MG** if one is installed.
+- **Risk:** the commander's head and torso are exposed. Infantry fire, shrapnel, and aircraft strafing can wound or kill the commander.
+
+#### B) Gunner Sight (`Shift`, from either mode)
+
+- Hold or toggle `Shift` to switch to the **gunner's sight**: a zoomed-in reticle view (2.5× to 5× based on optics) with a range scale.
+- This is the view used to **aim and fire the main gun** accurately.
+- If the commander is turned out when entering gunner sight, the commander **stays exposed** while you aim.
+
+#### C) Inside View (hatch closed, "buttoned up") — toggle with `X`
+
+- The commander is **protected** from small-arms fire.
+- Visibility is limited to **vision slots / periscopes**: the screen shows a narrow, framed view through the slit, and the player can cycle between slots (front, left, right, rear) with the mouse or `A`/`D`.
+- No 360° camera. The minimap still works (if the radio operator is alive), but enemy spotting range drops by 60%.
+- The main gun can still be fired, using `Shift` for the gunner sight.
+
+Switching between turned-out and buttoned-up takes ~1 second (hatch animation), during which the commander is still exposed.
+
+### 4.4 Crew & component damage
+
+Tanks do not use a single HP bar. A shell hit is traced through the tank, and every **crew member** and **component** it passes through takes damage. A knocked-out crew member's role is lost (or performed badly) until the end of the life of the tank.
+
+| Hit position | Effect when knocked out |
+|---|---|
+| **Commander** | Only if exposed or the shell hits the turret: the player is wounded/killed. If killed, the player is moved to the next crew member and loses Commander View (buttoned-up only). |
+| **Gunner** | Turret traverse at 40%, aim sway added, gunner sight zoom reduced. |
+| **Loader** | Main gun **reload time ×2.5** (another crewman reloads slowly). |
+| **Driver** | Top speed at 30%, slow steering. If both driver and radio operator are out, the tank is immobile. |
+| **Radio operator / hull MG gunner** | **Minimap disabled**: no enemy markers from team spotting, no squad/ally positions. Hull MG cannot fire. |
+| **Engine** | Speed drops; may catch fire. Fire spreads to crew if not extinguished. |
+| **Tracks** | Immobilized on that side until repaired (spare parts kit = 15 s repair). |
+| **Ammo rack** | Chance of catastrophic explosion (tank destroyed, crew killed). |
+| **Fuel tank** | Fire. |
+| **Turret ring** | Turret jammed: cannot traverse. |
+| **Gun barrel / breech** | Main gun cannot fire. |
+
+The HUD shows a **crew & damage panel**: a top-down tank silhouette with each crew seat and component colored green / yellow / red / black.
+
+Penetration math: compare shell penetration (adjusted for distance) vs. effective armor thickness (`thickness / cos(impact angle)`). Ricochet if the angle is above ~70°. Keep formulas in `src/systems/ballistics.ts` with unit tests.
+
+### 4.5 Bail out
+
+- Press and hold `B` for 1.5 s to **bail out**. The tank is abandoned (it stays on the map and can be destroyed or re-entered by friendly soldiers).
+- The player and all surviving crew exit as **infantry**:
+  - The crew becomes a squad the player commands (same order system as Section 3).
+  - All crew are armed with their nation's **semi-auto rifle** (or pistol, if the nation's data says so).
+  - **Exception:** one crew member (the player chooses which, or the player by default) can **dismount the tank's machine gun** (hull/coax/pintle MG) and carry it as a light MG with the remaining belts.
+- Crew who were knocked out inside the tank do not bail.
+
+### 4.6 Tank controls
+
+| Action | Input |
+|---|---|
+| Drive | `W/S` throttle, `A/D` steer |
+| Turret aim | Mouse |
+| Fire main gun / MG | Left mouse / Right mouse (or `Space` for coax/hull MG) |
+| Gunner sight | `Shift` |
+| Hatch open/close | `X` |
+| Cycle vision slots (inside) | `A/D` while aiming, or mouse |
+| Switch ammo type | `1` AP / `2` HE / `3` special |
+| Smoke dischargers | `G` |
+| Repair (if kit) | Hold `F` |
+| Bail out | Hold `B` |
+
+---
+
+## 5. Aircraft
+
+### 5.1 Aircraft roster (all available at start)
+
+| Nation | Fighter | Ground attack / Bomber | Transport (paratroopers) |
+|---|---|---|---|
+| Germany | Bf 109 G, Fw 190 A | Ju 87 Stuka | Ju 52 |
+| USSR | Yak-9, La-5 | Il-2 Sturmovik | Li-2 |
+| UK | Spitfire Mk IX, Hurricane Mk II | Hawker Typhoon | C-47 Dakota |
+| France | Dewoitine D.520, Morane-Saulnier MS.406 | Bloch MB.152, Breguet 693 | Bloch MB.220 *(stand-in)* |
+| USA | P-51D Mustang | P-47D Thunderbolt, P-38 Lightning | C-47 Skytrain |
+
+Transports are AI-flown in v1 (used for the paratrooper spawn). The player flies fighters and ground-attack planes.
+
+### 5.2 Aircraft customization (Hangar)
+
+Planes have **hardpoints** (fighters 2–3, attackers 4–6). Every item adds weight, which lowers speed, climb rate and turn rate.
+
+| Category | Examples | Effect |
+|---|---|---|
+| **Machine guns / cannons** | Extra wing MGs, 20 mm cannon pods, gun pods | More forward firepower |
+| **Rockets ("bazookas")** | Rocket rails (e.g. RP-3, M8, RS-82), underwing anti-tank rocket tubes | Unguided rockets for ground attack |
+| **Bombs** | 50 / 250 / 500 kg (or 100 / 500 / 1000 lb) bombs | Ground attack; drop with `Space` |
+| **Armor** | Cockpit armor plate, engine armor | Survive ground fire, + weight |
+| **Utility** | Drop tank (more fuel), better gunsight, smoke marker | Various |
+
+### 5.3 Flight flow
+
+1. **Spawn at the airstrip**, which is **far behind the front line** (2–3 km away). The player spawns **on foot** next to their plane.
+2. Walk to the plane and press `E` to **get in**.
+3. **Takeoff:** throttle up, roll down the runway, pull up at takeoff speed.
+4. Fly to the battlefield, attack ground and air targets.
+5. **Land back at the airstrip** to:
+   - **Repair all damage** (takes ~10 s while stopped on the repair zone),
+   - **Rearm** weapons, bombs and rockets,
+   - **Refuel**,
+   - Optionally change loadout in the hangar.
+6. Landing too fast or at a bad angle damages or destroys the plane.
+
+### 5.4 Flight model
+
+- **Arcade-leaning, simplified physics** (not a full sim): lift based on airspeed and angle of attack, drag, gravity, engine thrust, and stall below a minimum speed.
+- Two control schemes (setting): **Mouse aim** (plane steers toward the cursor — default) and **Direct** (keyboard/mouse controls pitch/roll/yaw directly).
+- Fuel is limited; when fuel runs out the engine stops and the plane glides.
+
+### 5.5 Aircraft damage
+
+Component damage, like tanks:
+
+| Component | Effect |
+|---|---|
+| Engine | Less power → oil leak → fire → engine stops |
+| Wings | Less lift, roll pulls to one side; a wing can be torn off (plane lost) |
+| Tail / control surfaces | Reduced pitch/yaw control |
+| Fuel tank | Leak (lose fuel) or fire |
+| Pilot | Blurred/red vision; if killed, plane is lost |
+| Landing gear | Cannot land normally (belly landing damages the plane) |
+| Weapons | Individual guns/hardpoints disabled |
+
+### 5.6 Bail out (parachute)
+
+- Hold `B` to **bail out**: the pilot jumps out, then presses `Space` to **open the parachute** (it opens automatically below 150 m).
+- On landing the player **functions as infantry** with only their nation's **pistol** (no squad). They can pick up weapons from fallen soldiers, join a friendly squad, or redeploy.
+- Abandoned planes crash and explode.
+
+### 5.7 Aircraft controls
+
+| Action | Input |
+|---|---|
+| Pitch / roll (mouse aim) | Mouse |
+| Throttle up/down | `W` / `S` |
+| Yaw (rudder) | `A` / `D` |
+| Fire guns | Left mouse |
+| Fire rockets | Right mouse |
+| Drop bomb | `Space` |
+| Landing gear | `G` |
+| Flaps | `F` |
+| Free-look | Hold `C` |
+| Bail out | Hold `B` |
+
+---
+
+## 6. Paratroopers
+
+Paratroopers work in two ways:
+
+### 6.1 Player paratrooper spawn
+
+- On the Deploy Screen, choose **Paratrooper**. The player and their squad ride in an AI-flown transport (Ju 52 / Li-2 / C-47 / etc.).
+- The player chooses a **drop zone** on the map before deploying (it must not be right on an enemy objective).
+- Over the drop zone, a green light comes on and the player presses `Space` to jump; the squad jumps after them.
+- **Steerable parachutes:** `WASD` steers during descent. Landing in water or trees hurts or kills the soldier.
+- Paratroopers use the normal squad roles and loadouts. The squad may be **scattered** on landing (random spread) and must regroup with the Follow order.
+- Transports can be shot down by enemy fighters and anti-aircraft fire before the drop (anyone still inside dies).
+
+### 6.2 AI paratrooper events
+
+- Both teams can launch **airborne assaults** during a battle (AI director decides, roughly every 4–6 minutes, more often if a team is losing).
+- A transport flight crosses the map, and AI paratroopers land behind the lines and attack the nearest objective.
+- The player gets a warning ("Enemy paratroopers sighted to the north!") and can shoot down transports with fighters or AA.
+
+---
+
+## 7. Nations & Visual Identity
+
+| Nation | Uniform color (placeholder) | Vehicle base color | Marking |
+|---|---|---|---|
+| Germany | Field grey | Dunkelgelb (dark yellow) | Balkenkreuz (cross) |
+| USSR | Khaki brown | 4BO green | Red star |
+| UK | Khaki | Olive drab / SCC 15 | Roundel / white star on tanks late-war |
+| France | Mustard khaki | Three-tone camo | Tricolour roundel |
+| USA | Olive drab | Olive drab | White star |
+
+**Content rule:** use only military markings (Balkenkreuz, stars, roundels). **No swastikas or Nazi party symbols** anywhere in the game (UI, models, flags, decals). Germany's in-game flag/icon is the Balkenkreuz.
+
+Each nation has: voice callout set (text is fine for v1), weapon list, tank list, plane list, uniforms, and menu theme color.
+
+---
+
+## 8. Maps
+
+### v1 map: **"Normandy Bocage"** (start with this one)
+
+- Size: ~4 km × 4 km total area, with a **1.5 km × 1.5 km main combat zone**.
+- Each team has a **main base** (infantry spawn + tank depot) on opposite edges of the combat zone.
+- Each team has an **airstrip** 1–1.5 km behind its main base, outside the combat zone.
+- Terrain: fields with hedgerows, a small village (5–10 buildings, some enterable), a river with 2 bridges, a forest, roads.
+- 4 capture points: Village Church, Crossroads, Bridge, Farmhouse.
+
+### Later maps
+
+- **Eastern Front Steppe** (open, long-range tank combat)
+- **Ardennes Forest** (snow, dense forest)
+- **North Africa Desert** (open, dunes)
+- **France 1940 Countryside** (good fit for the French roster)
+
+Map data: heightmap + object placement JSON in `public/maps/<mapId>/`. Each map defines spawn points, airstrips, capture points, cover points, and AI navigation data.
+
+---
+
+## 9. AI
+
+| AI type | Behavior |
+|---|---|
+| **Squad member (friendly)** | Follows the active order (Section 3.2). Uses cover points, engages visible enemies, reacts to suppression, reloads in cover. |
+| **Enemy infantry squads** | Squad leader picks an objective; squad moves with bounding overwatch (half move, half cover). Throws grenades at enemies behind cover. Heavy soldiers target tanks with AT weapons. |
+| **Enemy tanks** | Move between objectives along roads and open ground, stop to fire, prefer facing the front armor toward threats, retreat when badly damaged. |
+| **Enemy planes** | Fighters: chase the nearest enemy plane. Attackers: dive on tanks and infantry groups, then climb away. Return to the airstrip when out of ammo. |
+| **AA guns** | Static flak positions near objectives and airstrips that fire on low-flying enemy planes. |
+| **AI director** | Balances the battle: spawns enemy reinforcements, triggers paratrooper drops, adjusts the mix of infantry/tanks/planes based on difficulty (Easy / Normal / Hard). |
+
+Implementation: behavior trees or simple utility-based state machines in `src/ai/`. Pathfinding on a navmesh (use `three-pathfinding` or `recast-navigation` WASM).
+
+---
+
+## 10. UI / HUD
+
+### Menus
+- Main Menu → Nation Select (5 nation cards) → Map Select → Enemy Nation & Difficulty → Loadout (tabs: **Squad**, **Garage**, **Hangar**) → Deploy Screen (map with spawn options) → Battle → After-Action Report.
+- Settings: graphics quality (Low/Medium/High), mouse sensitivity, invert Y, flight control scheme, volume, key bindings.
+
+### HUD (always visible)
+- **Minimap** (top right): friendlies, spotted enemies, objectives. *Disabled in a tank if the radio operator is knocked out.*
+- Ticket counters and objective status (top center).
+- Weapon & ammo (bottom right).
+- Health / stamina (bottom left).
+
+### Mode-specific HUD
+- **Infantry:** squad panel (portrait, role icon, health, current order for each soldier), order wheel.
+- **Tank:** crew & damage panel (Section 4.4), ammo type, reload bar, hatch state (open/closed icon), vision slot frame overlay when buttoned up, gunner reticle in gunner sight.
+- **Plane:** airspeed, altitude, throttle, fuel, ammo per weapon, bombs/rockets remaining, damage silhouette, direction arrow to home airstrip.
+
+---
+
+## 11. Audio
+
+- Distinct sounds for each weapon class, tank engines (idle/moving), tank gun shots, aircraft engines (with doppler), explosions, ricochets.
+- Squad voice callouts (text-only acceptable in v1, sound later).
+- Use free/CC0 assets only; record license info in `CREDITS.md`.
+- Audio via Howler.js or Three.js positional audio.
+
+---
+
+## 12. Technical Design
+
+### 12.1 Tech stack
+
+| Area | Choice | Why |
+|---|---|---|
+| Language | **TypeScript** (strict mode) | Type-safe data files and systems |
+| Build tool | **Vite** | Fast, outputs static files Vercel can host |
+| 3D rendering | **Three.js** | Mature WebGL engine |
+| Physics | **Rapier** (`@dimforge/rapier3d-compat`, WASM) | Vehicles, collisions, raycasts |
+| UI | **React** for menus + HUD overlay (DOM over the canvas) | Easy menus and panels |
+| State | **Zustand** | Simple shared state between React UI and the game loop |
+| Pathfinding | `recast-navigation` (WASM) or `three-pathfinding` | AI navigation |
+| Audio | Howler.js | Simple web audio |
+| Tests | **Vitest** | Unit tests for ballistics, damage, data validation |
+| Hosting | **Vercel** (static) | Required |
+
+### 12.2 Vercel deployment
+
+- `npm run build` outputs to `dist/`.
+- Add `vercel.json`:
+  ```json
+  {
+    "buildCommand": "npm run build",
+    "outputDirectory": "dist",
+    "framework": "vite"
+  }
+  ```
+- No serverless functions are needed in v1. All game logic runs in the browser.
+- Large assets (models, textures, audio) go in `public/assets/` and are loaded lazily per map. Keep the initial JS bundle under ~2 MB gzipped; use code splitting for each mode (infantry/tank/plane).
+- Persistent data (settings, saved loadouts, stats) → `localStorage` with a versioned schema.
+
+### 12.3 Architecture
+
+Use a simple **Entity-Component-System** style (or a clear component pattern) so infantry, tanks and planes share systems.
+
+```
+src/
+  main.tsx                 # entry: mounts React UI + starts game
+  config/
+    balance.ts             # all tunable numbers
+    controls.ts            # default key bindings
+  data/
+    nations.ts             # nation definitions
+    weapons.ts             # infantry weapons
+    tanks.ts               # tank definitions
+    tankModules.ts         # tank customization modules
+    planes.ts              # aircraft definitions
+    planeModules.ts        # aircraft hardpoint items
+    roles.ts               # soldier roles (recon/heavy/light/regular)
+  core/
+    Game.ts                # game loop (fixed physics step + render)
+    World.ts               # entities, components, systems
+    Input.ts               # keyboard/mouse → actions
+    Camera.ts              # camera rigs per mode
+  systems/
+    ballistics.ts          # projectiles, penetration, ricochet
+    damage.ts              # hit zones, crew/component damage
+    infantry.ts            # soldier movement & weapons
+    squad.ts               # orders, soldier switching
+    tank.ts                # tank driving, turret, hatch, vision slots
+    aircraft.ts            # flight model
+    parachute.ts           # bail-out & paratrooper descent
+    capture.ts             # objectives & tickets
+    spawn.ts               # deploy, respawn, airstrip, repair zones
+  ai/
+    squadAI.ts
+    tankAI.ts
+    planeAI.ts
+    director.ts
+  ui/
+    menus/                 # React menu screens
+    hud/                   # React HUD components
+  maps/
+    loader.ts
+tests/
+public/
+  assets/
+  maps/
+```
+
+### 12.4 Data schema examples
+
+```ts
+// src/data/tanks.ts
+export interface TankDef {
+  id: string;                    // "de_tiger1"
+  nation: NationId;              // "germany"
+  name: string;                  // "Tiger I"
+  class: "light" | "medium" | "heavy" | "td";
+  armor: {
+    hull:   { front: number; side: number; rear: number }; // mm
+    turret: { front: number; side: number; rear: number };
+  };
+  mainGun: { name: string; caliberMm: number; penetrationMm: number; reloadSec: number; ammo: number };
+  topSpeedKmh: number;
+  turretTraverseDegPerSec: number;
+  crew: CrewSeat[];              // commander, gunner, loader, driver, radio
+  moduleSlots: number;
+  massTonnes: number;
+}
+
+export type CrewRole = "commander" | "gunner" | "loader" | "driver" | "radio";
+export interface CrewSeat { role: CrewRole; position: [number, number, number]; hitboxSize: [number, number, number] }
+```
+
+```ts
+// src/data/roles.ts
+export interface SoldierRoleDef {
+  id: "recon" | "heavy" | "light" | "regular";
+  moveSpeedMult: number;
+  health: number;
+  spotRangeMult: number;
+  weapons: { semi: WeaponSlotRule; auto: WeaponSlotRule };
+  equipment: string[];           // ["binoculars"], ["at_launcher"], ...
+}
+```
+
+Add a Vitest test that validates every data file (all IDs unique, every nation has at least one tank, one plane and all weapon slots filled, all references resolve).
+
+### 12.5 Performance targets
+
+- **60 FPS** on a mid-range laptop (integrated GPU) at Medium settings, 1080p.
+- Up to ~60 AI soldiers, 12 tanks and 8 planes active at once.
+- Techniques: instanced meshes for soldiers and foliage, LOD models, frustum culling, AI updates at a lower tick rate (e.g. 10 Hz) for far-away units, object pools for projectiles and effects.
+
+---
+
+## 13. Development Milestones
+
+Each milestone ends with a playable build deployed to Vercel.
+
+| # | Milestone | Done when… |
+|---|---|---|
+| **M1** | **Project setup** | Vite + TS + Three.js + Rapier + React + Zustand. Flat test map, sky, lighting. Deploys to Vercel. `vercel.json`, lint, typecheck, Vitest in place. |
+| **M2** | **Infantry basics** | One player soldier: movement, first/third-person camera, semi-auto and automatic weapons, hit zones, health, enemy dummy targets. |
+| **M3** | **Squad command** | Squad of commander + 5 AI soldiers, 4 roles, per-soldier semi/auto choice, 5 orders (Take Cover, Hold, Fire, Follow, Rush), soldier switching (`1`–`6`, `Tab`), cover points. |
+| **M4** | **Tanks** | Drivable tank, turret, main gun with ballistics & penetration, Commander View, Gunner Sight (`Shift`), Inside View with vision slots (`X`), commander vulnerability. |
+| **M5** | **Tank crew damage & bail-out** | Crew/component damage per Section 4.4 (minimap off for radio op, slow reload for loader, etc.), damage HUD panel, bail-out with semi-auto crew + dismountable MG. |
+| **M6** | **Tank garage** | Module system (armor, MGs, rockets, utility), weight effects, all tanks for all 5 nations as data with placeholder models, saved loadouts. |
+| **M7** | **Aircraft** | Airstrip spawn on foot, enter plane, takeoff, flight model, guns/rockets/bombs, landing to repair/rearm/refuel, component damage, bail-out with parachute → pistol infantry. |
+| **M8** | **Hangar & aircraft roster** | Hardpoint customization, all planes for all 5 nations as data. |
+| **M9** | **Paratroopers** | Player paratrooper spawn with drop zone selection, transport flight, steerable chutes, squad scatter; AI paratrooper events. |
+| **M10** | **Battle loop & AI** | Normandy Bocage map, capture points, tickets, enemy squad/tank/plane AI, AA guns, AI director, Deploy Screen, After-Action Report. |
+| **M11** | **Nations & menus** | Nation select for Germany / USSR / UK / France / USA, nation-specific weapons, colors, markings, full menu flow, settings. |
+| **M12** | **Polish** | Real low-poly models, sounds, effects (muzzle flash, smoke, fire, explosions), performance pass to hit targets in 12.5. |
+
+---
+
+## 14. Out of Scope for v1
+
+- Online multiplayer
+- Campaign / story missions
+- Player-controlled transports and bombers with multiple turret positions
+- Naval units
+- Mobile / touch controls (desktop keyboard + mouse only)
+
+---
+
+## 15. Open Questions (decide later)
+
+- Should friendly AI squads (not the player's) be commandable through a "platoon" layer?
+- Should the player be able to crew a tank with their infantry squad (squad members become crew)?
+- Friendly fire on or off by default?
+- Should France have a separate 1940 map/era where its roster fits better against early-war German tanks?

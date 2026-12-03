@@ -1,0 +1,108 @@
+import { useGameStore } from "../../core/store";
+
+function Crosshair({ spreadDeg, aiming }: { spreadDeg: number; aiming: boolean }) {
+  // Convert spread cone angle to an approximate pixel gap at the current vertical FOV.
+  const gap = Math.max(4, Math.min(80, (spreadDeg / 37.5) * (window.innerHeight / 2)));
+  const op = aiming ? 0.35 : 0.9;
+  return (
+    <div className="crosshair" style={{ opacity: op }}>
+      <i style={{ transform: `translate(-50%, calc(-100% - ${gap}px))` }} className="v" />
+      <i style={{ transform: `translate(-50%, ${gap}px)` }} className="v" />
+      <i style={{ transform: `translate(calc(-100% - ${gap}px), -50%)` }} className="h" />
+      <i style={{ transform: `translate(${gap}px, -50%)` }} className="h" />
+      <b className="dot" />
+    </div>
+  );
+}
+
+function HitMarkers() {
+  const markers = useGameStore((s) => s.hitMarkers);
+  const last = markers[markers.length - 1];
+  if (!last) return null;
+  return (
+    <div key={last.id} className={`hitmarker ${last.kill ? "kill" : ""} ${last.headshot ? "head" : ""}`}>
+      <span>✕</span>
+      {last.kill && <em>{last.headshot ? "HEADSHOT" : "KILL"}</em>}
+    </div>
+  );
+}
+
+function Feed() {
+  const feed = useGameStore((s) => s.feed);
+  return (
+    <div className="feed">
+      {feed.map((f) => (
+        <div key={f.id}>{f.text}</div>
+      ))}
+    </div>
+  );
+}
+
+function Bar({ value, max, color, label }: { value: number; max: number; color: string; label: string }) {
+  return (
+    <div className="bar">
+      <span>{label}</span>
+      <div className="track">
+        <div className="fill" style={{ width: `${(100 * value) / max}%`, background: color }} />
+      </div>
+      <b>{Math.ceil(value)}</b>
+    </div>
+  );
+}
+
+export function Hud() {
+  const hud = useGameStore((s) => s.hud);
+  const acc = hud.shotsFired > 0 ? Math.round((100 * hud.shotsHit) / hud.shotsFired) : 0;
+  const lowHealth = hud.health / hud.maxHealth < 0.35;
+
+  return (
+    <div className="hud">
+      {hud.scoped ? <div className="scope" /> : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
+      {lowHealth && hud.health > 0 && <div className="vignette" />}
+      <HitMarkers />
+      <Feed />
+
+      <div className="hud-tl">
+        <div>Kills {hud.kills} · Headshots {hud.headshots} · Accuracy {acc}%</div>
+        <div className="dim">{hud.fps} FPS</div>
+      </div>
+
+      <div className="hud-bl">
+        <Bar label="HP" value={hud.health} max={hud.maxHealth} color={lowHealth ? "#d84a3a" : "#7dbb5a"} />
+        <Bar label="ST" value={hud.stamina} max={100} color="#d8c25a" />
+        <div className="status">
+          <span className="chip">{hud.stance.toUpperCase()}</span>
+          <span className="chip">MEDKIT ×{hud.medkits}</span>
+          {hud.legWounded && <span className="chip warn">LEG HIT</span>}
+          {hud.armWounded && <span className="chip warn">ARM HIT</span>}
+          <span className="chip">{hud.thirdPerson ? "3RD PERSON" : "1ST PERSON"}</span>
+        </div>
+        {hud.medkitProgress > 0 && (
+          <div className="progress">
+            Bandaging… <div className="track"><div className="fill" style={{ width: `${hud.medkitProgress * 100}%` }} /></div>
+          </div>
+        )}
+      </div>
+
+      <div className="hud-br">
+        <div className="weapon-name">{hud.weaponName}</div>
+        <div className="ammo">
+          <b className={hud.mag === 0 ? "empty" : ""}>{hud.mag}</b> / {hud.reserve}
+        </div>
+        <div className="chip">{hud.fireMode === "auto" ? "AUTO" : "SEMI"}</div>
+        {hud.reloading > 0 && (
+          <div className="progress">
+            Reloading <div className="track"><div className="fill" style={{ width: `${hud.reloading * 100}%` }} /></div>
+          </div>
+        )}
+      </div>
+
+      {hud.respawnIn > 0 && (
+        <div className="death">
+          <h2>KIA</h2>
+          <p>Respawning in {Math.ceil(hud.respawnIn)}…</p>
+        </div>
+      )}
+    </div>
+  );
+}

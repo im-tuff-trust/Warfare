@@ -1,0 +1,162 @@
+import RAPIER from "@dimforge/rapier3d-compat";
+import * as THREE from "three";
+import { BALANCE } from "../config/balance";
+import type { HitZone, HitResult } from "../systems/damage";
+
+/**
+ * Collision groups. Rapier packs membership (upper 16 bits) and filter (lower 16 bits).
+ */
+export const Group = {
+  WORLD: 0,
+  MOVER: 1,
+  HITBOX: 2,
+  RAY: 3,
+} as const;
+
+export function groups(membership: number[], filter: number[]): number {
+  let m = 0;
+  let f = 0;
+  for (const g of membership) m |= 1 << g;
+  for (const g of filter) f |= 1 << g;
+  return (m << 16) | f;
+}
+
+export const GROUPS = {
+  world: groups([Group.WORLD], [Group.WORLD, Group.MOVER, Group.HITBOX, Group.RAY]),
+  mover: groups([Group.MOVER], [Group.WORLD, Group.MOVER]),
+  hitbox: groups([Group.HITBOX], [Group.RAY]),
+  bulletQuery: groups([Group.RAY], [Group.WORLD, Group.HITBOX]),
+  cameraQuery: groups([Group.RAY], [Group.WORLD]),
+  moverQuery: groups([Group.MOVER], [Group.WORLD, Group.MOVER]),
+};
+
+/** Anything that can be hit by bullets and explosions. */
+export interface Damageable {
+  readonly id: number;
+  readonly team: number;
+  readonly label: string;
+  isAlive(): boolean;
+  applyHit(zone: HitZone, damage: number, attackerId: number): HitResult | null;
+  applyExplosion(damage: number, attackerId: number): boolean;
+  /** World position of the centre of mass, for splash damage. */
+  centre(out: THREE.Vector3): THREE.Vector3;
+}
+
+export interface HitboxRef {
+  owner: Damageable;
+  zone: HitZone;
+}
+
+export interface RayHit {
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  distance: number;
+  hitbox?: HitboxRef;
+  collider: RAPIER.Collider;
+}
+
+let nextEntityId = 1;
+export function newEntityId(): number {
+  return nextEntityId++;
+}
+
+/**
+ * Owns the Three.js scene, the Rapier physics world, and the registry that maps hitbox colliders
+ * back to game entities.
+ */
+export class World {
+  readonly scene = new THREE.Scene();
+  readonly physics: RAPIER.World;
+  private hitboxes = new Map<number, HitboxRef>();
+  private damageables = new Set<Damageable>();
+  time = 0;
+
+  constructor() {
+    this.physics = new RAPIER.World({ x: 0, y: BALANCE.physics.gravity, z: 0 });
+    this.physics.timestep = 1 / BALANCE.physics.fixedStepHz;
+  }
+
+  registerHitbox(collider: RAPIER.Collider, ref: HitboxRef) {
+    this.hitboxes.set(collider.handle, ref);
+  }
+
+  unregisterHitbox(collider: RAPIER.Collider) {
+    this.hitboxes.delete(collider.handle);
+  }
+
+  addDamageable(d: Damageable) {
+    this.damageables.add(d);
+  }
+
+  removeDamageable(d: Damageable) {
+    this.damageables.delete(d);
+  }
+
+  allDamageables(): Iterable<Damageable> {
+    return this.damageables;
+  }
+
+  /** Cast a bullet/visibility ray. `excludeBody` skips the shooter's own hitboxes. */
+  raycast(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number,
+    queryGroups: number = GROUPS.bulletQuery,
+    exclude?: { body?: RAPIER.RigidBody; owner?: Damageable },
+  ): RayHit | null {
+    const ray = new RAPIER.Ray(origin, dir);
+    const predicate = exclude?.owner
+      ? (c: RAPIER.Collider) => this.hitboxes.get(c.handle)?.owner !== exclude.owner
+      : undefined;
+    const hit = this.physics.castRayAndGetNormal(
+      ray,
+      maxDist,
+      true,
+      undefined,
+      queryGroups,
+      undefined,
+      exclude?.body,
+      predicate,
+    );
+    if (!hit) return null;
+    const p = ray.pointAt(hit.timeOfImpact);
+    return {
+      point: new THREE.Vector3(p.x, p.y, p.z),
+      normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z),
+      distance: hit.timeOfImpact,
+      hitbox: this.hitboxes.get(hit.collider.handle),
+      collider: hit.collider,
+    };
+  }
+
+  step(dt: number) {
+    this.time += dt;
+    this.physics.step();
+  }
+
+  /** Add a static axis-aligned box to physics + scene. */
+  addStaticBox(
+    pos: THREE.Vector3Like,
+    size: THREE.Vector3Like,
+    material: THREE.Material,
+    opts: { rotY?: number; castShadow?: boolean; receiveShadow?: boolean } = {},
+  ): THREE.Mesh {
+    const geo = new THREE.BoxGeometry(size.x, size.y, size.z);
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.position.set(pos.x, pos.y, pos.z);
+    mesh.rotation.y = opts.rotY ?? 0;
+    mesh.castShadow = opts.castShadow ?? true;
+    mesh.receiveShadow = opts.receiveShadow ?? true;
+    this.scene.add(mesh);
+
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, opts.rotY ?? 0, 0));
+    const body = this.physics.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(pos.x, pos.y, pos.z).setRotation(q),
+    );
+    this.physics.createCollider(
+      RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2).setCollisionGroups(GROUPS.world),
+      body,
+    );
+    return mesh;
+  }
+}
