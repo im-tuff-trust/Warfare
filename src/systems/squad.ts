@@ -63,6 +63,57 @@ export class Squad {
       brain.slot = Math.max(0, i - 1);
       this.brains.push(brain);
     }
+    this.base = this.members.length;
+  }
+
+  /** Members the squad started with; crew who join later sit after them. */
+  get baseSize(): number {
+    return this.base;
+  }
+  private base = 0;
+
+  /**
+   * Add a soldier (bailed-out tank crew, README §4.5). They follow the last squad order.
+   * DESIGN-NOTE: crew join the player's existing squad rather than forming a separate one, and
+   * may take it past SQUAD_MAX_MEMBERS; keys 1–6 reach the first six, Tab reaches everyone.
+   */
+  addMember(s: Soldier): number {
+    s.slot = this.members.length + 1;
+    this.members.push(s);
+    const brain = new SoldierBrain(s);
+    this.brains.push(brain);
+    brain.resumeFrom(s.yaw, 0);
+    brain.setOrder({ ...this.squadOrder, issuedAt: this.world.time, point: this.squadOrder.point?.clone() }, this.context());
+    this.reslot();
+    return this.members.length - 1;
+  }
+
+  /** Take a living member out of the squad (a crewman climbing back into a tank). Returns false for the controlled soldier. */
+  removeMember(s: Soldier): boolean {
+    const i = this.members.indexOf(s);
+    if (i < 0 || i === this.controlled) return false;
+    this.members.splice(i, 1);
+    this.brains.splice(i, 1);
+    this.claimedCover.delete(s);
+    this.deadSeen.delete(s);
+    if (this.controlled > i) this.controlled--;
+    if (this.commander > i) this.commander--;
+    else if (this.commander === i) this.commander = -1;
+    if (i < this.base) this.base--;
+    this.members.forEach((m, j) => (m.slot = j + 1));
+    this.reslot();
+    return true;
+  }
+
+  /** Drop everyone who joined after the start (redeploy). Returns them for disposal. */
+  trimToBase(): Soldier[] {
+    const extra = this.members.splice(this.base);
+    this.brains.splice(this.base);
+    for (const s of extra) {
+      this.claimedCover.delete(s);
+      this.deadSeen.delete(s);
+    }
+    return extra;
   }
 
   private spawnPosition(spawn: { pos: THREE.Vector3; yaw: number }, i: number): THREE.Vector3 {

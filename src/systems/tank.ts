@@ -2,7 +2,19 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { BALANCE } from "../config/balance";
 import { NATIONS, type NationDef } from "../data/nations";
-import { shellStats, tankDims, type ShellKind, type ShellStats, type TankDef, type TankDims } from "../data/tanks";
+import {
+  COMPONENT_NAMES,
+  DEFAULT_COMPONENTS as DEFAULT_LAYOUT,
+  CREW_NAMES,
+  shellStats,
+  tankDims,
+  type ComponentId,
+  type CrewRole,
+  type ShellKind,
+  type ShellStats,
+  type TankDef,
+  type TankDims,
+} from "../data/tanks";
 import { getWeapon, type WeaponDef } from "../data/weapons";
 import { GROUPS, newEntityId, type ArmorHit, type ArmorResult, type Damageable, type World } from "../core/World";
 import { TankModel } from "../render/tankModel";
@@ -19,6 +31,25 @@ import {
 import type { Combat } from "./combat";
 import type { Soldier } from "./infantry";
 import { createWeaponState, updateWeapon, reloadProgress, type WeaponState } from "./weaponState";
+import {
+  allCrewOut,
+  applyDamage,
+  componentOf,
+  createDamageState,
+  crewOut,
+  exitDistance,
+  levelOf,
+  needsRepair,
+  nextCommander,
+  partSpheres,
+  repairComponents,
+  tankModifiers,
+  traceShell,
+  type DamageLevel,
+  type DamageState,
+  type TankModifiers,
+  type TraceHit,
+} from "./tankDamage";
 
 /** What the tank's commander wants this tick (from player input or, later, AI). */
 export interface TankIntent {
@@ -33,10 +64,33 @@ export interface TankIntent {
   fireCoax: boolean;
   toggleHatch: boolean;
   selectAmmo: ShellKind | null;
+  /** Held: repair with a spare parts kit (or put out a fire with the extinguisher). */
+  repair: boolean;
 }
 
 export function emptyTankIntent(): TankIntent {
-  return { throttle: 0, steer: 0, aimYaw: null, aimPitch: null, fireMain: false, fireCoax: false, toggleHatch: false, selectAmmo: null };
+  return { throttle: 0, steer: 0, aimYaw: null, aimPitch: null, fireMain: false, fireCoax: false, toggleHatch: false, selectAmmo: null, repair: false };
+}
+
+/** Why a tank was knocked out. */
+export type KnockoutCause = "ammo" | "crew" | "fire" | "wreck";
+
+export interface CrewHud {
+  role: CrewRole;
+  name: string;
+  level: DamageLevel;
+  absent: boolean;
+  /** Normalised hull position for the silhouette (x right, z back). */
+  x: number;
+  z: number;
+}
+
+export interface ComponentHud {
+  id: ComponentId;
+  name: string;
+  level: DamageLevel;
+  /** Spheres in normalised hull space for the silhouette. */
+  spots: { x: number; z: number; r: number }[];
 }
 
 const DEG = Math.PI / 180;
@@ -52,7 +106,20 @@ function wrapAngle(a: number): number {
 export interface TankHudState {
   name: string;
   speedKmh: number;
-  structure: number;
+  crew: CrewHud[];
+  components: ComponentHud[];
+  onFire: boolean;
+  extinguishers: number;
+  repairKits: number;
+  /** 0..1 while repairing. */
+  repair: number;
+  canRepair: boolean;
+  minimap: boolean;
+  buttonedOnly: boolean;
+  immobile: boolean;
+  turretJammed: boolean;
+  gunBroken: boolean;
+  hullMg: string | null;
   ammo: Record<ShellKind, number>;
   selected: ShellKind;
   loaded: ShellKind | null;
@@ -68,9 +135,9 @@ export interface TankHudState {
 
 /**
  * A tank (README §4). Kinematic movement with a character controller for collisions, a
- * slewing turret and gun, a hatch that exposes the commander, ballistic shells, a coaxial MG, and
- * armour resolved per part and facing. M4 uses a simple structure-points damage model; crew and
- * component damage replace it in M5.
+ * slewing turret and gun, a hatch that exposes the commander, ballistic shells, coaxial and hull
+ * MGs, armour resolved per part and facing, and crew & component damage (README §4.4): a
+ * penetrating shell is traced through the hull and wounds whoever and whatever it passes.
  */
 export class Tank implements Damageable {
   readonly id = newEntityId();
@@ -88,9 +155,24 @@ export class Tank implements Damageable {
   speed = 0;
   hatchOpen = true;
   hatchT = 1;
-  structure: number = BALANCE.tank.structure;
   alive = true;
+  /** The soldier in the commander's seat (player-controlled). */
   occupant: Soldier | null = null;
+  damage: DamageState;
+  mods: TankModifiers;
+  /** Commander killed; a crewman moved up and Commander View is lost (README §4.4). */
+  commanderReplaced = false;
+  /** Crew bailed out; the tank stays on the map and can be re-entered or destroyed. */
+  abandoned = false;
+  extinguishers: number = BALANCE.tankDamage.defaultExtinguishers;
+  repairKits: number = BALANCE.tankDamage.defaultRepairKits;
+  repairProgress = 0;
+  knockoutCause: KnockoutCause | null = null;
+  readonly hullMg: WeaponState | null;
+  /** Fired when the tank is knocked out (immediately on a hit, or later by fire). */
+  onKnockedOut?: (t: Tank, attackerId: number, cause: KnockoutCause) => void;
+  /** Crew / component news for the player's feed. */
+  onDamageEvent?: (t: Tank, text: string) => void;
   readonly ammo: Record<ShellKind, number>;
   selectedAmmo: ShellKind = "AP";
   loadedAmmo: ShellKind | null = "AP";
@@ -108,6 +190,11 @@ export class Tank implements Damageable {
   private vy = 0;
   private burnTimer = 0;
   private burnLeft = 0;
+  private swayT = 0;
+  private reloadTotal = 0;
+  private lastAttackerId = -1;
+  private fireCommanderDmg = 0;
+  private readonly commanderSeat: number;
   private q = new THREE.Quaternion();
   private tmp = new THREE.Vector3();
 
@@ -134,6 +221,12 @@ export class Tank implements Damageable {
 
     const lmg: WeaponDef = getWeapon(this.nation.weapons.lmg);
     this.coax = createWeaponState({ ...lmg, id: `${lmg.id}_coax`, name: `Coax ${lmg.name}`, magazine: 150, reserveMags: 8, reloadSec: 6 });
+    this.hullMg = def.hasRadio ? createWeaponState({ ...lmg, id: `${lmg.id}_hull`, name: `Hull ${lmg.name}`, magazine: 150, reserveMags: 6, reloadSec: 6 }) : null;
+    this.reloadTotal = def.mainGun.reloadSec;
+
+    this.damage = createDamageState(def, BALANCE.tankDamage);
+    this.commanderSeat = def.crew.findIndex((c) => c.role === "commander");
+    this.mods = this.computeMods();
 
     this.model = new TankModel(def, this.dims, this.nation);
     world.scene.add(this.model.root);
@@ -211,7 +304,7 @@ export class Tank implements Damageable {
     return !!this.occupant && this.occupant.isAlive() && (this.hatchT > 0.02 || !!this.def.openTop);
   }
 
-  /** Tanks are not hurt by bullets or splash in M4; only armour hits matter. */
+  /** Bullets and splash never get through armour; only armour hits matter (exposed crew have their own hitboxes). */
   applyHit() {
     return null;
   }
@@ -226,12 +319,85 @@ export class Tank implements Damageable {
     return this.alive && !this.occupant && s.team === this.team && s.position.distanceTo(this.position) < BALANCE.tank.enterRangeM + this.dims.hull[2] / 2;
   }
 
-  mount(s: Soldier) {
+  /**
+   * Put a soldier in the commander's seat. `promoted` means a crewman moved up after the
+   * commander was killed: the hatch stays shut from then on.
+   */
+  mount(s: Soldier, promoted = false) {
     this.occupant = s;
     s.setVehicle(this);
     this.world.registerHitbox(this.cmdHead, { owner: s, zone: "head" });
     this.world.registerHitbox(this.cmdTorso, { owner: s, zone: "torso" });
-    this.hatchOpen = true;
+    const cmd = this.damage.crew[this.commanderSeat];
+    if (cmd) {
+      cmd.absent = false;
+      cmd.health = BALANCE.tankDamage.crewHealth;
+    }
+    this.commanderReplaced = promoted;
+    this.abandoned = false;
+    this.hatchOpen = !promoted;
+    if (promoted) this.hatchT = Math.min(this.hatchT, 0.99);
+    this.mods = this.computeMods();
+  }
+
+  /** Living crew who could move up into the commander's seat. */
+  canPromote(): boolean {
+    return this.alive && nextCommander(this.damage) >= 0;
+  }
+
+  /**
+   * The commander is dead: the next crewman takes over. Their seat is left empty (that role is
+   * lost). Returns the role and health fraction of the crewman who moved up.
+   */
+  promoteCrew(): { role: CrewRole; health: number } | null {
+    const i = nextCommander(this.damage);
+    if (i < 0) return null;
+    const c = this.damage.crew[i];
+    const health = c.health / BALANCE.tankDamage.crewHealth;
+    c.absent = true;
+    this.onDamageEvent?.(this, `${CREW_NAMES[c.role]} takes command — Commander View lost`);
+    return { role: c.role, health };
+  }
+
+  /** A crewman climbs back into an empty seat (re-crewing an abandoned tank). */
+  reseat(role: CrewRole, healthFrac: number): boolean {
+    const c = this.damage.crew.find((x) => x.role === role && x.absent);
+    if (!c) return false;
+    c.absent = false;
+    c.health = Math.max(1, healthFrac * BALANCE.tankDamage.crewHealth);
+    this.mods = this.computeMods();
+    return true;
+  }
+
+  /**
+   * Bail out (README §4.5): the occupant and every crewman still able to move leave. The tank is
+   * abandoned but stays on the map. Returns the crewmen who got out (besides the occupant).
+   */
+  bailOut(): { soldier: Soldier | null; crew: { role: CrewRole; health: number }[] } {
+    const crew: { role: CrewRole; health: number }[] = [];
+    this.damage.crew.forEach((c, i) => {
+      if (i === this.commanderSeat) return;
+      if (!crewOut(c)) crew.push({ role: c.role, health: c.health / BALANCE.tankDamage.crewHealth });
+      c.absent = true;
+    });
+    const cmd = this.damage.crew[this.commanderSeat];
+    if (cmd) cmd.absent = true;
+    const soldier = this.dismount();
+    this.abandoned = true;
+    this.repairProgress = 0;
+    this.mods = this.computeMods();
+    return { soldier, crew };
+  }
+
+  /** Rounds left for the MG a crewman can carry out (coax, else hull MG). */
+  dismountableMg(): { def: WeaponDef; rounds: number } | null {
+    const mg = this.coax.mag + this.coax.reserve > 0 ? this.coax : this.hullMg;
+    if (!mg) return null;
+    const rounds = mg.mag + mg.reserve;
+    if (rounds <= 0) return null;
+    mg.mag = 0;
+    mg.reserve = 0;
+    return { def: getWeapon(this.nation.weapons.lmg), rounds };
   }
 
   /** Put the occupant out beside the tank (left side). */
@@ -267,46 +433,248 @@ export class Tank implements Damageable {
     if (!hit.heat && isRicochet(angleDeg)) outcome = "ricochet";
     else outcome = penetrationMm >= effectiveArmorMm ? "penetrated" : "blocked";
     let killed = false;
-    if (outcome === "penetrated" && this.alive) {
-      this.structure -= hit.damage;
-      if (this.structure <= 0) {
-        this.destroy();
-        killed = true;
+    let knockedOut: string[] = [];
+    if (this.alive) {
+      this.lastAttackerId = hit.attackerId;
+      if (outcome === "penetrated") {
+        knockedOut = this.penetrate(hit, penetrationMm - effectiveArmorMm);
+      } else if ((hit.splashRadiusM ?? 0) > 0) {
+        // HE that doesn't get through can still break a track.
+        knockedOut = this.blastTracks(hit);
       }
+      killed = !this.alive;
     }
-    return { outcome, facing, armorMm, effectiveArmorMm, penetrationMm, angleDeg, killed };
+    return { outcome, facing, armorMm, effectiveArmorMm, penetrationMm, angleDeg, killed, knockedOut };
   }
 
-  private destroy() {
+  /** Convert a world point into the hull frame used by the damage model. */
+  private toHull(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(p).sub(this.position).applyAxisAngle(UP, -this.hullYaw);
+  }
+
+  private penetrate(hit: ArmorHit, excessMm: number): string[] {
+    const K = BALANCE.tankDamage;
+    const entry = this.toHull(hit.point, new THREE.Vector3());
+    const dir = hit.dir.clone().applyAxisAngle(UP, -this.hullYaw).normalize();
+    const parts = partSpheres(this.def, this.dims, this.model.hullY, this.turretYaw);
+    // A buttoned-up commander is only reached through the turret (README §4.4).
+    const skipCrew = hit.part === "turret" || this.commanderExposed() || this.commanderSeat < 0 ? [] : [this.commanderSeat];
+    const he = (hit.splashRadiusM ?? 0) > 0;
+    // The shell stops at the far wall: no reaching the far track through the hull.
+    const [hw, hh, hl] = this.dims.hull;
+    const top = this.model.turretY + this.dims.turret[1] / 2;
+    const inside = exitDistance(
+      { x: -hw / 2 + 0.05, y: this.model.hullY - hh / 2, z: -hl / 2 },
+      { x: hw / 2 - 0.05, y: top, z: hl / 2 },
+      entry,
+      dir,
+    );
+    const hits = traceShell(parts, entry, dir, {
+      damage: hit.damage,
+      length: Math.min(inside, K.traceBaseM + Math.max(0, excessMm) / K.traceExcessDivisor),
+      spallRadius: K.spallRadiusM + (hit.penetrationMm > 150 ? 0.15 : 0),
+      spallFraction: K.spallFraction,
+      crewDirectMult: K.crewDirectMult,
+      componentDirectMult: K.componentDirectMult,
+      burst: he ? { radius: K.heInsideRadiusM } : undefined,
+      skipCrew,
+    });
+    return this.applyTrace(hits, hit.attackerId);
+  }
+
+  private blastTracks(hit: ArmorHit): string[] {
+    const local = this.toHull(hit.point, new THREE.Vector3());
+    const parts = partSpheres(this.def, this.dims, this.model.hullY, this.turretYaw).filter(
+      (p) => p.key.kind === "component" && (p.key.id === "trackL" || p.key.id === "trackR"),
+    );
+    const r = (hit.splashRadiusM ?? 0) * 0.5;
+    const hits: TraceHit[] = [];
+    for (const p of parts) {
+      const d = local.distanceTo(new THREE.Vector3(p.centre.x, p.centre.y, p.centre.z)) - p.radius;
+      if (d < r) hits.push({ key: p.key, damage: hit.damage * 1.2 * (1 - Math.max(0, d) / r), direct: d <= 0 });
+    }
+    // Only the nearest sphere of each track counts.
+    const best = new Map<string, TraceHit>();
+    for (const h of hits) {
+      const id = h.key.kind === "component" ? h.key.id : "";
+      if (!best.has(id) || best.get(id)!.damage < h.damage) best.set(id, h);
+    }
+    return this.applyTrace([...best.values()], hit.attackerId);
+  }
+
+  private applyTrace(hits: TraceHit[], attackerId: number): string[] {
+    const K = BALANCE.tankDamage;
+    const occupant = this.occupant;
+    const ammoBefore = componentOf(this.damage, "ammoRack")?.health ?? 0;
+    const res = applyDamage(this.damage, hits, occupant ? (dmg) => !!occupant.applyHit("torso", dmg)?.killed : undefined);
+
+    // Fires and ammo.
+    const directIds = new Set(hits.filter((h) => h.direct && h.key.kind === "component").map((h) => (h.key as { id: ComponentId }).id));
+    if (res.hitComponents.includes("engine") && Math.random() < K.engineFireChance * (directIds.has("engine") ? 1 : 0.4)) this.startFire();
+    if (res.hitComponents.includes("fuel") && Math.random() < K.fuelFireChance * (directIds.has("fuel") ? 1 : 0.4)) this.startFire();
+    if (res.hitComponents.includes("ammoRack")) {
+      const chance = K.ammoRackDetonateChance * (directIds.has("ammoRack") ? 1 : 0.35);
+      if (Math.random() < chance) {
+        this.knockOut(attackerId, "ammo");
+        return [...res.knockedOut, "AMMO RACK DETONATION"];
+      }
+      const rack = componentOf(this.damage, "ammoRack");
+      if (rack && ammoBefore > 0 && rack.health <= 0) {
+        // A wrecked rack that didn't go up still loses half the stowed rounds.
+        for (const k of ["AP", "HE", "APCR"] as ShellKind[]) this.ammo[k] = Math.floor(this.ammo[k] / 2);
+      }
+    }
+    for (const name of res.knockedOut) this.onDamageEvent?.(this, `${name} knocked out`);
+    this.mods = this.computeMods();
+    this.checkKnockout(attackerId);
+    return res.knockedOut;
+  }
+
+  private startFire() {
+    if (this.damage.onFire) return;
+    this.damage.onFire = true;
+    this.damage.fireLeft = BALANCE.tankDamage.fireDurationSec;
+    this.onDamageEvent?.(this, "FIRE! — press F to extinguish");
+  }
+
+  private checkKnockout(attackerId: number) {
+    if (!this.alive) return;
+    if (this.abandoned) {
+      // An empty tank is wrecked once its engine or ammo is gone.
+      const engine = componentOf(this.damage, "engine");
+      if (engine && engine.health <= 0) this.knockOut(attackerId, "wreck");
+      return;
+    }
+    // The commander seat's health mirrors the soldier in it.
+    if (this.occupant && !this.occupant.isAlive()) {
+      const cmd = this.damage.crew[this.commanderSeat];
+      if (cmd) cmd.health = 0;
+    }
+    if (allCrewOut(this.damage)) this.knockOut(attackerId, this.damage.onFire ? "fire" : "crew");
+  }
+
+  private computeMods(): TankModifiers {
+    return tankModifiers(this.damage, this.def, BALANCE.tankDamage, this.commanderReplaced);
+  }
+
+  private knockOut(attackerId: number, cause: KnockoutCause) {
+    if (!this.alive) return;
     this.alive = false;
-    this.structure = 0;
+    this.knockoutCause = cause;
     this.speed = 0;
-    this.burnLeft = 12;
+    this.burnLeft = cause === "ammo" ? 25 : 14;
+    this.damage.onFire = false;
+    for (const c of this.damage.crew) c.health = 0;
     this.model.setDestroyed(true, this.nation.vehicleColor);
-    this.effects.explosion(this.centre(new THREE.Vector3()), 4);
-    // DESIGN-NOTE: M4 structure model — a knocked-out tank kills whoever is inside.
-    // M5 replaces this with per-crew damage and bail-out.
+    const centre = this.centre(new THREE.Vector3());
+    this.effects.explosion(centre, cause === "ammo" ? 7 : 3);
+    if (cause === "ammo") this.effects.explosion(this.model.turret.getWorldPosition(new THREE.Vector3()), 5);
     const s = this.occupant;
     if (s) {
       this.dismount();
-      s.applyHit("torso", 1e6);
+      if (s.isAlive()) s.applyHit("torso", 1e6);
     }
+    this.mods = this.computeMods();
+    this.onKnockedOut?.(this, attackerId, cause);
   }
 
-  /** Restore a knocked-out tank (target respawn). */
+  /** Restore a tank as new (target respawn / redeploy). */
   reset(pos: THREE.Vector3Like, yaw: number) {
+    if (this.occupant) this.dismount();
     this.alive = true;
-    this.structure = BALANCE.tank.structure;
+    this.abandoned = false;
+    this.commanderReplaced = false;
+    this.knockoutCause = null;
+    this.damage = createDamageState(this.def, BALANCE.tankDamage);
+    this.mods = this.computeMods();
+    this.extinguishers = BALANCE.tankDamage.defaultExtinguishers;
+    this.repairKits = BALANCE.tankDamage.defaultRepairKits;
+    this.repairProgress = 0;
     this.burnLeft = 0;
+    this.speed = 0;
+    this.hatchOpen = true;
+    this.hatchT = 1;
     this.position.set(pos.x, pos.y, pos.z);
     this.hullYaw = yaw;
     this.turretYaw = 0;
     this.gunPitch = 0;
+    const total = this.def.mainGun.ammo;
+    const apcr = Math.min(BALANCE.tank.apcrRounds, Math.floor(total * 0.1));
+    const he = Math.round(total * BALANCE.tank.heFraction);
+    Object.assign(this.ammo, { AP: total - he - apcr - 1, HE: he, APCR: apcr });
+    this.selectedAmmo = "AP";
+    this.loadedAmmo = "AP";
+    this.reloadLeft = 0;
+    for (const mg of [this.coax, this.hullMg]) if (mg) Object.assign(mg, createWeaponState(mg.def));
     this.body.setTranslation(this.position, true);
     this.body.setRotation(this.yawQuat(yaw), true);
     this.model.setDestroyed(false, this.nation.vehicleColor);
     this.syncModel();
     this.syncTurretBody(true);
+  }
+
+  // ── Fire & repair ─────────────────────────────────────────────────────
+
+  private updateFire(dt: number) {
+    const K = BALANCE.tankDamage;
+    const d = this.damage;
+    if (!d.onFire) return;
+    d.fireLeft -= dt;
+    const engine = componentOf(d, "engine");
+    if (engine) engine.health = Math.max(0, engine.health - K.fireEngineDps * dt);
+    // Fire spreads to the crew (README §4.4).
+    d.crew.forEach((c, i) => {
+      if (crewOut(c)) return;
+      if (i === this.commanderSeat && this.occupant) return;
+      c.health = Math.max(0, c.health - K.fireCrewDps * dt);
+      if (c.health <= 0) this.onDamageEvent?.(this, `${CREW_NAMES[c.role]} killed by the fire`);
+    });
+    if (this.occupant && this.occupant.isAlive()) {
+      this.fireCommanderDmg += K.fireCrewDps * dt;
+      if (this.fireCommanderDmg >= 5) {
+        this.occupant.applyHit("torso", this.fireCommanderDmg);
+        this.fireCommanderDmg = 0;
+      }
+    }
+    this.burnTimer -= dt;
+    if (this.burnTimer <= 0) {
+      this.burnTimer = 0.15;
+      const back = new THREE.Vector3(0, this.dims.hull[1] * 0.6, this.dims.hull[2] * 0.3).applyAxisAngle(UP, this.hullYaw);
+      this.effects.burn(this.centre(new THREE.Vector3()).add(back));
+    }
+    if (Math.random() < K.fireCookOffChancePerSec * dt) {
+      this.knockOut(this.lastAttackerId, "ammo");
+      return;
+    }
+    if (d.fireLeft <= 0) {
+      d.onFire = false;
+      this.onDamageEvent?.(this, "The fire has burned out");
+    }
+    this.mods = this.computeMods();
+    this.checkKnockout(this.lastAttackerId);
+  }
+
+  private updateRepair(dt: number, repairHeld: boolean) {
+    const K = BALANCE.tankDamage;
+    if (!repairHeld) return;
+    // Extinguisher first: one press puts the fire out.
+    if (this.damage.onFire) {
+      if (this.extinguishers > 0) {
+        this.extinguishers--;
+        this.damage.onFire = false;
+        this.onDamageEvent?.(this, "Fire extinguished");
+      }
+      return;
+    }
+    if (this.repairKits <= 0 || !needsRepair(this.damage, K) || Math.abs(this.speed) > 0.5) return;
+    this.repairProgress += dt / K.repairSec;
+    if (this.repairProgress >= 1) {
+      this.repairProgress = 0;
+      this.repairKits--;
+      const fixed = repairComponents(this.damage, K);
+      this.mods = this.computeMods();
+      this.onDamageEvent?.(this, `Repaired: ${fixed.map((id) => COMPONENT_NAMES[id]).join(", ")}`);
+    }
   }
 
   // ── Gun ─────────────────────────────────────────────────────────────────
@@ -335,7 +703,12 @@ export class Tank implements Damageable {
       this.ammo[this.loadedAmmo] += 1;
       this.loadedAmmo = null;
     }
-    if (!this.loadedAmmo) this.reloadLeft = this.def.mainGun.reloadSec;
+    if (!this.loadedAmmo) this.startReload();
+  }
+
+  private startReload() {
+    this.reloadTotal = this.def.mainGun.reloadSec * this.mods.reloadMult;
+    this.reloadLeft = this.reloadTotal;
   }
 
   private updateGun(dt: number, intent: TankIntent) {
@@ -350,13 +723,13 @@ export class Tank implements Damageable {
         }
       }
     }
-    if (intent.fireMain && this.loadedAmmo) {
+    if (intent.fireMain && this.loadedAmmo && this.mods.canFireMain) {
       const shell = shellStats(this.def.mainGun, this.loadedAmmo, BALANCE.tank);
       const d = randomInCone(this.gunDirection(new THREE.Vector3()), SHELL_DISPERSION_DEG);
       const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
       this.combat.fireShell(this, shell, this.def.mainGun.name, this.muzzlePosition(new THREE.Vector3()), dir, this.def.mainGun.caliberMm);
       this.loadedAmmo = null;
-      this.reloadLeft = this.def.mainGun.reloadSec;
+      this.startReload();
       this.onFired?.(this);
     }
 
@@ -369,6 +742,23 @@ export class Tank implements Damageable {
       const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
       this.combat.fire(this, this.coax.def, origin, dir, origin.clone().addScaledVector(dir, 0.3));
     }
+
+    // Hull MG: fires with the coax when the gun points inside its arc (README §4.4: needs the radio operator).
+    const hm = this.hullMg;
+    if (hm) {
+      const gunDir = this.gunDirection(new THREE.Vector3());
+      const rel = wrapAngle(Math.atan2(-gunDir.x, -gunDir.z) - this.hullYaw);
+      const arc = BALANCE.tankDamage.hullMgArcDeg * DEG;
+      const can = this.mods.hullMg && Math.abs(rel) <= arc;
+      const n = updateWeapon(hm, dt, intent.fireCoax && can);
+      for (let i = 0; i < n; i++) {
+        const [hw, hh, hl] = this.dims.hull;
+        const origin = new THREE.Vector3(hw * 0.22, this.model.hullY + hh * 0.3, -hl / 2 - 0.2).applyAxisAngle(UP, this.hullYaw).add(this.position);
+        const d = randomInCone(gunDir, BALANCE.tank.coaxSpreadDeg * 1.6);
+        const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
+        this.combat.fire(this, hm.def, origin, dir, origin.clone().addScaledVector(dir, 0.3));
+      }
+    }
   }
 
   /** Slew turret and gun toward a world-space aim direction at the tank's traverse rates. */
@@ -377,7 +767,7 @@ export class Tank implements Damageable {
       let want = wrapAngle(intent.aimYaw - this.hullYaw);
       const lim = this.def.casemateTraverseDeg;
       if (lim !== undefined) want = Math.max(-lim * DEG, Math.min(lim * DEG, want));
-      const rate = this.def.turretTraverseDegPerSec * DEG * dt;
+      const rate = this.mods.turretJammed ? 0 : this.def.turretTraverseDegPerSec * this.mods.traverseMult * DEG * dt;
       const diff = wrapAngle(want - this.turretYaw);
       this.turretYaw = wrapAngle(this.turretYaw + Math.max(-rate, Math.min(rate, diff)));
     }
@@ -391,8 +781,9 @@ export class Tank implements Damageable {
 
   private updateDrive(dt: number, intent: TankIntent) {
     const T = BALANCE.tank;
-    const top = this.def.topSpeedKmh / 3.6;
-    const target = intent.throttle >= 0 ? intent.throttle * top : intent.throttle * top * T.reverseSpeedFraction;
+    const top = (this.def.topSpeedKmh / 3.6) * this.mods.speedMult;
+    const throttle = this.mods.immobile ? 0 : intent.throttle;
+    const target = throttle >= 0 ? throttle * top : throttle * top * T.reverseSpeedFraction;
     const accel = top / T.accelSec;
     if (Math.abs(target) < 0.01) {
       const dec = T.brakeDecel * 0.5 * dt;
@@ -405,8 +796,8 @@ export class Tank implements Damageable {
       this.speed += Math.max(-accel * dt, Math.min(accel * dt, d));
     }
 
-    const turnBase = T.turnRateDeg[this.def.class] * DEG;
-    const speedFrac = Math.min(1, Math.abs(this.speed) / top);
+    const turnBase = this.mods.immobile ? 0 : T.turnRateDeg[this.def.class] * this.mods.turnMult * DEG;
+    const speedFrac = Math.min(1, Math.abs(this.speed) / Math.max(0.1, top));
     const turn = intent.steer * turnBase * (1 - (1 - T.turnAtSpeedMult) * speedFrac);
     this.hullYaw = wrapAngle(this.hullYaw - turn * dt);
 
@@ -431,7 +822,11 @@ export class Tank implements Damageable {
     const root = this.model.root;
     root.position.copy(this.position);
     root.rotation.y = this.hullYaw;
-    this.model.pose(this.turretYaw, this.gunPitch, this.hatchT, !!this.occupant);
+    // A wounded gunner can't hold the gun steady (README §4.4).
+    const sway = this.mods.swayDeg * DEG;
+    const sy = sway * Math.sin(this.swayT * 1.3);
+    const sp = sway * 0.6 * Math.sin(this.swayT * 1.9 + 1);
+    this.model.pose(this.turretYaw + sy, this.gunPitch + sp, this.hatchT, !!this.occupant);
     root.updateMatrixWorld(true);
   }
 
@@ -457,7 +852,9 @@ export class Tank implements Damageable {
       }
       return;
     }
-    if (intent.toggleHatch) this.hatchOpen = !this.hatchOpen;
+    this.swayT += dt;
+    if (this.mods.buttonedOnly) this.hatchOpen = false;
+    else if (intent.toggleHatch) this.hatchOpen = !this.hatchOpen;
     const hatchStep = dt / BALANCE.tank.hatchSec;
     this.hatchT = Math.max(0, Math.min(1, this.hatchT + (this.hatchOpen ? hatchStep : -hatchStep)));
 
@@ -466,6 +863,12 @@ export class Tank implements Damageable {
     this.syncModel();
     this.syncTurretBody();
     this.updateGun(dt, intent);
+    this.updateRepair(dt, intent.repair);
+    if (!this.alive) return;
+    this.updateFire(dt);
+    if (!this.alive) return;
+    this.checkKnockout(this.lastAttackerId);
+    if (!this.alive) return;
 
     const exposed = this.commanderExposed();
     this.cmdHead.setEnabled(exposed);
@@ -477,11 +880,11 @@ export class Tank implements Damageable {
     return {
       name: this.def.name,
       speedKmh: Math.abs(this.speed) * 3.6,
-      structure: this.structure / BALANCE.tank.structure,
+      ...this.damageHud(),
       ammo: { ...this.ammo },
       selected: this.selectedAmmo,
       loaded: this.loadedAmmo,
-      reload: this.loadedAmmo ? 1 : 1 - this.reloadLeft / this.def.mainGun.reloadSec,
+      reload: this.loadedAmmo ? 1 : 1 - this.reloadLeft / Math.max(0.01, this.reloadTotal),
       hatch: this.hatchT >= 1 ? "open" : this.hatchT <= 0 ? "closed" : "moving",
       exposed: this.commanderExposed(),
       turretYawDeg: this.turretYaw / DEG,
@@ -489,6 +892,52 @@ export class Tank implements Damageable {
       coaxMag: this.coax.mag,
       coaxReserve: this.coax.reserve,
       shellVelocity: this.currentShell().muzzleVelocity,
+    };
+  }
+
+  private damageHud() {
+    const K = BALANCE.tankDamage;
+    const crew: CrewHud[] = this.damage.crew.map((c, i) => {
+      const seat = this.def.crew[i];
+      let health = c.health;
+      if (i === this.commanderSeat && this.occupant) health = (100 * this.occupant.health.health) / this.occupant.health.maxHealth;
+      return {
+        role: c.role,
+        name: CREW_NAMES[c.role],
+        level: c.absent ? "out" : levelOf(health, K.crewHealth),
+        absent: c.absent,
+        x: seat.position[0],
+        z: seat.position[2],
+      };
+    });
+    const layout = this.def.components;
+    const components: ComponentHud[] = this.damage.components.map((c) => {
+      const slot = (layout ?? DEFAULT_LAYOUT).find((s) => s.id === c.id)!;
+      return {
+        id: c.id,
+        name: COMPONENT_NAMES[c.id],
+        level: levelOf(c.health, K.componentHealth),
+        spots: slot.spheres.map((sp) => ({
+          x: sp.position[0],
+          z: slot.inTurret ? sp.position[2] + this.dims.turretZ / this.dims.hull[2] : sp.position[2],
+          r: sp.radius / this.dims.hull[0],
+        })),
+      };
+    });
+    return {
+      crew,
+      components,
+      onFire: this.damage.onFire,
+      extinguishers: this.extinguishers,
+      repairKits: this.repairKits,
+      repair: this.repairProgress,
+      canRepair: this.repairKits > 0 && needsRepair(this.damage, K),
+      minimap: this.mods.minimap,
+      buttonedOnly: this.mods.buttonedOnly,
+      immobile: this.mods.immobile,
+      turretJammed: this.mods.turretJammed,
+      gunBroken: !this.mods.canFireMain,
+      hullMg: this.hullMg ? `${this.hullMg.mag + this.hullMg.reserve}` : null,
     };
   }
 

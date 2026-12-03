@@ -10,15 +10,16 @@ import { SquadMarkers } from "../render/markers";
 import { ViewModel } from "../render/models";
 import { Combat } from "../systems/combat";
 import { TargetDummy } from "../systems/dummies";
-import { emptyIntent, type Soldier, type SoldierIntent } from "../systems/infantry";
+import { emptyIntent, Soldier, type SoldierIntent } from "../systems/infantry";
 import { Squad } from "../systems/squad";
+import { Spotting, type Spotter } from "../systems/spotting";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
-import { defaultTank, getTank, tanksOf, type ShellKind } from "../data/tanks";
+import { CREW_NAMES, defaultTank, getTank, tanksOf, type CrewRole, type ShellKind } from "../data/tanks";
 import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
-import { useGameStore, type SquadMemberHud, type WheelState } from "./store";
+import { useGameStore, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
@@ -76,6 +77,9 @@ export class Game {
   private tanks: TankSlot[] = [];
   private tankIntent: TankIntent = emptyTankIntent();
   private bailHeld = 0;
+  private spotting!: Spotting;
+  /** Crewmen who left a tank, and which seat they came from (for re-crewing). */
+  private crewOrigin = new Map<Soldier, { tank: Tank; role: CrewRole }>();
   /** Screen position of where the gun is pointing (commander view), for the HUD. */
   private gunScreen: { x: number; y: number } | null = null;
   private viewModel = new ViewModel();
@@ -134,6 +138,7 @@ export class Game {
     this.effects = new Effects(this.world.scene);
     this.combat = new Combat(this.world, this.effects);
     this.markers = new SquadMarkers(this.world.scene);
+    this.spotting = new Spotting(this.world, 0);
     this.world.scene.add(this.camera);
     this.camera.add(this.viewModel.root);
 
@@ -153,14 +158,7 @@ export class Game {
     this.spawn.yaw = map.spawn.yaw;
     this.squad = new Squad(this.world, this.combat, sel.nation, sel.squad, this.spawn, cover);
     this.squad.onCallout = (s, text) => this.callout(s, text);
-    for (const m of this.squad.members) {
-      m.onFired = (s, recoil) => {
-        if (s !== this.player) return;
-        this.rig.addRecoil(recoil);
-        this.viewModel.fired(0.5);
-        this.stats.shotsFired++;
-      };
-    }
+    for (const m of this.squad.members) this.hookSoldier(m);
     this.rig.yaw = this.spawn.yaw;
     this.lastHealth = this.player.health.health;
 
@@ -179,6 +177,23 @@ export class Game {
       tank.onFired = (t) => {
         if (t === this.playerTank) this.tankRig.kick(0.5 + t.def.mainGun.caliberMm / 200);
       };
+      tank.onDamageEvent = (t, text) => {
+        if (t === this.playerTank) useGameStore.getState().pushFeed(`${t.def.name}: ${text}`);
+      };
+      tank.onKnockedOut = (t, attackerId, cause) => {
+        const store = useGameStore.getState();
+        if (t.team === 0) {
+          store.pushFeed(`${t.def.name} knocked out${cause === "ammo" ? " — ammo rack detonation" : ""}`);
+          return;
+        }
+        const mine = attackerId === this.player.id || attackerId === this.playerTank?.id;
+        const byMember = this.squad.members.some((m) => m.id === attackerId || m.vehicle?.id === attackerId);
+        if (!mine && !byMember) return;
+        this.stats.squadKills++;
+        if (mine) this.stats.kills++;
+        const how = { ammo: "ammo rack detonation", crew: "crew knocked out", fire: "burned out", wreck: "wrecked" }[cause];
+        store.pushFeed(`${t.def.name} knocked out — ${how}`);
+      };
       this.tanks.push({ tank, spawn: { pos, yaw: v.yaw }, respawnIn: 0 });
     }
 
@@ -187,18 +202,24 @@ export class Game {
       const store = useGameStore.getState();
       if (mine || e.attackerId === this.player.id) {
         const r = e.result;
-        const text =
-          r.outcome === "penetrated" ? (r.killed ? "TARGET DESTROYED" : "PENETRATION") : r.outcome === "ricochet" ? "RICOCHET" : "NO PENETRATION";
+        const ko = r.knockedOut ?? [];
+        const text = r.killed
+          ? "TARGET DESTROYED"
+          : r.outcome === "penetrated"
+            ? ko.length > 0
+              ? "CRITICAL HIT"
+              : "PENETRATION"
+            : r.outcome === "ricochet"
+              ? "RICOCHET"
+              : ko.length > 0
+                ? "TRACK HIT"
+                : "NO PENETRATION";
         store.pushShotResult(
           text,
-          r.outcome,
+          r.killed || ko.length > 0 ? "penetrated" : r.outcome,
           `${Math.round(r.penetrationMm)} mm vs ${Math.round(r.effectiveArmorMm)} mm (${r.armorMm} mm ${r.facing} @ ${Math.round(r.angleDeg)}°) · ${Math.round(e.distance)} m`,
+          ko,
         );
-        if (r.killed) {
-          this.stats.kills++;
-          this.stats.squadKills++;
-          store.pushFeed(`${e.target.label} knocked out · ${e.weaponName} · ${Math.round(e.distance)} m`);
-        }
       }
       // Being hit in our own tank.
       if (this.playerTank && e.target === this.playerTank) {
@@ -358,8 +379,34 @@ export class Game {
     if (this.wheel?.kind === "squad" && inp.releasedThisFrame("squadWheel")) this.closeWheel(true);
   }
 
+  /** Recoil / stats hooks for a squad member (new crew members get them too). */
+  private hookSoldier(m: Soldier) {
+    m.onFired = (s, recoil) => {
+      if (s !== this.player) return;
+      this.rig.addRecoil(recoil);
+      this.viewModel.fired(0.5);
+      this.stats.shotsFired++;
+    };
+  }
+
   private enterTank(t: Tank) {
+    const wasAbandoned = t.abandoned;
     t.mount(this.player);
+    if (wasAbandoned) {
+      // Crew who bailed from this tank and are still close climb back in (README §4.5).
+      let back = 0;
+      for (const [s, info] of [...this.crewOrigin]) {
+        if (info.tank !== t || !s.isAlive() || s === this.player) continue;
+        if (s.position.distanceTo(t.position) > BALANCE.tankDamage.recrewRangeM) continue;
+        if (!t.reseat(info.role, s.health.health / s.health.maxHealth)) continue;
+        if (!this.squad.removeMember(s)) continue;
+        this.crewOrigin.delete(s);
+        s.dispose();
+        back++;
+      }
+      useGameStore.getState().pushFeed(back > 0 ? `${back} crewmen climbed back in` : "Empty tank — no crew to man the other stations");
+    }
+    this.crewOrigin.delete(this.player);
     this.closeWheel(false);
     this.tankRig.view = "commander";
     this.tankRig.yaw = t.hullYaw + t.turretYaw;
@@ -368,12 +415,75 @@ export class Game {
     useGameStore.getState().pushFeed(`Commanding ${t.def.name} — X: hatch · Shift: gunner sight · hold B: bail out`);
   }
 
-  private exitTank(t: Tank) {
+  /**
+   * Bail out (README §4.5): the player and surviving crew leave as infantry. The crew join the
+   * squad with semi-auto rifles; the player carries out the tank's MG.
+   * DESIGN-NOTE: the player always takes the MG (README's default); picking another crewman is
+   * left for a later UI pass.
+   */
+  private bailOut(t: Tank) {
     t.model.gun.visible = true;
-    t.dismount();
+    const mg = t.dismountableMg();
+    const { soldier, crew } = t.bailOut();
+    if (!soldier) return;
     this.rig.yaw = t.hullYaw;
     this.rig.pitch = 0;
-    useGameStore.getState().pushFeed(`Left the ${t.def.name}`);
+    if (mg) soldier.addCarriedWeapon(mg.def, mg.rounds);
+    const right = new THREE.Vector3(Math.cos(t.hullYaw), 0, -Math.sin(t.hullYaw));
+    const back = new THREE.Vector3(Math.sin(t.hullYaw), 0, Math.cos(t.hullYaw));
+    crew.forEach((c, i) => {
+      const side = i % 2 === 0 ? 1 : -1;
+      const pos = t.position
+        .clone()
+        .addScaledVector(right, side * (t.dims.hull[0] / 2 + 1.2))
+        .addScaledVector(back, (Math.floor(i / 2) - 0.5) * 1.6);
+      const s = new Soldier(this.world, this.combat, {
+        nation: t.def.nation,
+        role: "crew",
+        fireMode: "semi",
+        team: 0,
+        position: pos,
+        yaw: t.hullYaw,
+        label: CREW_NAMES[c.role],
+      });
+      s.setHealthFraction(c.health);
+      this.hookSoldier(s);
+      this.squad.addMember(s);
+      this.crewOrigin.set(s, { tank: t, role: c.role });
+    });
+    useGameStore
+      .getState()
+      .pushFeed(`Bailed out of the ${t.def.name}${crew.length ? ` with ${crew.length} crew` : ""}${mg ? ` · carrying the ${mg.def.name} (${mg.rounds} rds)` : ""}`);
+  }
+
+  /**
+   * The player's commander died inside the tank: the next crewman takes over (README §4.4).
+   * Returns true if someone did.
+   */
+  private promoteCrew(t: Tank): boolean {
+    const dead = t.occupant;
+    if (!dead || dead.isAlive() || !t.canPromote()) return false;
+    const p = t.promoteCrew();
+    if (!p) return false;
+    t.dismount();
+    const s = new Soldier(this.world, this.combat, {
+      nation: t.def.nation,
+      role: "crew",
+      fireMode: "semi",
+      team: 0,
+      position: t.position,
+      yaw: t.hullYaw,
+      label: CREW_NAMES[p.role],
+    });
+    s.setHealthFraction(p.health);
+    this.hookSoldier(s);
+    const index = this.squad.addMember(s);
+    this.crewOrigin.set(s, { tank: t, role: p.role });
+    this.squad.switchTo(index);
+    t.mount(s, true);
+    this.tankRig.view = "inside";
+    this.lastHealth = s.health.health;
+    return true;
   }
 
   /** Gunner sight / vision slots / zoom (frame-level). */
@@ -381,6 +491,7 @@ export class Game {
     const inp = this.input;
     const rig = this.tankRig;
     const wantGunner = inp.isDown("sprint");
+    rig.zoomMult = tank.mods.zoomMult;
     const next = wantGunner ? "gunner" : tank.hatchOpen ? "commander" : "inside";
     if (next !== rig.view) {
       if (next === "gunner") {
@@ -553,6 +664,7 @@ export class Game {
     i.fireMain = (inp.mouseDown(0) || inp.mousePressed(0)) && !wheelOpen;
     i.fireCoax = ((inp.mouseDown(2) && rig.view !== "inside") || inp.isDown("jump")) && !wheelOpen;
     i.toggleHatch = inp.wasPressed("hatch");
+    i.repair = inp.isDown("repair");
     i.selectAmmo = null;
     for (const [key, kind] of AMMO_KEYS) if (inp.wasPressed(key)) i.selectAmmo = kind;
     const steps = wheelOpen ? 0 : inp.wheelSteps();
@@ -584,11 +696,11 @@ export class Game {
     if (!this.redeploying) {
       if (ptank) {
         ptank.update(dt, this.buildTankIntent(ptank));
-        // Hold B to bail out (M5 expands this into a full crew bail-out).
-        this.bailHeld = this.input.isDown("binoculars") ? this.bailHeld + dt : 0;
+        // Hold B to bail out.
+        this.bailHeld = this.input.isDown("binoculars") && ptank.alive ? this.bailHeld + dt : 0;
         if (this.bailHeld >= BALANCE.tank.bailHoldSec) {
           this.bailHeld = 0;
-          this.exitTank(ptank);
+          this.bailOut(ptank);
         }
       } else if (this.player.isAlive()) {
         this.player.update(dt, this.buildIntent());
@@ -599,8 +711,11 @@ export class Game {
       if (this.respawnIn <= 0) {
         this.redeploying = false;
         for (const s of this.tanks) if (s.tank.occupant) s.tank.dismount();
+        // Crew who joined from a tank go; the squad comes back as it was picked.
+        for (const s of this.squad.trimToBase()) s.dispose();
+        this.crewOrigin.clear();
         // The player's own tank is replaced at the depot when the squad redeploys.
-        for (const s of this.tanks) if (s.tank.team === 0 && !s.tank.alive) s.tank.reset(s.spawn.pos, s.spawn.yaw);
+        for (const s of this.tanks) if (s.tank.team === 0) s.tank.reset(s.spawn.pos, s.spawn.yaw);
         this.squad.respawn(this.spawn);
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
@@ -609,12 +724,13 @@ export class Game {
       }
     }
     for (const d of this.dummies) d.update(dt);
+    this.spotting.update(dt, this.spotters());
     const idle = emptyTankIntent();
     for (const slot of this.tanks) {
       const t = slot.tank;
       if (t !== this.playerTank) t.update(dt, idle);
-      // A commander killed in the hatch leaves the tank empty.
-      if (t.occupant && !t.occupant.isAlive()) t.dismount();
+      // A commander killed in the hatch: a crewman moves up, or the tank is left empty.
+      if (t.occupant && !t.occupant.isAlive() && !(t === ptank && this.promoteCrew(t))) t.dismount();
       if (!t.alive) {
         if (slot.respawnIn <= 0) slot.respawnIn = BALANCE.tank.targetRespawnSec;
         slot.respawnIn -= dt;
@@ -627,6 +743,9 @@ export class Game {
     this.combat.update(dt);
     this.world.step(dt);
     this.input.endTick();
+    // Commander killed inside: a crewman takes over before the squad picks someone else.
+    const vehicle = this.player.vehicle;
+    if (vehicle && !this.player.isAlive() && !this.redeploying) this.promoteCrew(vehicle);
 
     if (!this.redeploying) {
       const prev = this.player;
@@ -726,6 +845,7 @@ export class Game {
           : null,
       );
       store.setSquadHud(this.squadHud());
+      store.setMinimap(this.minimap());
     }
   }
 
@@ -749,10 +869,59 @@ export class Game {
     return hit ? hit.distance : null;
   }
 
+  /** Everyone who can spot for the team: squad members on foot and the player's tank commander. */
+  private spotters(): Spotter[] {
+    const S = BALANCE.spotting;
+    const out: Spotter[] = [];
+    for (const m of this.squad.members) {
+      if (!m.isAlive() || m.vehicle) continue;
+      out.push({ eye: m.eye(new THREE.Vector3()), rangeMult: m.role.spotRangeMult });
+    }
+    for (const { tank } of this.tanks) {
+      if (tank.team !== 0 || !tank.alive || !tank.occupant) continue;
+      // Buttoned up, the commander sees far less (README §4.3).
+      const mult = tank.commanderExposed() ? S.tankExposedRangeMult : BALANCE.tankDamage.buttonedSpotMult;
+      out.push({ eye: tank.model.cupola.getWorldPosition(new THREE.Vector3()), rangeMult: mult });
+    }
+    return out;
+  }
+
+  private minimap(): MinimapState {
+    const R = BALANCE.spotting.minimapRadiusM;
+    const tank = this.playerTank;
+    if (tank && !tank.mods.minimap) return { offline: true, radiusM: R, items: [] };
+    const p = this.player;
+    const yaw = tank ? this.tankRig.yaw : this.rig.yaw;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const items: MinimapItem[] = [];
+    const add = (pos: THREE.Vector3, kind: MinimapItem["kind"]) => {
+      const dx = pos.x - p.position.x;
+      const dz = pos.z - p.position.z;
+      // Right = (cos yaw, -sin yaw); screen up = forward.
+      let x = (dx * -fz + dz * fx) / R;
+      let y = -(dx * fx + dz * fz) / R;
+      const len = Math.hypot(x, y);
+      if (len > 0.95) {
+        if (kind === "squad" || kind === "tank") {
+          x *= 0.95 / len;
+          y *= 0.95 / len;
+        } else return;
+      }
+      items.push({ x, y, kind });
+    };
+    for (const { tank: t } of this.tanks) if (t.team === 0 && t.alive && t !== tank) add(t.position, "tank");
+    for (const m of this.squad.members) if (m.isAlive() && m !== p && !m.vehicle) add(m.position, "squad");
+    const c = new THREE.Vector3();
+    for (const d of this.spotting.spotted()) add(d.centre(c), d.isVehicle ? "enemyTank" : "enemy");
+    items.push({ x: 0, y: 0, kind: "self" });
+    return { offline: false, radiusM: R, items };
+  }
+
   private squadHud(): SquadMemberHud[] {
     return this.squad.members.map((m, i) => ({
       slot: m.slot,
-      role: m.role.name,
+      role: m.role.id === "crew" ? m.label : m.role.name,
       weapon: m.weapon.def.name,
       fireMode: m.weapon.def.fireMode,
       health: m.health.health,

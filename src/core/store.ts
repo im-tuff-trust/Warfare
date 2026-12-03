@@ -109,11 +109,26 @@ export interface TankHud extends TankHudState {
   rangeM: number | null;
 }
 
+export interface MinimapItem {
+  /** -1..1 across the map disc, player-heading up. */
+  x: number;
+  y: number;
+  kind: "self" | "squad" | "tank" | "enemy" | "enemyTank";
+}
+
+export interface MinimapState {
+  /** Radio operator knocked out: no markers (README §4.4). */
+  offline: boolean;
+  radiusM: number;
+  items: MinimapItem[];
+}
+
 export interface ShotResult {
   id: number;
   text: string;
   kind: "penetrated" | "ricochet" | "blocked";
   detail: string;
+  knockedOut: string[];
 }
 
 export interface HitMarker {
@@ -216,7 +231,9 @@ interface GameStore {
   tankHud: TankHud | null;
   setTankHud: (t: TankHud | null) => void;
   shotResult: ShotResult | null;
-  pushShotResult: (text: string, kind: ShotResult["kind"], detail: string) => void;
+  minimap: MinimapState | null;
+  setMinimap: (m: MinimapState | null) => void;
+  pushShotResult: (text: string, kind: ShotResult["kind"], detail: string, knockedOut?: string[]) => void;
   setWheel: (w: WheelState | null) => void;
   pushCallout: (speaker: string, text: string) => void;
   setScreen: (s: Screen) => void;
@@ -260,9 +277,11 @@ export const useGameStore = create<GameStore>((set) => ({
   tankHud: null,
   setTankHud: (tankHud) => set({ tankHud }),
   shotResult: null,
-  pushShotResult: (text, kind, detail) => {
+  minimap: null,
+  setMinimap: (minimap) => set({ minimap }),
+  pushShotResult: (text, kind, detail, knockedOut = []) => {
     const id = nextId++;
-    set({ shotResult: { id, text, kind, detail } });
+    set({ shotResult: { id, text, kind, detail, knockedOut } });
     setTimeout(() => set((st) => (st.shotResult?.id === id ? { shotResult: null } : {})), 2200);
   },
   setWheel: (wheel) => set({ wheel }),

@@ -49,6 +49,8 @@ export interface ArmorHit {
   extraLossPer100m?: number;
   damage: number;
   attackerId: number;
+  /** HE: bursts inside on penetration, and can wreck tracks even when it does not. */
+  splashRadiusM?: number;
 }
 
 export interface ArmorResult {
@@ -59,6 +61,8 @@ export interface ArmorResult {
   penetrationMm: number;
   angleDeg: number;
   killed: boolean;
+  /** Crew and components knocked out by this hit (shot banner). */
+  knockedOut?: string[];
 }
 
 /** Anything that can be hit by bullets and explosions. */

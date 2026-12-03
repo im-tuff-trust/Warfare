@@ -29,6 +29,7 @@ export type Action =
   | "orderFollow"
   | "orderRush"
   | "hatch"
+  | "repair"
   | "pause";
 
 /** Default key bindings, as KeyboardEvent.code values. */
@@ -49,6 +50,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   toggleView: ["KeyV"],
   medkit: ["KeyH"],
   binoculars: ["KeyB"],
+  repair: ["KeyF"],
   squadWheel: ["Tab"],
   soldier1: ["Digit1"],
   soldier2: ["Digit2"],

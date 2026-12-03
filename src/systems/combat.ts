@@ -178,6 +178,7 @@ export class Combat {
     extraLossPer100m: number,
     damage: number,
     distanceFrom?: THREE.Vector3,
+    splashRadiusM = 0,
   ): ArmorResult | null {
     const target = hit.hitbox!.owner;
     if (!target.applyArmorHit || !hit.hitbox!.part) return null;
@@ -193,6 +194,7 @@ export class Combat {
       extraLossPer100m,
       damage,
       attackerId: shooter.id,
+      splashRadiusM,
     };
     const result = target.applyArmorHit(ah);
     if (result.outcome === "ricochet") this.effects.spark(hit.point, hit.normal, 3);
@@ -245,7 +247,7 @@ export class Combat {
     if (hit && ref?.part) {
       directTarget = ref.owner;
       if (this.canDamage(p.shooter, ref.owner)) {
-        this.armorImpact(hit, dir, p.shooter, p.name, p.penetrationMm, p.heat, p.extraLossPer100m, p.damage, p.start);
+        this.armorImpact(hit, dir, p.shooter, p.name, p.penetrationMm, p.heat, p.extraLossPer100m, p.damage, p.start, p.splashRadiusM);
       }
     } else if (hit && ref?.zone) {
       directTarget = ref.owner;

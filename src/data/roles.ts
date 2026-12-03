@@ -1,7 +1,7 @@
 import { NATIONS, type NationId, type NationWeaponSet } from "./nations";
 import type { FireMode } from "./weapons";
 
-export type RoleId = "recon" | "heavy" | "light" | "regular";
+export type RoleId = "recon" | "heavy" | "light" | "regular" | "crew";
 
 /**
  * How a role picks a weapon from its nation's weapon set.
@@ -88,8 +88,23 @@ export const ROLES: Record<RoleId, SoldierRoleDef> = {
     weapons: { semi: { primary: ["semiRifle"] }, auto: { primary: ["assaultRifle", "smg"] } },
     equipment: { grenade: 2, smoke: 1, medkit: 1 },
   },
+  crew: {
+    id: "crew",
+    name: "Tank crew",
+    description: "Bailed-out tank crew (README §4.5): nation's semi-auto rifle, no grenades.",
+    moveSpeedMult: 1.0,
+    sprintMult: 1.0,
+    staminaMult: 0.9,
+    health: 100,
+    spotRangeMult: 1.0,
+    suppressionMult: 1.0,
+    // DESIGN-NOTE: every nation's data has a semi-auto rifle, so no crew falls back to a pistol.
+    weapons: { semi: { primary: ["semiRifle"] }, auto: { primary: ["semiRifle"] } },
+    equipment: {},
+  },
 };
 
+/** Roles the player can pick for squad slots ("crew" only appears after a tank bail-out). */
 export const ROLE_IDS: readonly RoleId[] = ["recon", "heavy", "light", "regular"];
 
 export interface ResolvedLoadout {

@@ -85,7 +85,7 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .hitmarker em { display: block; font-style: normal; font-size: 12px; letter-spacing: 2px; margin-top: 18px; font-weight: 700; }
 @keyframes hm { from { opacity: 1; } to { opacity: 0; } }
 
-.feed { position: absolute; top: 14px; right: 18px; text-align: right; font-size: 13px; }
+.feed { position: absolute; top: 210px; right: 18px; text-align: right; font-size: 13px; }
 .feed div { background: rgba(0,0,0,0.4); padding: 3px 8px; margin-bottom: 4px; }
 
 .vignette { position: absolute; inset: 0; box-shadow: inset 0 0 160px rgba(160,0,0,0.65); }
@@ -140,7 +140,7 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 
 /* ── Tank (M4) ────────────────────────── */
 .prompt { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); background: rgba(0,0,0,0.55); padding: 4px 12px; letter-spacing: 1px; }
-.tank-panel { position: absolute; right: 22px; bottom: 18px; width: 300px; background: rgba(0,0,0,0.35); padding: 10px 12px; }
+.tank-panel { position: absolute; right: 22px; bottom: 18px; width: 470px; background: rgba(0,0,0,0.35); padding: 10px 12px; }
 .tank-title { font-size: 16px; letter-spacing: 1px; margin-bottom: 6px; }
 .tank-title small { color: #d8c25a; margin-left: 8px; }
 .tank-row { display: flex; gap: 10px; align-items: flex-start; }
@@ -162,7 +162,18 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .shot-result { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); text-align: center; animation: hm 2.2s ease-in forwards; }
 .shot-result b { display: block; font-size: 26px; letter-spacing: 4px; }
 .shot-result small { color: #cfc6ab; font-size: 12px; }
+.shot-result .ko { display: block; color: #ffb070; font-size: 14px; letter-spacing: 2px; margin: 2px 0; text-transform: uppercase; }
 .shot-result.penetrated b { color: #8cff78; }
 .shot-result.ricochet b { color: #ffcf40; }
 .shot-result.blocked b { color: #ff6a50; }
 .bail { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); width: 220px; text-align: center; }
+
+/* M5: crew & damage */
+.chip.bad { border-color: #ff6a3a; background: rgba(120,30,10,0.6); color: #ffd0b0; }
+.tank-panel .status { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.damage-panel { flex: none; }
+
+/* Minimap */
+.minimap { position: absolute; right: 22px; top: 18px; width: 180px; height: 180px; border-radius: 50%; background: rgba(30,36,24,0.72); border: 2px solid rgba(220,210,180,0.45); overflow: hidden; }
+.minimap.offline { display: flex; align-items: center; justify-content: center; color: #d84a3a; font-size: 12px; letter-spacing: 2px; text-align: center; }
+.minimap svg { position: absolute; inset: 0; }

@@ -22,6 +22,7 @@ const CONTROLS: [string, string][] = [
   ["Tank: LMB / RMB or Space", "Main gun / coax MG"],
   ["Tank: Shift (hold) · wheel", "Gunner sight · zoom"],
   ["Tank: X · 1/2/3 · hold B", "Hatch · AP/HE/APCR · bail out"],
+  ["Tank: hold F", "Repair (spare parts) · extinguish fire"],
   ["Esc", "Pause"],
 ];
 

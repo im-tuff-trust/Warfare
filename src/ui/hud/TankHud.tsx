@@ -1,6 +1,52 @@
 import { useGameStore, type TankHud as TankHudData } from "../../core/store";
 import type { ShellKind } from "../../data/tanks";
 import { ballisticDropAngle } from "../../systems/ballistics";
+import type { DamageLevel } from "../../systems/tankDamage";
+
+const LEVEL_COLOR: Record<DamageLevel, string> = { ok: "#7dbb5a", damaged: "#d8c25a", critical: "#d84a3a", out: "#111" };
+const CREW_LETTER = { commander: "C", gunner: "G", loader: "L", driver: "D", radio: "R" } as const;
+
+/** Top-down crew & damage silhouette (README §4.4): green / yellow / red / black. */
+function DamagePanel({ t }: { t: TankHudData }) {
+  const W = 58;
+  const L = 112;
+  return (
+    <svg width="150" height="138" viewBox="-75 -66 150 138" className="damage-panel">
+      <rect x={-W / 2} y={-L / 2} width={W} height={L} rx="4" fill="rgba(0,0,0,0.35)" stroke="#bdb59b" strokeWidth="1.5" />
+      <path d={`M ${-W / 2 + 6} ${-L / 2 - 6} L 0 ${-L / 2 - 14} L ${W / 2 - 6} ${-L / 2 - 6}`} stroke="#bdb59b" fill="none" opacity="0.6" />
+      {t.components.map((c) =>
+        c.spots.map((s, i) => (
+          <circle
+            key={`${c.id}${i}`}
+            cx={s.x * W}
+            cy={s.z * L}
+            r={Math.max(3, s.r * W)}
+            fill={LEVEL_COLOR[c.level]}
+            fillOpacity={c.level === "out" ? 0.9 : 0.45}
+            stroke={c.level === "out" ? "#d84a3a" : "none"}
+            strokeWidth="1"
+          >
+            <title>{`${c.name}: ${c.level}`}</title>
+          </circle>
+        )),
+      )}
+      {t.crew.map((c) => (
+        <g key={c.role} transform={`translate(${c.x * W} ${c.z * L})`}>
+          <circle r="7.5" fill={LEVEL_COLOR[c.level]} stroke={c.absent ? "#777" : "#f4eedc"} strokeWidth="1.5" strokeDasharray={c.absent ? "2 2" : undefined} />
+          <text y="3.5" fontSize="9" textAnchor="middle" fill={c.level === "out" ? "#bbb" : "#111"} fontWeight="bold">
+            {CREW_LETTER[c.role]}
+          </text>
+          <title>{`${c.name}: ${c.absent ? "gone" : c.level}`}</title>
+        </g>
+      ))}
+      {t.onFire && (
+        <text x="0" y={L / 2 + 13} fontSize="11" textAnchor="middle" fill="#ff8a3a" fontWeight="bold">
+          🔥 FIRE
+        </text>
+      )}
+    </svg>
+  );
+}
 
 const RANGE_MARKS = [200, 400, 600, 800, 1000, 1200];
 const AMMO_ORDER: ShellKind[] = ["AP", "HE", "APCR"];
@@ -74,6 +120,7 @@ function ShotResultBanner() {
   return (
     <div key={r.id} className={`shot-result ${r.kind}`}>
       <b>{r.text}</b>
+      {r.knockedOut.length > 0 && <span className="ko">{r.knockedOut.join(" · ")}</span>}
       <small>{r.detail}</small>
     </div>
   );
@@ -108,15 +155,9 @@ export function TankHud() {
           {t.name} <small>{Math.round(t.speedKmh)} km/h</small>
         </div>
         <div className="tank-row">
+          <DamagePanel t={t} />
           <TurretIndicator yawDeg={t.turretYawDeg} />
           <div className="tank-stats">
-            <div className="bar">
-              <span>HP</span>
-              <div className="track">
-                <div className="fill" style={{ width: `${t.structure * 100}%`, background: t.structure < 0.35 ? "#d84a3a" : "#7dbb5a" }} />
-              </div>
-              <b>{Math.round(t.structure * 100)}</b>
-            </div>
             <div className="ammo-types">
               {AMMO_ORDER.map((k, i) => (
                 <span key={k} className={`chip ${t.selected === k ? "on" : ""} ${t.ammo[k] === 0 && t.loaded !== k ? "empty" : ""}`}>
@@ -132,7 +173,16 @@ export function TankHud() {
             </div>
             <div className="dim">
               {t.coaxName}: {t.coaxMag}/{t.coaxReserve}
+              {t.hullMg !== null && ` · Hull MG ${t.hullMg}`}
             </div>
+            {t.repair > 0 && (
+              <div className="progress">
+                Repairing…
+                <div className="track">
+                  <div className="fill" style={{ width: `${t.repair * 100}%`, background: "#d8c25a" }} />
+                </div>
+              </div>
+            )}
           </div>
         </div>
         <div className="status">
@@ -141,6 +191,13 @@ export function TankHud() {
             {t.exposed ? " · EXPOSED" : ""}
           </span>
           <span className="chip">{t.view === "commander" ? "COMMANDER" : t.view === "gunner" ? "GUNNER SIGHT" : "BUTTONED UP"}</span>
+          {t.buttonedOnly && <span className="chip warn">NO COMMANDER</span>}
+          {t.onFire && <span className="chip bad">FIRE · F: extinguish ×{t.extinguishers}</span>}
+          {t.immobile && <span className="chip bad">IMMOBILE</span>}
+          {t.turretJammed && <span className="chip bad">TURRET JAMMED</span>}
+          {t.gunBroken && <span className="chip bad">GUN OUT</span>}
+          {t.canRepair && !t.onFire && <span className="chip">hold F: repair (kits ×{t.repairKits})</span>}
+          {!t.minimap && <span className="chip warn">RADIO OUT</span>}
         </div>
       </div>
     </>

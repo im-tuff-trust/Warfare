@@ -1,4 +1,5 @@
 import { useGameStore } from "../../core/store";
+import { Minimap } from "./Minimap";
 import { TankHud } from "./TankHud";
 
 function Crosshair({ spreadDeg, aiming }: { spreadDeg: number; aiming: boolean }) {
@@ -128,6 +129,7 @@ export function Hud() {
       {hud.nearTank && <div className="prompt">E — enter tank</div>}
       {lowHealth && hud.health > 0 && <div className="vignette" />}
       <HitMarkers />
+      <Minimap />
       <Feed />
       <SquadPanel />
       <Callouts />

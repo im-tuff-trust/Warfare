@@ -120,13 +120,15 @@ export class TankCameraRig {
   slotYaw = 0;
   slotPitch = 0;
   gunnerZoom: number = BALANCE.tank.gunnerZoom[0];
+  /** A knocked-out gunner reduces sight magnification (README §4.4). */
+  zoomMult = 1;
   private shake = 0;
   private tmp = new THREE.Vector3();
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
 
   look(dx: number, dy: number, sensitivity: number, invertY: boolean) {
-    const zoom = this.view === "gunner" ? this.gunnerZoom : 1;
+    const zoom = this.view === "gunner" ? this.gunnerZoom * this.zoomMult : 1;
     const k = (0.0022 * sensitivity) / zoom;
     const sy = invertY ? -1 : 1;
     if (this.view === "inside") {
@@ -175,7 +177,7 @@ export class TankCameraRig {
       cam.position.add(jitter);
       cam.lookAt(pivot.addScaledVector(fwd, 30));
     } else if (this.view === "gunner") {
-      fov = BALANCE.camera.fovDeg / this.gunnerZoom;
+      fov = BALANCE.camera.fovDeg / (this.gunnerZoom * this.zoomMult);
       cam.position.copy(t.gunPivot).add(new THREE.Vector3(0, 0.18, 0)).addScaledVector(t.gunDir, 0.5).add(jitter.multiplyScalar(0.3));
       cam.lookAt(this.tmp.copy(cam.position).add(t.gunDir));
     } else {

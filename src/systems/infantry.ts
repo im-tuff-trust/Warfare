@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { BALANCE } from "../config/balance";
 import { NATIONS, type NationDef, type NationId } from "../data/nations";
 import { ROLES, resolveLoadout, type RoleId, type SoldierRoleDef } from "../data/roles";
-import { getWeapon, type FireMode } from "../data/weapons";
+import { getWeapon, type FireMode, type WeaponDef } from "../data/weapons";
 import { GROUPS, newEntityId, type Damageable, type World } from "../core/World";
 import type { HudState, Stance } from "../core/store";
 import { SoldierModel } from "../render/models";
@@ -116,6 +116,8 @@ export class Soldier implements Damageable {
   private medkitTimer = 0;
   private horizVel = new THREE.Vector3();
   private scopeOnPrimary: boolean;
+  /** Weapons picked up in the field (front of the list); dropped on respawn. */
+  private extraWeapons = 0;
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
 
@@ -422,6 +424,8 @@ export class Soldier implements Damageable {
   /** Teleport, restoring full health/ammo (used for respawn). */
   respawn(pos: THREE.Vector3Like, yaw: number) {
     Object.assign(this.health, createHealth(this.role.health));
+    this.weapons.splice(0, this.extraWeapons);
+    this.extraWeapons = 0;
     for (let i = 0; i < this.weapons.length; i++) this.weapons[i] = createWeaponState(this.weapons[i].def);
     this.weaponIndex = 0;
     this.medkits = this.role.equipment.medkit ?? 0;
@@ -438,6 +442,33 @@ export class Soldier implements Damageable {
     this.hitboxes.setEnabled(true);
     this.model.setDead(false);
     this.model.setWeaponClass(this.weapon.def.class);
+  }
+
+  /** Set health to a fraction of maximum (crew leaving a tank wounded). */
+  setHealthFraction(f: number) {
+    this.health.health = Math.max(1, Math.min(1, f) * this.health.maxHealth);
+  }
+
+  /**
+   * Carry an extra weapon with a given number of rounds (a dismounted tank MG, README §4.5).
+   * It becomes the selected weapon.
+   */
+  addCarriedWeapon(def: WeaponDef, rounds: number) {
+    const w = createWeaponState(def);
+    w.mag = Math.min(def.magazine, rounds);
+    w.reserve = Math.max(0, rounds - w.mag);
+    this.weapons.unshift(w);
+    this.extraWeapons++;
+    this.weaponIndex = 0;
+    this.model.setWeaponClass(def.class);
+  }
+
+  /** Remove from the world for good. */
+  dispose() {
+    this.world.removeDamageable(this);
+    this.hitboxes.dispose();
+    this.world.physics.removeRigidBody(this.body);
+    this.world.scene.remove(this.model.root);
   }
 
   medkitProgress(): number {

@@ -152,10 +152,62 @@ export const BALANCE = {
     apcrExtraLossPer100m: 0.04,
     shellGravityMult: 1,
     shellMaxLifeSec: 5,
-    /** M4 structure model: hit points of a tank (replaced by crew/components in M5). */
-    structure: 100,
     targetRespawnSec: 12,
     coaxSpreadDeg: 0.6,
+  },
+
+  /** Crew & component damage (README §4.4). */
+  tankDamage: {
+    crewHealth: 100,
+    componentHealth: 100,
+    /** Shell travel inside the tank after penetrating: base + excess penetration / divisor (m). */
+    traceBaseM: 1.6,
+    traceExcessDivisor: 25,
+    /** Things this close to the shell's path take spall damage (m, plus calibre / 150). */
+    spallRadiusM: 0.45,
+    spallFraction: 0.45,
+    /** Direct damage multipliers on the shell's damage value. */
+    crewDirectMult: 2.2,
+    componentDirectMult: 1.6,
+    /** HE that penetrates bursts inside with this radius. */
+    heInsideRadiusM: 1.8,
+    /** Component radius scale (normalised size → sphere). */
+    gunnerTraverseMult: 0.4,
+    gunnerSwayDeg: 0.6,
+    gunnerZoomMult: 0.6,
+    loaderReloadMult: 2.5,
+    driverSpeedMult: 0.3,
+    driverTurnMult: 0.4,
+    engineDamagedSpeedMult: 0.7,
+    engineCriticalSpeedMult: 0.4,
+    engineFireChance: 0.25,
+    fuelFireChance: 0.6,
+    ammoRackDetonateChance: 0.45,
+    /** Fire: damage per second to the engine and to each crew member; spreads, burns out. */
+    fireDurationSec: 20,
+    fireEngineDps: 6,
+    fireCrewDps: 2.5,
+    fireCookOffChancePerSec: 0.02,
+    repairSec: 15,
+    /** Bailed crew within this range climb back in when the tank is re-entered. */
+    recrewRangeM: 30,
+    /** DESIGN-NOTE: until M6 modules, every tank carries one extinguisher and a spare parts kit. */
+    defaultExtinguishers: 1,
+    defaultRepairKits: 2,
+    hullMgRangeM: 250,
+    hullMgArcDeg: 25,
+    /** Spotting range multiplier while buttoned up (README: −60%). */
+    buttonedSpotMult: 0.4,
+  },
+
+  spotting: {
+    intervalSec: 0.5,
+    rangeM: 160,
+    /** Spotted enemies stay on the minimap this long. */
+    memorySec: 6,
+    vehicleRangeMult: 2.5,
+    tankExposedRangeMult: 1.3,
+    minimapRadiusM: 180,
   },
 
   camera: {

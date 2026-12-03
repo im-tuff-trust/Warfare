@@ -15,6 +15,57 @@ export interface CrewSeat {
   inTurret: boolean;
 }
 
+/** Internal modules a shell can wreck (README §4.4). */
+export type ComponentId = "engine" | "trackL" | "trackR" | "ammoRack" | "fuel" | "turretRing" | "breech";
+
+/**
+ * A component's hit volume: one or more spheres. Positions use the same normalised hull space as
+ * crew seats; `radius` is in metres. Turret components rotate with the turret.
+ * DESIGN-NOTE: tracks run the whole hull length, so they are a row of spheres.
+ */
+export interface ComponentSlot {
+  id: ComponentId;
+  spheres: { position: [number, number, number]; radius: number }[];
+  inTurret: boolean;
+}
+
+export const COMPONENT_NAMES: Record<ComponentId, string> = {
+  engine: "Engine",
+  trackL: "Left track",
+  trackR: "Right track",
+  ammoRack: "Ammo rack",
+  fuel: "Fuel tank",
+  turretRing: "Turret ring",
+  breech: "Breech",
+};
+
+export const CREW_NAMES: Record<CrewRole, string> = {
+  commander: "Commander",
+  gunner: "Gunner",
+  loader: "Loader",
+  driver: "Driver",
+  radio: "Radio operator",
+};
+
+const track = (x: number): ComponentSlot["spheres"] =>
+  [-0.4, -0.2, 0, 0.2, 0.4].map((z) => ({ position: [x, -0.25, z] as [number, number, number], radius: 0.42 }));
+
+/**
+ * Default internal layout: rear engine and fuel, sponson ammo rack, turret ring under the turret,
+ * breech inside the turret. DESIGN-NOTE: one layout for every tank (scaled by hull size) until
+ * individual vehicles need their own; a tank can override it with `components`.
+ */
+export const DEFAULT_COMPONENTS: ComponentSlot[] = [
+  { id: "engine", spheres: [{ position: [0, 0.05, 0.36], radius: 0.75 }], inTurret: false },
+  { id: "fuel", spheres: [{ position: [0.3, 0.0, 0.18], radius: 0.42 }], inTurret: false },
+  { id: "ammoRack", spheres: [{ position: [-0.32, 0.05, 0.02], radius: 0.4 }, { position: [0.32, 0.05, -0.02], radius: 0.32 }], inTurret: false },
+  // Turret components: x/z are relative to the turret axis in hull units, y in hull units.
+  { id: "turretRing", spheres: [{ position: [0, 0.5, 0], radius: 0.55 }], inTurret: true },
+  { id: "breech", spheres: [{ position: [0, 0.82, -0.08], radius: 0.38 }], inTurret: true },
+  { id: "trackL", spheres: track(-0.5), inTurret: false },
+  { id: "trackR", spheres: track(0.5), inTurret: false },
+];
+
 export interface ArmorFacings {
   front: number;
   side: number;
@@ -59,6 +110,8 @@ export interface TankDef {
   hasRadio: boolean;
   /** Open-topped turret (e.g. M10): crew exposed even when "buttoned up". */
   openTop?: boolean;
+  /** Internal layout override (defaults to DEFAULT_COMPONENTS). */
+  components?: ComponentSlot[];
 }
 
 const SEAT = {
@@ -190,7 +243,7 @@ export interface ShellStats {
   kind: ShellKind;
   penetrationMm: number;
   muzzleVelocity: number;
-  /** Damage dealt inside a tank on penetration (M4 structure model) or to infantry on a direct hit. */
+  /** Damage dealt to crew/components the shell passes through, or to infantry on a direct hit. */
   damage: number;
   /** HE splash radius, metres (0 for AP). */
   splashRadiusM: number;
