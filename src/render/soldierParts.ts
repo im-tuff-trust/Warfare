@@ -345,3 +345,209 @@ export function buildWeapon(cls: WeaponClass, nation: NationId, scoped = false):
 export function nationLook(n: NationDef): NationLook {
   return NATION_LOOK[n.id];
 }
+
+// ── Role outfits ──────────────────────────────────────────────────────────
+
+/** Headgear: the nation's steel helmet or a role's soft headgear. */
+export type Headgear = NationLook["helmet"] | "netted" | "tanker" | "flying" | "beret" | "fieldcap";
+
+/** Extra kit pieces worn on the torso (spine frame). */
+export type KitPiece = "bandolier" | "chestPouches" | "barrelCase" | "binoculars" | "maeWest" | "furCollar" | "seatPack" | "holster" | "bigPack";
+
+export interface Outfit {
+  /** Tunic / jacket colour (torso and arms); null = the nation's uniform. */
+  top: number | null;
+  /** Trouser colour; null = the nation's uniform. */
+  legs: number | null;
+  /** Camouflage smock over the torso (recon). */
+  camo: boolean;
+  headgear: Headgear;
+  headColor: number | null;
+  web: boolean;
+  pack: boolean;
+  kit: { piece: KitPiece; color: number }[];
+}
+
+type RoleKey = "regular" | "light" | "heavy" | "recon" | "crew" | "pilot";
+
+/** Tank crew dress by nation: coveralls / wraps and soft headgear. */
+const CREW_LOOK: Record<NationId, { top: number; legs: number; headgear: Headgear; head: number }> = {
+  germany: { top: 0x1c1c1e, legs: 0x1c1c1e, headgear: "fieldcap", head: 0x1c1c1e },
+  ussr: { top: 0x2f3442, legs: 0x2f3442, headgear: "tanker", head: 0x2a2420 },
+  usa: { top: 0x5b5a3c, legs: 0x5b5a3c, headgear: "tanker", head: 0x3a2c1e },
+  uk: { top: 0x7d7556, legs: 0x7d7556, headgear: "beret", head: 0x161616 },
+  france: { top: 0x4a3626, legs: 0x3d3a30, headgear: "tanker", head: 0x3a2a1c },
+};
+
+/** What each role wears (README §3: soldiers should read at a glance). */
+export function roleOutfit(role: string, nation: NationId): Outfit {
+  const look = NATION_LOOK[nation];
+  const base: Outfit = { top: null, legs: null, camo: false, headgear: look.helmet, headColor: null, web: true, pack: true, kit: [] };
+  switch (role as RoleKey) {
+    case "light":
+      // Assault kit: no pack, magazine pouches on the chest, netting on the helmet.
+      return { ...base, pack: false, headgear: "netted", kit: [{ piece: "chestPouches", color: look.webColor }] };
+    case "heavy":
+      return {
+        ...base,
+        kit: [
+          { piece: "bandolier", color: 0x8a6a2a },
+          { piece: "barrelCase", color: look.webColor },
+          { piece: "bigPack", color: look.webColor },
+        ],
+      };
+    case "recon":
+      return { ...base, camo: true, pack: false, kit: [{ piece: "binoculars", color: 0x1e1e1c }] };
+    case "crew": {
+      const c = CREW_LOOK[nation];
+      return { ...base, top: c.top, legs: c.legs, web: false, pack: false, headgear: c.headgear, headColor: c.head, kit: [{ piece: "holster", color: 0x2a1d14 }] };
+    }
+    case "pilot":
+      return {
+        ...base,
+        top: 0x5a3a22,
+        legs: nation === "ussr" ? 0x3a3e30 : 0x4d4a3a,
+        web: false,
+        pack: false,
+        headgear: "flying",
+        headColor: 0x4a2f1c,
+        kit: [
+          { piece: "furCollar", color: 0xcfc2a2 },
+          ...(nation === "ussr" ? [] : [{ piece: "maeWest" as const, color: 0xc9a33a }]),
+          { piece: "seatPack", color: 0x8a8462 },
+        ],
+      };
+    default:
+      return base;
+  }
+}
+
+/** Soft headgear and helmet variants, relative to the head centre. */
+export function headgearGeometry(kind: Headgear): THREE.BufferGeometry {
+  switch (kind) {
+    case "netted":
+      return cached("hg.netted", () => {
+        // A camouflage net over the helmet: the dome a size up with tufts of scrim.
+        const parts: THREE.BufferGeometry[] = [new THREE.SphereGeometry(0.142, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.98, 1.06).translate(0, 0.022, 0)];
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2;
+          parts.push(box(0.05, 0.03, 0.04, Math.cos(a) * 0.1, 0.1 + (i % 2) * 0.02, Math.sin(a) * 0.1).rotateY(a));
+        }
+        return merge(parts);
+      });
+    case "tanker":
+      return cached("hg.tanker", () => {
+        // Padded crash helmet: dome with ribs and ear flaps.
+        const dome = new THREE.SphereGeometry(0.122, 14, 8, 0, Math.PI * 2, 0, Math.PI / 1.8).scale(1, 0.95, 1.08).translate(0, 0.01, 0);
+        const parts: THREE.BufferGeometry[] = [dome];
+        for (const x of [-0.05, 0, 0.05]) parts.push(box(0.022, 0.03, 0.24, x, 0.11, 0.0).rotateX(0));
+        for (const side of [-1, 1]) parts.push(box(0.03, 0.09, 0.08, side * 0.112, -0.035, 0.01));
+        return merge(parts);
+      });
+    case "flying":
+      return cached("hg.flying", () => {
+        // Leather flying helmet with ear cups, goggles pushed up on the forehead.
+        const cap = new THREE.SphereGeometry(0.118, 14, 8, 0, Math.PI * 2, 0, Math.PI / 1.7).scale(1, 0.95, 1.06).translate(0, 0.005, 0);
+        const cups = [-1, 1].map((s) => cyl(0.04, 0.04, 0.03, 10).rotateZ(Math.PI / 2).translate(s * 0.112, -0.01, 0.0));
+        const goggles = [-1, 1].map((s) => cyl(0.03, 0.03, 0.03, 10).rotateX(Math.PI / 2).translate(s * 0.038, 0.075, -0.1));
+        const strap = box(0.24, 0.018, 0.02, 0, 0.075, -0.09);
+        return merge([cap, ...cups, ...goggles, strap]);
+      });
+    case "beret":
+      return cached("hg.beret", () => {
+        const b = new THREE.SphereGeometry(0.13, 14, 6).scale(1.05, 0.32, 1.1).rotateZ(-0.25).translate(0.02, 0.085, 0);
+        const band = cyl(0.11, 0.11, 0.025, 14, 0, 0.055, 0).scale(1, 1, 1.08);
+        return merge([b, band]);
+      });
+    case "fieldcap":
+      return cached("hg.fieldcap", () => {
+        // Side cap: a narrow boat shape.
+        const cap = box(0.12, 0.07, 0.25, 0, 0.1, 0).scale(1, 1, 1);
+        const top = cyl(0.04, 0.06, 0.25, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4).scale(0.9, 0.8, 1).translate(0, 0.13, 0);
+        return merge([cap, top]);
+      });
+    default:
+      return helmetGeometry(kind);
+  }
+}
+
+/** Kit worn on the torso (spine frame; front is -Z). */
+export function kitGeometry(piece: KitPiece): THREE.BufferGeometry {
+  return cached(`kit.${piece}`, () => {
+    switch (piece) {
+      case "bandolier": {
+        // A belt of rounds slung across the chest, shoulder to hip, front and back.
+        const parts: THREE.BufferGeometry[] = [];
+        for (const z of [-0.13, 0.13]) {
+          const strap = box(0.07, 0.56, 0.03, 0, 0.27, z).rotateZ(0.62);
+          parts.push(strap);
+        }
+        for (let i = 0; i < 6; i++) parts.push(box(0.025, 0.06, 0.03, -0.14 + i * 0.055, 0.12 + i * 0.07, -0.145).rotateZ(0.62));
+        return merge(parts);
+      }
+      case "chestPouches":
+        return merge([-0.09, 0, 0.09].map((x) => box(0.075, 0.14, 0.05, x, 0.27, -0.14)));
+      case "barrelCase":
+        return cyl(0.035, 0.035, 0.62, 8).rotateZ(0.5).translate(0, 0.32, 0.2);
+      case "bigPack":
+        return merge([box(0.32, 0.3, 0.14, 0, 0.3, 0.19), box(0.3, 0.08, 0.1, 0, 0.5, 0.18)]);
+      case "binoculars":
+        return merge([-1, 1].map((s) => cyl(0.025, 0.025, 0.09, 8).rotateX(Math.PI / 2).translate(s * 0.03, 0.22, -0.155)));
+      case "maeWest":
+        return merge([
+          new THREE.TorusGeometry(0.1, 0.04, 6, 14).rotateX(Math.PI / 2).translate(0, 0.46, 0),
+          box(0.12, 0.2, 0.05, -0.07, 0.32, -0.13),
+          box(0.12, 0.2, 0.05, 0.07, 0.32, -0.13),
+        ]);
+      case "furCollar":
+        return new THREE.TorusGeometry(0.095, 0.035, 6, 14).rotateX(Math.PI / 2).translate(0, 0.49, 0.01);
+      case "seatPack":
+        return merge([box(0.34, 0.12, 0.3, 0, -0.14, 0.12), box(0.05, 0.5, 0.02, -0.11, 0.2, 0.13), box(0.05, 0.5, 0.02, 0.11, 0.2, 0.13)]);
+      case "holster":
+        return box(0.06, 0.13, 0.04, -0.2, 0.0, -0.03);
+    }
+  });
+}
+
+const camoCache = new Map<NationId, THREE.Texture>();
+/** Smock camouflage by nation: blotches / brush strokes on a base colour. */
+export function camoTexture(nation: NationId): THREE.Texture {
+  let t = camoCache.get(nation);
+  if (t) return t;
+  const P: Record<NationId, { base: string; spots: string[]; strokes: boolean }> = {
+    germany: { base: "#8d8a68", spots: ["#4f5a33", "#6a4a2e"], strokes: true },
+    ussr: { base: "#6c7448", spots: ["#2f3424"], strokes: false },
+    usa: { base: "#5f6a44", spots: ["#3a3f28", "#7a6a48"], strokes: false },
+    uk: { base: "#b4a47a", spots: ["#5e5a34", "#6e4a2e"], strokes: true },
+    france: { base: "#8c8558", spots: ["#4e5a32", "#5c4630"], strokes: true },
+  };
+  const p = P[nation];
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  g.fillStyle = p.base;
+  g.fillRect(0, 0, 64, 64);
+  let s = nation.length * 97;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 26; i++) {
+    g.fillStyle = p.spots[i % p.spots.length];
+    const x = r() * 64;
+    const y = r() * 64;
+    if (p.strokes) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(-0.6 + r() * 0.4);
+      g.fillRect(-9, -2.5, 18, 5);
+      g.restore();
+    } else {
+      g.beginPath();
+      g.ellipse(x, y, 4 + r() * 6, 3 + r() * 4, r() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  camoCache.set(nation, t);
+  return t;
+}

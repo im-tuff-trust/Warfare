@@ -172,7 +172,7 @@ export class Soldier implements Damageable {
     this.controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
 
     this.hitboxes = new Hitboxes(world, this, this.position);
-    this.model = new SoldierModel(this.nation);
+    this.model = new SoldierModel(this.nation, { role: this.role.id });
     world.scene.add(this.model.root);
     this.model.setWeaponClass(this.weapon.def.class, this.scopeOnPrimary && this.weaponIndex === 0);
     world.addDamageable(this);

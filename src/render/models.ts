@@ -6,8 +6,12 @@ import {
   HIP_HEIGHT,
   RIG,
   buildWeapon,
+  camoTexture,
+  headgearGeometry,
+  kitGeometry,
+  roleOutfit,
   headGeometry,
-  helmetGeometry,
+
   limbGeometry,
   mat,
   nationLook,
@@ -87,15 +91,21 @@ export class SoldierModel {
   private readonly nationId: NationId;
   private scoped = false;
 
-  constructor(nation: NationDef, opts: { highlight?: number; seed?: number } = {}) {
+  constructor(nation: NationDef, opts: { highlight?: number; seed?: number; role?: string } = {}) {
     this.nationId = nation.id;
     const look = nationLook(nation);
     const seed = opts.seed ?? seedCounter++;
-    const uniform = new THREE.MeshStandardMaterial({ color: nation.uniformColor, roughness: 0.92 });
-    if (opts.highlight !== undefined) uniform.emissive = new THREE.Color(opts.highlight).multiplyScalar(0.2);
-    this.materials.push(uniform);
+    // Role outfit: crew coveralls, pilot's flying kit, recon smock, MG gunner's belts…
+    const fit = roleOutfit(opts.role ?? "regular", nation.id);
+    const uniform = new THREE.MeshStandardMaterial({ color: fit.top ?? nation.uniformColor, roughness: fit.top === 0x5a3a22 ? 0.6 : 0.92 });
+    const trousers = new THREE.MeshStandardMaterial({ color: fit.legs ?? nation.uniformColor, roughness: 0.92 });
+    const smock = fit.camo ? new THREE.MeshStandardMaterial({ map: camoTexture(nation.id), roughness: 0.95 }) : uniform;
+    for (const m of [uniform, trousers, smock]) {
+      if (opts.highlight !== undefined) m.emissive = new THREE.Color(opts.highlight).multiplyScalar(0.2);
+      if (!this.materials.includes(m)) this.materials.push(m);
+    }
     const web = mat(look.webColor, 0.8);
-    const helmetMat = mat(nation.gearColor, 0.7, 0.15);
+    const helmetMat = fit.headColor !== null ? mat(fit.headColor, 0.7) : mat(nation.gearColor, 0.7, 0.15);
     const skin = mat(skinTone(seed), 0.75);
     const dark = mat(0x1a1512, 0.6);
     const legWear = mat(look.legColor, 0.85);
@@ -114,9 +124,10 @@ export class SoldierModel {
     // Hips are the body group's origin; the spine sits just above.
     this.body.add(this.spine);
     this.spine.position.y = 0.04;
-    mesh(T.cloth, uniform, this.spine);
-    mesh(T.web, web, this.spine);
-    mesh(T.pack, web, this.spine);
+    mesh(T.cloth, smock, this.spine);
+    if (fit.web) mesh(T.web, web, this.spine);
+    if (fit.pack) mesh(T.pack, web, this.spine);
+    for (const k of fit.kit) mesh(kitGeometry(k.piece), mat(k.color, 0.75), this.spine);
     this.spine.add(this.neck);
     this.neck.position.y = RIG.neckY;
     const head = new THREE.Group();
@@ -124,7 +135,7 @@ export class SoldierModel {
     this.neck.add(head);
     mesh(H.skin, skin, head);
     mesh(H.dark, dark, head);
-    mesh(helmetGeometry(look.helmet), helmetMat, head);
+    mesh(headgearGeometry(fit.headgear), fit.headgear === "netted" ? mat(0x4a5233, 0.95) : helmetMat, head);
 
     for (const i of [0, 1] as const) {
       const side = i === 0 ? -1 : 1;
@@ -132,11 +143,11 @@ export class SoldierModel {
       const th = this.thigh[i];
       th.position.set(side * RIG.hipWidth, 0, 0);
       this.body.add(th);
-      mesh(L.thigh, uniform, th);
+      mesh(L.thigh, trousers, th);
       const kn = this.knee[i];
       kn.position.y = -RIG.thigh;
       th.add(kn);
-      mesh(L.shin, uniform, kn);
+      mesh(L.shin, trousers, kn);
       mesh(L.lowerLeg[look.legs], legWear, kn);
       const an = this.ankle[i];
       an.position.y = -RIG.shin;
@@ -146,11 +157,11 @@ export class SoldierModel {
       const sh = this.shoulder[i];
       sh.position.set(side * RIG.shoulderX, RIG.shoulderY, 0);
       this.spine.add(sh);
-      mesh(L.upperArm, uniform, sh);
+      mesh(L.upperArm, fit.camo ? smock : uniform, sh);
       const el = this.elbow[i];
       el.position.y = -RIG.upperArm;
       sh.add(el);
-      mesh(L.foreArm, uniform, el);
+      mesh(L.foreArm, fit.camo ? smock : uniform, el);
       mesh(L.hand, skin, el);
     }
     this.root.add(this.weaponHolder);
