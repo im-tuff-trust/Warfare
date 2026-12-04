@@ -249,6 +249,41 @@ export class Soldier implements Damageable {
     this.collider.setEnabled(false);
     this.model.setDead(true);
     this.aiming = false;
+    // Killed in the air: the canopy collapses and comes away; the body drops.
+    if (this.chute !== "none" && !this.vehicle) {
+      if (this.chute === "open") this.model.dropCanopy();
+      this.chute = "none";
+      this.model.setParachute(false);
+    }
+    if (!this.vehicle && this.position.y > 0.3) {
+      this.corpseVy = Math.min(0, this.vy);
+      Soldier.falling.add(this);
+    }
+  }
+
+  /** Bodies killed in the air, falling to the ground. */
+  private static falling = new Set<Soldier>();
+  private corpseVy = 0;
+
+  /** Drop bodies killed in mid-air (call once per tick). */
+  static tickFalling(dt: number) {
+    for (const s of Soldier.falling) {
+      if (s.vehicle || s.health.alive) {
+        Soldier.falling.delete(s);
+        continue;
+      }
+      s.corpseVy = Math.max(-55, s.corpseVy + BALANCE.physics.gravity * dt);
+      const from = s.position.clone().add(new THREE.Vector3(0, 0.3, 0));
+      const hit = s.world.raycast(from, new THREE.Vector3(0, -1, 0), 0.3 - s.corpseVy * dt + 0.05, GROUPS.cameraQuery);
+      const floor = hit ? Math.max(0, hit.point.y) : 0;
+      s.position.y += s.corpseVy * dt;
+      if (s.position.y <= floor) {
+        s.position.y = floor;
+        Soldier.falling.delete(s);
+      }
+      s.body.setNextKinematicTranslation(s.position);
+      s.model.root.position.copy(s.position);
+    }
   }
 
   /** Current cone half-angle in degrees. */

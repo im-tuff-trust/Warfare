@@ -6,7 +6,7 @@ import { planesOf, type PlaneDef } from "../../data/planes";
 import { bombLabel, itemFits, PLANE_ITEM_CATEGORY_NAMES, PLANE_ITEMS, rocketFor, type PlaneItemCategory, type PlaneItemDef } from "../../data/planeItems";
 import { applyPlaneItems, canAddItem } from "../../systems/planeLoadout";
 
-const ROLE_NAMES = { fighter: "Fighter", attacker: "Ground attack", transport: "Transport" } as const;
+const ROLE_NAMES = { fighter: "Fighter", attacker: "Ground attack", transport: "Transport", glider: "Glider" } as const;
 const CATEGORIES: PlaneItemCategory[] = ["bombs", "rockets", "guns", "armor", "utility"];
 const T = BALANCE.planeItems;
 

@@ -33,7 +33,7 @@ export interface SquadSlotSelection {
   fireMode: FireMode;
 }
 
-export type DeployAs = "infantry" | "tank" | "plane" | "para";
+export type DeployAs = "infantry" | "tank" | "plane" | "para" | "glider";
 
 /** Default paratrooper drop zone: open fields east of the start line. */
 export const DEFAULT_DROP_ZONE: [number, number] = [160, 40];
@@ -355,7 +355,7 @@ function sanitizeSelection(s: Selection): Selection {
     return { role: v.role, fireMode: v.fireMode };
   });
   const nations = ["germany", "ussr", "uk", "france", "usa"];
-  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" || s.deployAs === "para" ? s.deployAs : "infantry";
+  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" || s.deployAs === "para" || s.deployAs === "glider" ? s.deployAs : "infantry";
   const dz = Array.isArray(s.dropZone) && s.dropZone.length === 2 && s.dropZone.every((v) => Number.isFinite(v)) ? s.dropZone : DEFAULT_DROP_ZONE;
   return { nation: nations.includes(s.nation) ? s.nation : "usa", deployAs, squad, dropZone: [dz[0], dz[1]] };
 }

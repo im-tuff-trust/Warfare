@@ -189,6 +189,41 @@ export const BALANCE = {
     arriveM: 6,
   },
 
+  /** Glider landings (README §6): released from the tug this far short of the landing zone. */
+  glider: {
+    releaseDistM: 1700,
+    releaseAltM: 320,
+    /** Damage to everyone aboard when it crashes low (it may be survived). */
+    crashDamage: [35, 95] as [number, number],
+    /** Seconds stopped on the ground before everyone piles out. */
+    unloadSec: 0.8,
+  },
+
+  /** Enemy pilots (README §9). */
+  planeAI: {
+    /** Go after an airborne enemy plane inside this range. */
+    interceptRangeM: 2200,
+    bulletSpeed: 820,
+    gunRangeM: 650,
+    gunConeDeg: 2.5,
+    /** Ground attack: seconds before the first run and between runs. */
+    firstRunSec: [25, 45] as [number, number],
+    runIntervalSec: [30, 55] as [number, number],
+    /** Only targets this far from the patrol area. */
+    groundSearchM: 900,
+    attackAltM: 380,
+    rollInM: 900,
+    strafeRangeM: 750,
+    rocketRangeM: 650,
+    bombReleaseErrM: 18,
+    pullOutAltM: 110,
+    breakOffM: 160,
+    egressSec: [7, 11] as [number, number],
+    floorAltM: 70,
+    /** Respawned planes come back from this far behind their own lines. */
+    respawnBackM: 2200,
+  },
+
   /** Aircraft (README §5). */
   air: {
     gearHeightM: 1.9,
@@ -241,7 +276,7 @@ export const BALANCE = {
     /** A drop zone must be at least this far inside the map edge. */
     edgeMarginM: 300,
     /** AI airborne assaults: first after this long, then every min–max seconds. */
-    enemyFirstSec: 75,
+    enemyFirstSec: 45,
     enemyIntervalSec: [240, 360] as const,
     enemySquadSize: 6,
   },

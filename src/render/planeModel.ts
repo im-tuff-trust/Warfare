@@ -99,7 +99,8 @@ export class PlaneModel {
     const wingZ = -L * 0.12;
     const chord = L * 0.2;
     for (const [side, group] of [[-1, this.wingL], [1, this.wingR]] as const) {
-      group.position.set(0, -fw * 0.3, wingZ);
+      // Gliders are high-winged (over the cabin).
+      group.position.set(0, def.role === "glider" ? fw * 0.55 : -fw * 0.3, wingZ);
       this.root.add(group);
       add(group, new THREE.BoxGeometry(S / 2, 0.14, chord), this.paint, (side * S) / 4, 0, 0);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(chord * 0.7, chord * 0.7), mark);
@@ -123,7 +124,7 @@ export class PlaneModel {
       m.position.set(side * (fw * 0.5), 0, L * 0.2);
       this.root.add(m);
     }
-    if (!def.twinEngine) {
+    if (!def.twinEngine && def.role !== "glider") {
       const prop = this.makeProp(dark, fw * 2.4);
       prop.position.set(0, 0, -L / 2 - fw * 0.5);
       this.root.add(prop);

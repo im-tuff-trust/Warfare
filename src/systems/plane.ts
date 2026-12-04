@@ -103,6 +103,8 @@ export class Plane implements Damageable {
   lost = false;
   onFire = false;
   occupant: Soldier | null = null;
+  /** Flown by an AI pilot (enemy planes): controls and weapons work with nobody in the seat. */
+  aiPilot = false;
   health: Record<PlaneComponent, number>;
   guns: GunState[] = [];
   rockets: RocketDef[] = [];
@@ -155,6 +157,8 @@ export class Plane implements Damageable {
     };
     this.state = createFlightState(pos, yaw, this.params, airborne, airborne ? this.params.topSpeed * 0.7 : 0);
     if (airborne) this.state.pos.y = pos.y;
+    // Gliders land on fixed skids.
+    if (def.role === "glider") this.state.gearDown = true;
     this.health = this.fullHealth();
     this.rearm();
     this.mods = this.computeMods();
@@ -393,8 +397,9 @@ export class Plane implements Damageable {
     }
 
     // Controls (none if lost or nobody at the stick).
-    const c: FlightControls = this.lost || !this.occupant ? { pitch: this.lost ? -0.2 : 0, roll: 0, yaw: 0, throttle: 0 } : intent;
-    if (this.occupant && !this.lost) {
+    const piloted = !!this.occupant || this.aiPilot;
+    const c: FlightControls = this.lost || !piloted ? { pitch: this.lost ? -0.2 : 0, roll: 0, yaw: 0, throttle: 0 } : intent;
+    if (piloted && !this.lost) {
       if (intent.toggleGear && !st.onGround && this.health.gear > 0) st.gearDown = !st.gearDown;
       if (intent.toggleFlaps) st.flaps = !st.flaps;
     }
@@ -414,14 +419,41 @@ export class Plane implements Damageable {
         return;
       }
     }
+    if (!st.onGround && len > 0.01) this.ramParachutes(prev);
     if (ev.touchdown) this.touchdown(ev.touchdown.kind);
     if (!this.alive) return;
     if (ev.liftoff) this.onEvent?.(this, "Airborne — G: gear up");
 
-    if (this.occupant && !this.lost) this.updateWeapons(dt, intent);
+    if (piloted && !this.lost) this.updateWeapons(dt, intent);
     this.updateFire(dt);
     if (this.occupant) this.occupant.carryTo(st.pos, attitude(st.quat).heading);
     this.syncModel(dt);
+  }
+
+  /**
+   * Flying through someone hanging under a parachute kills them; the canopy collapses and falls
+   * (and the soldier with it). Checked along the path flown this tick.
+   */
+  private ramParachutes(prev: THREE.Vector3) {
+    const reach = this.def.wingspanM * 0.5 + 1.5;
+    const seg = this.state.pos.clone().sub(prev);
+    const len2 = Math.max(1e-6, seg.lengthSq());
+    const c = new THREE.Vector3();
+    for (const d of this.world.allDamageables()) {
+      const s = d as Damageable & { chute?: string };
+      if (s.chute !== "open" || !d.isAlive() || d === this.occupant) continue;
+      // Closest point on this tick's path to the soldier, and to the canopy above him.
+      d.centre(c);
+      for (const up of [0, 4.5]) {
+        const p = c.clone().setY(c.y + up);
+        const t = Math.max(0, Math.min(1, p.clone().sub(prev).dot(seg) / len2));
+        if (prev.clone().addScaledVector(seg, t).distanceTo(p) < reach) {
+          d.applyHit("torso", 1e6, this.id);
+          this.onEvent?.(this, "Flew through a parachute");
+          break;
+        }
+      }
+    }
   }
 
   private touchdown(kind: TouchdownKind) {
@@ -521,7 +553,10 @@ export class Plane implements Damageable {
     if (s) {
       this.occupant = null;
       s.setVehicle(null, this.state.pos.clone().setY(Math.max(0, this.state.pos.y - 2)), attitude(this.state.quat).heading);
-      s.applyHit("head", 1e6);
+      // A glider that piles in low and slow can be survived (wood and canvas, no fuel to burn).
+      const survivable = this.def.role === "glider" && cause === "crashed" && this.state.pos.y < 6;
+      if (survivable) s.applyExplosion(BALANCE.glider.crashDamage[0] + Math.random() * (BALANCE.glider.crashDamage[1] - BALANCE.glider.crashDamage[0]));
+      else s.applyHit("head", 1e6);
     }
     this.onDestroyed?.(this, attackerId, cause);
   }
@@ -585,7 +620,7 @@ export class Plane implements Damageable {
       altitudeM: Math.max(0, st.pos.y - this.params.gearHeight),
       climbMps: this.velocity.y,
       throttle: st.throttle,
-      fuel: st.fuel / this.params.fuelSec,
+      fuel: this.params.fuelSec > 0 ? st.fuel / this.params.fuelSec : 0,
       gearDown: st.gearDown,
       flaps: st.flaps,
       onGround: st.onGround,

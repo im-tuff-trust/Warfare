@@ -1,6 +1,6 @@
 import type { NationId } from "./nations";
 
-export type PlaneRole = "fighter" | "attacker" | "transport";
+export type PlaneRole = "fighter" | "attacker" | "transport" | "glider";
 
 /** A forward-firing gun type. Damage is per hit on an aircraft component / soldier. */
 export interface AirGunDef {
@@ -103,10 +103,12 @@ export function bombStats(kg: number) {
 }
 
 type PlaneInput = Omit<PlaneDef, "playable" | "armorMm" | "defaultItems"> & Partial<Pick<PlaneDef, "playable" | "armorMm" | "defaultItems">>;
-const p = (d: PlaneInput): PlaneDef => ({ playable: d.role !== "transport", armorMm: 8, defaultItems: [], ...d });
+const p = (d: PlaneInput): PlaneDef => ({ playable: d.role !== "transport" && d.role !== "glider", armorMm: 8, defaultItems: [], ...d });
 
 const fighter = { pitchRateDeg: 55, rollRateDeg: 140, climbMps: 18, hardpoints: 2, fuelMinutes: 14, wingspanM: 10, lengthM: 9 } as const;
 const attacker = { pitchRateDeg: 40, rollRateDeg: 95, climbMps: 11, hardpoints: 5, fuelMinutes: 16, wingspanM: 13, lengthM: 11 } as const;
+/** Assault gliders (README §6: airborne landings): no engine, no fuel, no guns, landing skids. */
+const glider = { role: "glider", pitchRateDeg: 26, rollRateDeg: 50, climbMps: 2.2, hardpoints: 0, fuelMinutes: 0, guns: [] as GunGroup[] } as const;
 const transport = { pitchRateDeg: 18, rollRateDeg: 40, climbMps: 5, hardpoints: 0, fuelMinutes: 30, wingspanM: 29, lengthM: 19, guns: [] as GunGroup[] } as const;
 
 export const PLANES: PlaneDef[] = [
@@ -136,6 +138,12 @@ export const PLANES: PlaneDef[] = [
   p({ id: "us_p47d", nation: "usa", name: "P-47D Thunderbolt", role: "attacker", ...attacker, topSpeedKmh: 690, stallKmh: 175, massKg: 6600, rollRateDeg: 120, climbMps: 14, armorMm: 12, guns: [{ gun: MG.m2, count: 8, ammo: 425 }], defaultItems: ["rockets_4", "rockets_2", "bomb_250", "bomb_250"], hardpoints: 5, lengthM: 11 }),
   p({ id: "us_p38l", nation: "usa", name: "P-38L Lightning", role: "attacker", ...attacker, topSpeedKmh: 665, stallKmh: 165, massKg: 7900, twinEngine: true, rollRateDeg: 90, climbMps: 16, guns: [{ gun: MG.hs404, count: 1, ammo: 150 }, { gun: MG.m2, count: 4, ammo: 500 }], defaultItems: ["bomb_500", "bomb_500"], hardpoints: 4, wingspanM: 16 }),
   p({ id: "us_c47", nation: "usa", name: "C-47 Skytrain", role: "transport", ...transport, topSpeedKmh: 360, stallKmh: 110, massKg: 11800 }),
+  // Gliders. DESIGN-NOTE: France had no assault glider in service; the Free French get the Waco.
+  p({ id: "us_cg4a", nation: "usa", name: "Waco CG-4A", ...glider, topSpeedKmh: 220, stallKmh: 80, massKg: 3400, wingspanM: 25.5, lengthM: 14.7 }),
+  p({ id: "uk_horsa", nation: "uk", name: "Airspeed Horsa", ...glider, topSpeedKmh: 240, stallKmh: 95, massKg: 7000, wingspanM: 26.8, lengthM: 20.4 }),
+  p({ id: "de_dfs230", nation: "germany", name: "DFS 230", ...glider, topSpeedKmh: 230, stallKmh: 75, massKg: 2100, wingspanM: 22, lengthM: 11.2 }),
+  p({ id: "su_a7", nation: "ussr", name: "Antonov A-7", ...glider, topSpeedKmh: 230, stallKmh: 78, massKg: 1800, wingspanM: 19, lengthM: 10.5 }),
+  p({ id: "fr_cg4a", nation: "france", name: "Waco CG-4A", ...glider, topSpeedKmh: 220, stallKmh: 80, massKg: 3400, wingspanM: 25.5, lengthM: 14.7 }),
 ];
 
 const BY_ID = new Map(PLANES.map((d) => [d.id, d]));

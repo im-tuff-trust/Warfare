@@ -16,7 +16,8 @@ import { Hostiles } from "../systems/hostiles";
 import { emptyIntent, Soldier, type SoldierIntent } from "../systems/infantry";
 import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
-import { Plane } from "../systems/plane";
+import { Plane, emptyPlaneIntent } from "../systems/plane";
+import { attitude } from "../systems/flight";
 import { AirController } from "./AirController";
 import { ParaController, type DropRun } from "./ParaController";
 import { checkDropZone, compassDirection } from "../systems/dropZone";
@@ -30,7 +31,7 @@ import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
-import { garageChoice, hangarChoice, useGameStore, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
+import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
@@ -130,6 +131,8 @@ export class Game {
   private lastHealth = 0;
   private damageFlash = 0;
   private lastCallout = new Map<Soldier, number>();
+  /** Glider landing in progress (README §6): the player flies, the rest of the squad ride. */
+  private glider: { plane: Plane; riders: Soldier[]; landedFor: number; unloaded: boolean } | null = null;
   /** Body facing while the camera is unlocked (third person, shift lock off). */
   private freeYaw = 0;
 
@@ -296,6 +299,7 @@ export class Game {
     };
     this.enemyDropIn = BALANCE.para.enemyFirstSec;
     if (sel.deployAs === "para") this.boardTransport();
+    if (sel.deployAs === "glider") this.boardGlider();
 
     this.air.onShotDown = (pl, attackerId, cause) => {
       const st = useGameStore.getState();
@@ -654,6 +658,117 @@ export class Game {
     this.rig.yaw = Math.atan2(-(x - from.x), -(z - from.y));
     this.rig.pitch = -0.15;
     st.pushFeed(`Aboard the ${def.name} — wait for the green light, then Space to jump`);
+  }
+
+  /** The chosen drop / landing zone, or the default if the map refuses it. */
+  private chosenZone(): THREE.Vector3 {
+    const st = useGameStore.getState();
+    let [x, z] = st.selection.dropZone;
+    const check = checkDropZone(this.mapData, x, z, BALANCE.para.edgeMarginM);
+    if (!check.ok) {
+      st.pushFeed(`Zone refused (${check.reason}) — using the default`);
+      [x, z] = DEFAULT_DROP_ZONE;
+    }
+    return new THREE.Vector3(x, 0, z);
+  }
+
+  /**
+   * Glider landing (README §6): the glider has just cast off from its tug short of the landing
+   * zone, on the line from the airstrip. The player flies it down (no engine: trade height for
+   * distance, flaps to slow); the squad ride in the back and pile out once it stops.
+   * DESIGN-NOTE: the tow itself is skipped; the flight starts at release.
+   */
+  private boardGlider() {
+    const st = useGameStore.getState();
+    const G = BALANCE.glider;
+    const lz = this.chosenZone();
+    const pad = this.mapData.airstrip?.pad;
+    const from = new THREE.Vector3(pad?.x ?? lz.x, 0, pad?.z ?? lz.z + 3000);
+    const dir = lz.clone().sub(from).setY(0).normalize();
+    const start = lz.clone().addScaledVector(dir, -G.releaseDistM).setY(G.releaseAltM);
+    const yaw = Math.atan2(-dir.x, -dir.z);
+    const nation = st.selection.nation;
+    const def = planesOf(nation).find((p) => p.role === "glider") ?? this.transportOf(nation);
+    const plane = new Plane(this.world, this.combat, this.effects, def, 0, start, yaw, [], true);
+    plane.state.speed = (def.topSpeedKmh / 3.6) * 0.62;
+    plane.onDestroyed = (pl, by, cause) => {
+      this.air.onShotDown?.(pl, by, cause);
+      this.gliderLost();
+    };
+    plane.onEvent = (pl, text) => {
+      if (pl === this.playerPlane) useGameStore.getState().pushFeed(`${pl.def.name}: ${text}`);
+    };
+    const riders = this.squad.members.filter((m) => m !== this.player && m.isAlive());
+    this.player.setVehicle(null, start, yaw);
+    this.air.enter(this.player, plane);
+    for (const s of riders) s.setVehicle(plane);
+    this.glider = { plane, riders, landedFor: 0, unloaded: false };
+    st.pushFeed(`Cast off! ${def.name} — glide to the landing zone ${Math.round(G.releaseDistM / 100) / 10} km ahead · F flaps · land slow and level`);
+  }
+
+  private updateGlider(dt: number) {
+    const g = this.glider;
+    if (!g || g.unloaded) return;
+    const pl = g.plane;
+    // The pilot was killed or swapped out: nobody is flying it any more.
+    if (pl.alive && pl !== this.playerPlane) pl.update(dt, emptyPlaneIntent());
+    if (!pl.alive) return;
+    const heading = attitude(pl.state.quat).heading;
+    for (const s of g.riders) if (s.isAlive() && s.vehicle === pl) s.carryTo(pl.state.pos, heading);
+    if (!pl.state.onGround || pl.state.speed > 1.5) {
+      g.landedFor = 0;
+      return;
+    }
+    g.landedFor += dt;
+    if (g.landedFor < BALANCE.glider.unloadSec) return;
+    // Everyone out, either side of the fuselage.
+    g.unloaded = true;
+    const right = new THREE.Vector3(Math.cos(heading), 0, -Math.sin(heading));
+    const back = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+    const base = pl.state.pos.clone().setY(0);
+    const pilot = pl.occupant;
+    if (pilot) {
+      pl.dismount();
+      pilot.setVehicle(null, base.clone().addScaledVector(right, 2.6), heading);
+      if (pilot === this.player) {
+        this.rig.yaw = heading;
+        this.rig.pitch = 0;
+        this.rig.thirdPerson = true;
+      }
+    }
+    g.riders.forEach((s, i) => {
+      if (!s.isAlive() || s.vehicle !== pl) return;
+      const side = i % 2 === 0 ? -1 : 1;
+      s.setVehicle(null, base.clone().addScaledVector(right, side * 2.6).addScaledVector(back, 1.5 + Math.floor(i / 2) * 1.4), heading);
+    });
+    useGameStore.getState().pushFeed("Glider down — everybody out! The squad forms on you");
+  }
+
+  /** Shot down or crashed: those aboard take their chances. */
+  private gliderLost() {
+    const g = this.glider;
+    if (!g) return;
+    const pl = g.plane;
+    const low = pl.state.pos.y < 6;
+    const at = pl.state.pos.clone().setY(Math.max(0, pl.state.pos.y - 1));
+    const [lo, hi] = BALANCE.glider.crashDamage;
+    let survivors = 0;
+    for (const s of g.riders) {
+      if (s.vehicle !== pl) continue;
+      s.setVehicle(null, at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 6)), 0);
+      if (!s.isAlive()) continue;
+      if (low) s.applyExplosion(lo + Math.random() * (hi - lo));
+      else s.applyHit("head", 1e6);
+      if (s.isAlive()) survivors++;
+    }
+    g.unloaded = true;
+    useGameStore.getState().pushFeed(low ? `Crash landing — ${survivors} of the squad crawl out of the wreck` : "Glider shot down with the squad aboard");
+  }
+
+  private clearGlider() {
+    if (!this.glider) return;
+    this.glider.plane.dispose();
+    this.glider = null;
   }
 
   private onParaJump(run: DropRun, s: Soldier) {
@@ -1089,6 +1204,8 @@ export class Game {
           this.applyHangarRefit(true);
         }
         if (useGameStore.getState().selection.deployAs === "para") this.boardTransport();
+        this.clearGlider();
+        if (useGameStore.getState().selection.deployAs === "glider") this.boardGlider();
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
         this.lastHealth = this.player.health.health;
@@ -1104,6 +1221,8 @@ export class Game {
     }
     for (const d of this.dummies) d.update(dt);
     this.para.tick(dt);
+    this.updateGlider(dt);
+    Soldier.tickFalling(dt);
     this.updateEnemyDrops(dt);
     this.hostiles.update(dt);
     this.allies.update(dt);

@@ -159,7 +159,45 @@ export class SoldierModel {
   }
 
   /** Animate every soldier for this rendered frame (distant ones less often). */
+  /** Canopies torn loose (their soldier was killed under them), drifting down crumpled. */
+  private static loose: { g: THREE.Group; vy: number; t: number; spin: number }[] = [];
+
+  /** The open canopy comes away from a dead soldier and falls on its own. */
+  dropCanopy() {
+    const c = this.canopy;
+    if (!c || !c.visible) return;
+    const scene = this.root.parent;
+    c.visible = false;
+    if (!scene) return;
+    const g = c.clone(true);
+    g.visible = true;
+    c.updateMatrixWorld(true);
+    c.matrixWorld.decompose(g.position, g.quaternion, g.scale);
+    scene.add(g);
+    SoldierModel.loose.push({ g, vy: -2, t: 0, spin: (Math.random() - 0.5) * 2 });
+  }
+
+  private static tickLoose(dt: number) {
+    const L = SoldierModel.loose;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const c = L[i];
+      c.t += dt;
+      // Collapsed silk streams down fast, folding and tumbling.
+      c.vy = Math.max(-14, c.vy - 9.81 * dt * 0.8);
+      c.g.position.y = Math.max(-4.6, c.g.position.y + c.vy * dt);
+      const fold = Math.min(1, c.t * 1.5);
+      c.g.scale.set(1 - fold * 0.6, 1 - fold * 0.75, 1 - fold * 0.6);
+      c.g.rotateX(c.spin * dt);
+      c.g.rotateZ(c.spin * 0.6 * dt);
+      if (c.g.position.y <= -4.6 || c.t > 25) {
+        c.g.removeFromParent();
+        L.splice(i, 1);
+      }
+    }
+  }
+
   static tickAll(dt: number, camera: THREE.Vector3) {
+    SoldierModel.tickLoose(dt);
     for (const m of SoldierModel.all) {
       if (!m.root.visible) continue;
       const d2 = m.root.position.distanceToSquared(camera);

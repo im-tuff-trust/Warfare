@@ -1,3 +1,4 @@
+import { PlaneBrain } from "../ai/planeAI";
 import * as THREE from "three";
 import { BALANCE } from "../config/balance";
 import type { NationId } from "../data/nations";
@@ -28,6 +29,8 @@ interface PlaneSlot {
   airborne: boolean;
   orbit?: TargetOrbit;
   respawnIn: number;
+  /** AI pilot (enemy planes). */
+  brain?: PlaneBrain;
 }
 
 export interface PlaneHud extends PlaneHudState {
@@ -127,8 +130,14 @@ export class AirController {
     orbits.forEach((o, i) => {
       const def = roster[i % roster.length];
       const pos = new THREE.Vector3(o.centre[0] + o.radius, o.centre[1], o.centre[2]);
-      const plane = new Plane(this.world, this.combat, this.effects, def, 1, pos, 0, [], true);
-      this.add(plane, { pos, yaw: 0 }, true, o);
+      // They fight now (M10): the roster's default loadout, an AI pilot, and when shot down a
+      // replacement flies in from behind the enemy lines.
+      const plane = new Plane(this.world, this.combat, this.effects, def, 1, pos, 0, def.defaultItems, true);
+      const back = new THREE.Vector3(o.centre[0], o.centre[1], o.centre[2] - BALANCE.planeAI.respawnBackM);
+      this.add(plane, { pos: back, yaw: Math.PI }, true, o);
+      const slot = this.slots[this.slots.length - 1];
+      plane.aiPilot = true;
+      slot.brain = new PlaneBrain(plane, this.world, { centre: new THREE.Vector3(...o.centre), radius: o.radius });
     });
   }
 
@@ -227,13 +236,14 @@ export class AirController {
 
     for (const slot of this.slots) {
       const p = slot.plane;
-      if (p !== mine) p.update(dt, slot.orbit && p.alive ? this.orbitIntent(p, slot.orbit) : emptyPlaneIntent());
+      if (p !== mine) p.update(dt, slot.brain && p.alive ? slot.brain.update(dt) : slot.orbit && p.alive ? this.orbitIntent(p, slot.orbit) : emptyPlaneIntent());
       if (!p.alive || (p.team === 1 && !p.occupant && p.state.onGround)) {
         if (slot.respawnIn <= 0) slot.respawnIn = BALANCE.air.targetPlaneRespawnSec;
         slot.respawnIn -= dt;
         if (slot.respawnIn <= 0 && p.team === 1) {
           slot.respawnIn = 0;
           p.reset(slot.spawn.pos, slot.spawn.yaw, slot.airborne);
+          slot.brain?.reset();
         }
       }
     }

@@ -12,6 +12,7 @@ const DEPLOY_OPTIONS = [
   { id: "tank", name: "Tank", sub: "Command a tank from the Garage", icon: "▣" },
   { id: "plane", name: "Aircraft", sub: "Start on foot at the airstrip", icon: "✈" },
   { id: "para", name: "Paratroopers", sub: "Squad jumps from a transport", icon: "☂" },
+  { id: "glider", name: "Glider landing", sub: "Fly the squad down in a glider", icon: "⟁" },
 ] as const;
 
 function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) {
@@ -72,7 +73,7 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
     <div className="menu" style={{ ["--accent" as string]: nation.themeColor }}>
       <header className="menu-header">
         <h1>Combined Arms '44</h1>
-        <p className="subtitle">Proving Ground · Milestone 9: Paratroopers</p>
+        <p className="subtitle">Proving Ground · Milestone 10: Battle</p>
       </header>
 
       <section>
@@ -127,14 +128,14 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
         </section>
       )}
 
-      {selection.deployAs === "para" && (
+      {(selection.deployAs === "para" || selection.deployAs === "glider") && (
         <section>
-          <h2>Drop zone</h2>
+          <h2>{selection.deployAs === "glider" ? "Landing zone" : "Drop zone"}</h2>
           <DropZonePicker />
         </section>
       )}
 
-      {(selection.deployAs === "infantry" || selection.deployAs === "para") && (
+      {(selection.deployAs === "infantry" || selection.deployAs === "para" || selection.deployAs === "glider") && (
       <section>
         <h2>
           Squad loadout
