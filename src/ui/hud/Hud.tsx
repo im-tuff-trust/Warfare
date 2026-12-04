@@ -154,7 +154,11 @@ export function Hud() {
           <small>{m.dist} m</small>
         </div>
       ))}
-      {hud.mode === "plane" ? <PlaneHud /> : hud.mode === "tank" ? <TankHud /> : hud.scoped ? <div className="scope" /> : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
+      {hud.mode === "plane" ? <PlaneHud /> : hud.mode === "tank" ? <TankHud /> : hud.scoped ? (
+        <div className="scope">
+          <span className="scope-zoom">{hud.zoom.toFixed(1)}× · wheel / + − to zoom</span>
+        </div>
+      ) : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
       {hud.nearTank && <div className="prompt">E — enter tank</div>}
       {hud.nearEnemyTank && <div className="prompt warn">E — force the hatch open (the crew will fight!)</div>}
       {hud.nearPlane && <div className="prompt">E — enter plane</div>}

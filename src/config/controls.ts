@@ -31,7 +31,9 @@ export type Action =
   | "hatch"
   | "repair"
   | "pause"
-  | "rescue";
+  | "rescue"
+  | "zoomIn"
+  | "zoomOut";
 
 /** Default key bindings, as KeyboardEvent.code values. */
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
@@ -67,4 +69,6 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   hatch: ["KeyX"],
   pause: ["Escape", "KeyP"],
   rescue: ["KeyY"],
+  zoomIn: ["Equal", "NumpadAdd"],
+  zoomOut: ["Minus", "NumpadSubtract"],
 };

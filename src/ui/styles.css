@@ -75,7 +75,9 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 
 .scope { position: absolute; inset: 0;
   background: radial-gradient(circle at center, transparent 0, transparent 33vh, #000 calc(33vh + 2px)); }
-.scope::before, .scope::after { content: ""; position: absolute; background: #000; }
+.scope::before, .scope-zoom { position: absolute; left: 50%; bottom: 10vh; transform: translateX(-50%); color: #d8d4c4;
+  font: 12px/1 monospace; letter-spacing: .05em; text-shadow: 0 1px 2px #000; }
+.scope::after { content: ""; position: absolute; background: #000; }
 .scope::before { left: 50%; top: 17vh; bottom: 17vh; width: 1px; }
 .scope::after { top: 50%; left: calc(50% - 33vh); right: calc(50% - 33vh); height: 1px; }
 

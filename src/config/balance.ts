@@ -101,6 +101,9 @@ export const BALANCE = {
     scopeZoom: 4.0,
     /** Sniper role's high-power scope. */
     sniperScopeZoom: 7.0,
+    /** Mouse wheel / + - adjust a scope or binoculars between these multiples of its base power. */
+    scopeZoomRange: [0.5, 2.2] as [number, number],
+    scopeZoomStep: 1.2,
     rocketGravityMult: 0.35,
     rocketMaxLifeSec: 6,
     /** Suppression gained per near-miss bullet within this radius. */
@@ -142,6 +145,8 @@ export const BALANCE = {
     bailHoldSec: 1.5,
     /** Gunner sight zoom range (README: 2.5× to 5× by optics). */
     gunnerZoom: [2.5, 5] as [number, number],
+    /** The gunner can wind the sight out wider / in further than its rated range by these factors. */
+    gunnerZoomRangeMult: [0.5, 2] as [number, number],
     commanderCamDist: 9,
     commanderCamHeight: 3.2,
     /** Inside view: vision slot field of view and how far you can look within a slot. */

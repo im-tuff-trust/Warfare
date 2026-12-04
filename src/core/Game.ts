@@ -1198,7 +1198,12 @@ export class Game {
     i.aim = inp.mouseDown(2) && !wheelOpen;
     i.trigger = (inp.mouseDown(0) || inp.mousePressed(0)) && !wheelOpen;
     i.reload = inp.wasPressed("reload");
-    i.switchWeapon = wheelOpen ? 0 : inp.wheelSteps();
+    // Scoped (or behind binoculars): the wheel and + / - turn the magnification instead.
+    const zoomKeys = (inp.wasPressed("zoomIn") ? -1 : 0) + (inp.wasPressed("zoomOut") ? 1 : 0);
+    const scoped = this.player.isScoped() || inp.isDown("binoculars");
+    const wheel = wheelOpen ? 0 : inp.wheelSteps();
+    if (scoped && (wheel || zoomKeys)) this.player.zoomScope(wheel || zoomKeys);
+    i.switchWeapon = scoped ? 0 : wheel;
     i.medkit = inp.wasPressed("medkit");
     i.binoculars = inp.isDown("binoculars");
     i.stance = undefined;
@@ -1252,7 +1257,7 @@ export class Game {
     i.repair = inp.isDown("repair");
     i.selectAmmo = null;
     for (const [key, kind] of AMMO_KEYS) if (inp.wasPressed(key)) i.selectAmmo = kind;
-    const steps = wheelOpen ? 0 : inp.wheelSteps();
+    const steps = (wheelOpen ? 0 : inp.wheelSteps()) || (inp.wasPressed("zoomIn") ? -1 : 0) + (inp.wasPressed("zoomOut") ? 1 : 0);
     if (steps !== 0 && rig.view === "gunner") rig.zoomStep(steps);
 
     i.aimYaw = null;

@@ -179,7 +179,8 @@ export class TankCameraRig {
   }
 
   zoomStep(dir: number) {
-    const [lo, hi] = this.zoomRange;
+    const lo = this.zoomRange[0] * BALANCE.tank.gunnerZoomRangeMult[0];
+    const hi = this.zoomRange[1] * BALANCE.tank.gunnerZoomRangeMult[1];
     this.gunnerZoom = Math.max(lo, Math.min(hi, this.gunnerZoom * (dir < 0 ? 1.25 : 0.8)));
   }
 

@@ -141,6 +141,8 @@ export class Soldier implements Damageable {
   private medkitTimer = 0;
   private horizVel = new THREE.Vector3();
   private scopeOnPrimary: boolean;
+  /** Scope / binocular magnification the player has dialled in (× base power). */
+  scopeZoomMult = 1;
   /** Weapons picked up in the field (front of the list); dropped on respawn. */
   private extraWeapons = 0;
   private tmpA = new THREE.Vector3();
@@ -234,10 +236,17 @@ export class Soldier implements Damageable {
 
   /** Current aim zoom factor for the camera. */
   zoom(): number {
-    if (this.usingBinoculars) return BALANCE.weapons.scopeZoom;
+    if (this.usingBinoculars) return BALANCE.weapons.scopeZoom * this.scopeZoomMult;
     if (!this.aiming) return 1;
-    if (this.scopeOnPrimary && this.weaponIndex === 0) return (this.role.equipment.scope ?? 0) >= 2 ? BALANCE.weapons.sniperScopeZoom : BALANCE.weapons.scopeZoom;
+    if (this.scopeOnPrimary && this.weaponIndex === 0) return ((this.role.equipment.scope ?? 0) >= 2 ? BALANCE.weapons.sniperScopeZoom : BALANCE.weapons.scopeZoom) * this.scopeZoomMult;
     return this.weapon.def.aimZoom;
+  }
+
+  /** Wind the scope / binoculars in (dir < 0, wheel up or +) or out. */
+  zoomScope(dir: number) {
+    const [lo, hi] = BALANCE.weapons.scopeZoomRange;
+    const k = BALANCE.weapons.scopeZoomStep;
+    this.scopeZoomMult = Math.max(lo, Math.min(hi, this.scopeZoomMult * (dir < 0 ? k : 1 / k)));
   }
 
   isScoped(): boolean {
@@ -701,6 +710,7 @@ export class Soldier implements Damageable {
       stance: this.stance,
       aiming: this.aiming || this.usingBinoculars,
       scoped: this.isScoped(),
+      zoom: this.zoom(),
       spreadDeg: this.spreadDeg(),
       medkits: this.medkits,
       medkitProgress: this.medkitProgress(),

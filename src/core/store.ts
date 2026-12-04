@@ -122,6 +122,8 @@ export interface HudState {
   stance: Stance;
   aiming: boolean;
   scoped: boolean;
+  /** Current magnification (scopes and binoculars). */
+  zoom: number;
   thirdPerson: boolean;
   shiftLock: boolean;
   /** Breath left (0..1) when it's being used up, else null; and whether you're in water. */
@@ -327,6 +329,7 @@ const defaultHud: HudState = {
   stance: "stand",
   aiming: false,
   scoped: false,
+  zoom: 1,
   thirdPerson: true,
   shiftLock: true,
   breath: null,
