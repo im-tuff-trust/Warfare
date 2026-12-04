@@ -75,6 +75,7 @@ export function emptyIntent(): SoldierIntent {
   };
 }
 
+const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const SWITCH_TIME = 0.45;
 
@@ -107,6 +108,9 @@ export class Soldier implements Damageable {
   /** The vehicle this soldier is crewing, if any. */
   vehicle: Tank | Plane | null = null;
   chute: ChuteState = "none";
+  private jumpGrace = 0;
+  /** performance.now() of the last jump (animation). */
+  jumpedAt = -1e9;
   /** Static line: seconds until the chute opens by itself (paratroopers). */
   private staticLine = 0;
   /** Touched down under a chute, with what it landed in. */
@@ -329,10 +333,21 @@ export class Soldier implements Damageable {
     } else if (this.grounded) this.horizVel.copy(wish);
     else this.horizVel.lerp(wish, Math.min(1, I.airControl * dt * 4));
 
+    if (this.jumpGrace > 0) this.jumpGrace -= dt;
     if (this.chute === "none") {
       if (this.grounded) {
         this.vy = -1;
-        if (intent.jump && this.stance === "stand") this.vy = I.jumpVelocity;
+        // Space jumps (from a crouch it stands up first).
+        if (intent.jump && this.stance !== "prone") {
+          if (this.stance === "crouch") this.setStance("stand");
+          this.vy = I.jumpVelocity;
+          this.grounded = false;
+          // Snap-to-ground would pull us straight back down, and the first ticks of a jump
+          // still touch the ground: ignore it briefly.
+          this.jumpGrace = 0.15;
+          this.controller.disableSnapToGround();
+          this.jumpedAt = performance.now();
+        }
       } else {
         this.vy += BALANCE.physics.gravity * dt;
       }
@@ -342,11 +357,15 @@ export class Soldier implements Damageable {
     this.controller.computeColliderMovement(this.collider, desired, undefined, GROUPS.moverQuery);
     const m = this.controller.computedMovement();
     const wasAirborne = !this.grounded;
-    this.grounded = this.controller.computedGrounded();
-    if (this.grounded && wasAirborne) this.land(fallSpeed);
-    if (this.grounded && this.vy > 0 && desired.y > 0 && m.y < desired.y * 0.5) this.vy = 0; // bumped head
+    this.grounded = this.controller.computedGrounded() && this.jumpGrace <= 0 && this.vy <= 0.5;
+    if (this.grounded && wasAirborne) {
+      this.controller.enableSnapToGround(0.3);
+      this.land(fallSpeed);
+    }
+    if (!this.grounded && this.vy > 0 && desired.y > 0 && m.y < desired.y * 0.3) this.vy = 0; // bumped head
     this.position.set(this.position.x + m.x, this.position.y + m.y, this.position.z + m.z);
     if (this.position.y < -20) this.position.set(0, 2, 0); // fell out of the world
+    this.depenetrate(fallSpeed);
     this.body.setNextKinematicTranslation(this.position);
     this.hitboxes.follow(this.position, this.yaw);
     this.model.setParachute(this.chute === "open");
@@ -423,6 +442,30 @@ export class Soldier implements Damageable {
    * Enter or leave a vehicle. While mounted the soldier has no body, hitboxes or model of its own;
    * the vehicle positions it and owns any exposed-crew hitboxes.
    */
+  /**
+   * Rapier's character controller ignores colliders it already overlaps, so a soldier who dips
+   * into the ground keeps sinking. Lift the feet back onto whatever surface they're in (ground,
+   * roof, box top — up to a step's height) every tick.
+   */
+  private depenetrate(fallSpeed: number) {
+    if (this.vy > 0.5 || this.vehicle) return;
+    const p = this.position;
+    const reach = 0.4;
+    const hit = this.world.raycast(this.tmpA.set(p.x, p.y + reach, p.z), DOWN, reach + 0.02, GROUPS.cameraQuery);
+    let floor = hit && hit.distance > 0.001 ? hit.point.y : -Infinity;
+    // The map's ground plane is flat at y = 0.
+    floor = Math.max(floor, 0);
+    if (p.y < floor - 0.002) {
+      p.y = floor;
+      if (!this.grounded) {
+        this.grounded = true;
+        this.controller.enableSnapToGround(0.3);
+        if (this.chute !== "none" || fallSpeed > 1) this.land(fallSpeed);
+      }
+      if (this.vy < -1) this.vy = -1;
+    }
+  }
+
   /** Touching down: the chute packs away; a hard fall hurts or kills. */
   private land(fallSpeed: number) {
     const chuted = this.chute !== "none";
