@@ -87,6 +87,15 @@ export class Input {
     return false;
   }
 
+  private downAt = new Map<string, number>();
+  private heldMs = new Map<string, number>();
+
+  /** Released this frame after being held for less than `maxSec` (a tap), timed from the key events. */
+  tappedThisFrame(action: Action, maxSec: number): boolean {
+    for (const code of DEFAULT_BINDINGS[action]) if (this.frameReleased.has(code) && (this.heldMs.get(code) ?? 1e9) < maxSec * 1000) return true;
+    return false;
+  }
+
   /** Call at the end of each rendered frame. */
   endFrame() {
     this.framePressed.clear();
@@ -137,12 +146,14 @@ export class Input {
     if (!this.keys.has(e.code)) {
       this.pressedEdges.add(e.code);
       this.framePressed.add(e.code);
+      this.downAt.set(e.code, e.timeStamp);
     }
     this.keys.add(e.code);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    this.heldMs.set(e.code, e.timeStamp - (this.downAt.get(e.code) ?? -1e9));
     this.releasedEdges.add(e.code);
     this.frameReleased.add(e.code);
   };

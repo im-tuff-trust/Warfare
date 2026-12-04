@@ -412,13 +412,15 @@ export class SoldierModel {
       yawW = 0;
     }
     if (this.sprintT > 0.01) {
+      // High port on the right side: muzzle up and across, the weapon held clear of the body so
+      // it reads from behind (third person) as well as from the front.
       const t = this.sprintT;
-      x = x * (1 - t) + (shoulderR.x - 0.28) * t;
-      y = y * (1 - t) + (shoulderR.y - 0.25) * t;
-      z = z * (1 - t) + (shoulderR.z - 0.22) * t;
-      pitch = pitch * (1 - t) + 0.55 * t;
-      yawW = yawW * (1 - t) + 1.1 * t;
-      roll = 0.4 * t;
+      x = x * (1 - t) + (shoulderR.x - 0.02) * t;
+      y = y * (1 - t) + (shoulderR.y - 0.22) * t;
+      z = z * (1 - t) + (shoulderR.z - 0.3) * t;
+      pitch = pitch * (1 - t) + 0.75 * t;
+      yawW = yawW * (1 - t) + 0.45 * t;
+      roll = 0.3 * t;
     }
     if (this.reloadT > 0.01) {
       const t = this.reloadT;

@@ -59,6 +59,7 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .status { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chip { display: inline-block; font-size: 11px; letter-spacing: 1px; padding: 2px 6px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.15); }
 .chip.warn { border-color: #d84a3a; color: #ff8a7a; }
+.chip.on { border-color: #e8d48a; color: #f4e7b0; }
 .progress { margin-top: 8px; font-size: 12px; }
 .progress .track { margin-top: 3px; }
 .weapon-name { font-size: 16px; letter-spacing: 1px; }

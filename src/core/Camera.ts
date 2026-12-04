@@ -15,6 +15,15 @@ export class InfantryCameraRig {
   recoilPitch = 0;
   recoilYaw = 0;
   thirdPerson = true;
+  /**
+   * Shift lock (tap Shift): over-the-shoulder camera with the soldier facing where you look.
+   * Unlocked, the camera sits straight behind and the soldier turns to face where he runs.
+   */
+  shiftLock = true;
+  /** 0..1 blends for the shoulder offset and the third-person aim (tucked-in) camera. */
+  private shoulderT = 1;
+  private aimT = 0;
+  private sprintT = 0;
   /** Extra pull-back (m) — e.g. under a parachute so the canopy is in view. */
   extraBack = 0;
   private targetFov: number = BALANCE.camera.fovDeg;
@@ -55,7 +64,11 @@ export class InfantryCameraRig {
     return out.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
   }
 
-  update(dt: number, eye: THREE.Vector3, world: World) {
+  update(dt: number, eye: THREE.Vector3, world: World, state: { aiming?: boolean; sprinting?: boolean } = {}) {
+    const k = Math.min(1, dt * 8);
+    this.shoulderT += ((this.shiftLock || state.aiming ? 1 : 0) - this.shoulderT) * k;
+    this.aimT += ((state.aiming ? 1 : 0) - this.aimT) * k;
+    this.sprintT += ((state.sprinting ? 1 : 0) - this.sprintT) * Math.min(1, dt * 4);
     // Recoil recovery: pull the kick back toward zero; most of it is "recovered", some remains as drift.
     const rec = Math.min(1, BALANCE.weapons.recoilRecoverPerSec * dt);
     this.recoilPitch -= this.recoilPitch * rec;
@@ -71,14 +84,19 @@ export class InfantryCameraRig {
       cam.position.copy(eye);
     } else {
       const o = BALANCE.camera.thirdPersonOffset;
+      const a = BALANCE.camera.thirdPersonAim;
+      const lerp = (x: number, y: number, t: number) => x + (y - x) * t;
       const right = this.tmp.set(Math.cos(this.aimYaw()), 0, -Math.sin(this.aimYaw()));
+      // Aiming tucks the camera in over the right shoulder so the shouldered weapon stays in view.
+      const side = lerp(o.right, a.right, this.aimT) * this.shoulderT;
+      const up = lerp(o.up, a.up, this.aimT);
       const desired = new THREE.Vector3()
         .copy(eye)
-        .addScaledVector(right, o.right)
-        .add(new THREE.Vector3(0, o.up + this.extraBack * 0.35, 0));
+        .addScaledVector(right, side)
+        .add(new THREE.Vector3(0, up + this.extraBack * 0.35, 0));
       // Pull the camera back along -forward, stopping short of walls.
       const back = fwd.clone().negate();
-      const want = o.back + this.extraBack;
+      const want = lerp(o.back, a.back, this.aimT) + o.sprintBack * this.sprintT + this.extraBack;
       const hit = world.raycast(desired, back, want, GROUPS.cameraQuery);
       const dist = hit ? Math.max(0.3, hit.distance - 0.2) : want;
       cam.position.copy(desired).addScaledVector(back, dist);

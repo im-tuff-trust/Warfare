@@ -94,6 +94,7 @@ export interface HudState {
   aiming: boolean;
   scoped: boolean;
   thirdPerson: boolean;
+  shiftLock: boolean;
   spreadDeg: number;
   medkits: number;
   medkitProgress: number;
@@ -136,7 +137,7 @@ export interface MinimapItem {
   /** -1..1 across the map disc, player-heading up. */
   x: number;
   y: number;
-  kind: "self" | "squad" | "tank" | "enemy" | "enemyTank" | "enemyPlane";
+  kind: "self" | "squad" | "ally" | "tank" | "enemy" | "enemyTank" | "enemyPlane";
 }
 
 export interface MinimapState {
@@ -279,6 +280,7 @@ const defaultHud: HudState = {
   aiming: false,
   scoped: false,
   thirdPerson: true,
+  shiftLock: true,
   spreadDeg: 0,
   medkits: 1,
   medkitProgress: 0,

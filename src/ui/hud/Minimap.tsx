@@ -10,6 +10,8 @@ function Marker({ m }: { m: MinimapItem }) {
       return <path d="M 0 -7 L 5 5 L 0 2 L -5 5 Z" fill="#f4eedc" stroke="#111" strokeWidth="1" />;
     case "squad":
       return <circle cx={x} cy={y} r="3.5" fill="#7dd6ff" stroke="#111" strokeWidth="1" />;
+    case "ally":
+      return <circle cx={x} cy={y} r="2.8" fill="#5a9fd0" stroke="#111" strokeWidth="1" />;
     case "tank":
       return <rect x={x - 4.5} y={y - 4.5} width="9" height="9" fill="#7dd6ff" stroke="#111" strokeWidth="1" />;
     case "enemy":

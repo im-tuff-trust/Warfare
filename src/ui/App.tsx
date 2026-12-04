@@ -15,6 +15,7 @@ const CONTROLS: [string, string][] = [
   ["H", "Medkit"],
   ["B", "Binoculars (Recon)"],
   ["V", "1st / 3rd person"],
+  ["Tap Shift", "Shift lock on / off (3rd person)"],
   ["Hold Q", "Order wheel (aim at a soldier to order only them)"],
   ["F1–F5", "Take Cover · Hold · Fire · Follow · Rush"],
   ["1–6 / hold Tab", "Switch soldier"],

@@ -4,6 +4,7 @@ import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { GROUPS, type World } from "../core/World";
 import type { Stance } from "../core/store";
 import type { AirstripData, TargetOrbit } from "../core/AirController";
+import { buildCamp, type CampData } from "./camp";
 
 export interface MapObject {
   type: "box";
@@ -46,6 +47,10 @@ export interface MapData {
   noDrop?: { x: number; z: number; r: number; label: string }[];
   /** AI paratrooper flights: where they come from and where they jump. */
   enemyDrops?: { from: [number, number]; dz: [number, number] }[];
+  /** Each side's field camp: where its dead come back. */
+  camps?: CampData[];
+  /** AI infantry squads: each starts at its side's camp and holds this post. */
+  npcs?: { team: 0 | 1; x: number; z: number; yaw: number; count: number }[];
 }
 
 export interface VehicleSpawn {
@@ -55,6 +60,11 @@ export interface VehicleSpawn {
   index?: number;
   pos: [number, number, number];
   yaw: number;
+  /** Team 0 only: an AI-crewed friendly tank rather than the player's. */
+  ai?: boolean;
+  /** AI crews drive here from `pos` (x, z) and face `postYaw`. */
+  post?: [number, number];
+  postYaw?: number;
 }
 
 export interface CoverPoint {
@@ -223,5 +233,6 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
       cover.push({ position: new THREE.Vector3(centre.x, bottom, centre.z), halfX: w / 2, halfZ: d / 2, height: h });
     }
   }
+  for (const c of map.camps ?? []) cover.push(...buildCamp(world, c, labelSprite));
   return cover;
 }

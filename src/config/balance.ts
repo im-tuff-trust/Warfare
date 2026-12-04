@@ -14,6 +14,10 @@ export const BALANCE = {
     ticketCostTank: 5,
     ticketCostPlane: 5,
     respawnDelaySec: 10,
+    /** A fallen AI squadmate comes back at the friendly camp after this long. */
+    memberRespawnSec: 25,
+    /** Enemy garrison infantry come back at their camp after this long. */
+    garrisonRespawnSec: 30,
     /** DESIGN-NOTE: README §15 leaves friendly fire open; off by default so squad AI can't team-kill. */
     friendlyFire: false,
   },
@@ -153,7 +157,36 @@ export const BALANCE = {
     shellGravityMult: 1,
     shellMaxLifeSec: 5,
     targetRespawnSec: 12,
+    /** Enemy crews come back at their camp after this long and drive back up to their post. */
+    enemyRespawnSec: 25,
     coaxSpreadDeg: 0.6,
+  },
+
+  /** Enemy tank crews (README §9: enemy vehicle AI). */
+  tankAI: {
+    thinkHz: 3,
+    /** Engage enemy armour out to this range; infantry only much closer. */
+    armorRangeM: 850,
+    infantryRangeM: 220,
+    /** Spotting → first shot. */
+    reactionSec: [1.4, 2.4] as [number, number],
+    /** Gunner's aim error right after acquiring a target, settling to the minimum. */
+    aimErrorStartDeg: 2.4,
+    aimErrorMinDeg: 0.3,
+    aimSettleSec: 6,
+    /** Fire when the gun is this close to the firing solution. */
+    fireConeDeg: 0.6,
+    coaxConeDeg: 3,
+    coaxRangeM: 300,
+    coaxBurstSec: [0.6, 1.4] as [number, number],
+    coaxPauseSec: [0.8, 2] as [number, number],
+    /** Turn the hull to face a threat beyond this angle (keeps the front armour forward). */
+    faceThreatDeg: 28,
+    /** How far a crew will advance from its post toward a target it lost sight of. */
+    leashM: 90,
+    /** Forget a target not seen for this long. */
+    memorySec: 12,
+    arriveM: 6,
   },
 
   /** Aircraft (README §5). */
@@ -292,13 +325,21 @@ export const BALANCE = {
 
   camera: {
     fovDeg: 75,
-    thirdPersonOffset: { right: 0.75, up: 0.3, back: 2.4 },
+    thirdPersonOffset: { right: 0.8, up: 0.32, back: 2.6, sprintBack: 0.5 },
+    /** Third-person aiming: closer over the shoulder, with only a light zoom (the full zoom is first person's). */
+    thirdPersonAim: { right: 0.9, up: 0.2, back: 1.7, zoomFraction: 0.3 },
+    /** Unlocked camera: how fast the soldier turns to face where he runs (rad/s). */
+    freeTurnRadPerSec: 10,
+    /** Tap Shift shorter than this (while standing still) to toggle shift lock. */
+    shiftLockTapSec: 0.3,
     aimFovLerpPerSec: 14,
     pitchLimitDeg: 85,
   },
 
   dummies: {
     respawnSec: 3,
+    /** Hostile targets jog back from their camp at this speed (m/s). */
+    returnSpeed: 4.5,
     health: 100,
     strafeSpeed: 2.2,
     /** Hostile dummies: detection range, reaction and accuracy penalty. */

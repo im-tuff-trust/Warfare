@@ -39,6 +39,10 @@ export class TargetDummy implements Damageable {
   private phase = Math.random() * Math.PI * 2;
   private respawnIn = 0;
   private flash = 0;
+  /** Walking back from the camp after a respawn: waypoints left (last = the post). */
+  private route: THREE.Vector3[] = [];
+  /** Hostile dummies come back here (their side's camp) and walk up to their post. */
+  campRoute: THREE.Vector3[] | null = null;
 
   constructor(
     private world: World,
@@ -159,8 +163,38 @@ export class TargetDummy implements Damageable {
   private revive() {
     this.health = createHealth(BALANCE.dummies.health);
     this.pos.copy(this.origin);
+    if (this.weapon && this.campRoute?.length) {
+      // README §10: back at the camp, then up to the post along the camp's route.
+      this.pos.copy(this.campRoute[0]);
+      this.route = [...this.campRoute.slice(1).map((p) => p.clone()), this.origin.clone()];
+      this.model.setStance("stand");
+      this.hitboxes.setStance("stand");
+    }
     this.hitboxes.setEnabled(true);
     this.model.setDead(false);
+  }
+
+  /** Jog back to the post; take up the post's stance on arrival. */
+  private walkBack(dt: number) {
+    const next = this.route[0];
+    const dx = next.x - this.pos.x;
+    const dz = next.z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    const step = BALANCE.dummies.returnSpeed * speedMultiplierFromWounds(this.health) * dt;
+    if (d <= step) {
+      this.pos.x = next.x;
+      this.pos.z = next.z;
+      this.route.shift();
+      if (!this.route.length) {
+        this.yaw = this.spawn.yaw;
+        this.model.setStance(this.spawn.stance ?? "stand");
+        this.hitboxes.setStance(this.spawn.stance ?? "stand");
+      }
+      return;
+    }
+    this.pos.x += (dx / d) * step;
+    this.pos.z += (dz / d) * step;
+    this.yaw = Math.atan2(-dx, -dz);
   }
 
   update(dt: number) {
@@ -170,19 +204,22 @@ export class TargetDummy implements Damageable {
       return;
     }
     tickHealthEffects(this.health, dt);
-    if (this.spawn.moving) {
+    if (this.route.length) {
+      this.walkBack(dt);
+    } else if (this.spawn.moving) {
       const speed = BALANCE.dummies.strafeSpeed * speedMultiplierFromWounds(this.health);
       this.phase += (dt * speed) / Math.max(1, this.spawn.moving.range);
       const off = Math.sin(this.phase) * this.spawn.moving.range;
       if (this.spawn.moving.axis === "x") this.pos.x = this.origin.x + off;
       else this.pos.z = this.origin.z + off;
     }
-    if (this.weapon) this.updateHostile(dt);
+    if (this.weapon && !this.route.length) this.updateHostile(dt);
     this.hitboxes.follow(this.pos, this.yaw);
     const an = this.model.anim;
     an.velX = dt > 0 ? (this.pos.x - this.model.root.position.x) / dt : 0;
     an.velZ = dt > 0 ? (this.pos.z - this.model.root.position.z) / dt : 0;
-    an.aiming = !!this.weapon;
+    an.aiming = !!this.weapon && !this.route.length;
+    an.sprinting = this.route.length > 0;
     this.model.root.position.copy(this.pos);
     this.model.root.rotation.y = this.yaw;
     this.flash = Math.max(0, this.flash - dt);

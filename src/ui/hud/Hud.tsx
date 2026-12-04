@@ -171,6 +171,7 @@ export function Hud() {
           {hud.legWounded && <span className="chip warn">LEG HIT</span>}
           {hud.armWounded && <span className="chip warn">ARM HIT</span>}
           <span className="chip">{hud.thirdPerson ? "3RD PERSON" : "1ST PERSON"}</span>
+          {hud.thirdPerson && <span className={`chip${hud.shiftLock ? " on" : ""}`}>{hud.shiftLock ? "SHIFT LOCK" : "FREE CAM"}</span>}
         </div>
         {hud.medkitProgress > 0 && (
           <div className="progress">

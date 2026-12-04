@@ -55,24 +55,9 @@ box(0, -560, 360, 3, 4, "#6e6a4f");
 box(-180, -200, 4, 3, 720, "#6e6a4f");
 box(180, -200, 4, 3, 720, "#6e6a4f");
 
-const dummies = [
-  { pos: [-3, 0, -15], yaw: 0 },
-  { pos: [3, 0, -15], yaw: 0 },
-  { pos: [0, 0, -25], yaw: 0 },
-  { pos: [-8, 0, -25], yaw: 0.6 },
-  { pos: [0, 0, -40], yaw: 0, moving: { axis: "x", range: 8 } },
-  { pos: [6, 0, -50], yaw: 0, stance: "crouch" },
-  { pos: [-10, 0, -50], yaw: -0.4 },
-  { pos: [0, 0, -75], yaw: 0, moving: { axis: "x", range: 12 } },
-  { pos: [-6, 0, -100], yaw: 0, stance: "crouch", hostile: "semiRifle" },
-  { pos: [5, 0, -100], yaw: 0 },
-  { pos: [8, 0, -128], yaw: 0, stance: "crouch", hostile: "lmg" },
-  { pos: [0, 0, -150], yaw: 0, moving: { axis: "x", range: 15 } },
-  { pos: [-4, 0, -200], yaw: 0 },
-  { pos: [4, 0, -200], yaw: 0, stance: "prone" },
-  { pos: [-35, 0, -22], yaw: 0.3, hostile: "smg" },
-  { pos: [38, 0, -36], yaw: -0.5, stance: "crouch" },
-];
+// M10: the range dummies are gone; real squads hold the field (see `npcs`). The list stays for
+// maps that want static targets.
+const dummies = [];
 
 // A wood west of the range: deterministic scatter.
 const trees = [];
@@ -90,17 +75,20 @@ const map = {
   // Big enough for the airstrip 2.4–2.9 km behind the range (README §5.3).
   size: 7000,
   groundColor: "#5b6b3a",
-  spawn: { pos: [0, 0, 8], yaw: 0 },
+  // Everyone starts at their camp and moves up (README §10).
+  spawn: { pos: [-5, 0, 54], yaw: 0 },
   objects,
   dummies,
   // team 0 = the player's nation (index into its roster), team 1 = enemy target tanks.
+  // `pos` is where a vehicle starts (its camp's vehicle park); AI crews then drive to `post`.
   vehicles: [
-    { team: 0, pos: [16, 0, 10], yaw: 0 },
-    // Enemy targets face the player (yaw PI points their front at +Z): angled, side-on, frontal.
-    { team: 1, index: 3, pos: [-12, 0, -230], yaw: Math.PI - 0.55 },
-    { team: 1, index: 1, pos: [14, 0, -300], yaw: Math.PI / 2 },
-    { team: 1, index: 0, pos: [-6, 0, -420], yaw: Math.PI },
-    { team: 1, index: 4, pos: [18, 0, -500], yaw: Math.PI + 0.3 },
+    { team: 0, pos: [-4, 0, 105], yaw: 0 },
+    { team: 0, ai: true, index: 1, pos: [4, 0, 105], yaw: 0, post: [22, -75], postYaw: 0 },
+    // Enemy armour faces the friendly side (yaw PI points the front at +Z).
+    { team: 1, index: 3, pos: [-4, 0, -545], yaw: Math.PI, post: [-12, -230], postYaw: Math.PI - 0.55 },
+    { team: 1, index: 1, pos: [4, 0, -545], yaw: Math.PI, post: [14, -300], postYaw: Math.PI / 2 },
+    { team: 1, index: 0, pos: [-4, 0, -531], yaw: Math.PI, post: [-6, -420], postYaw: Math.PI },
+    { team: 1, index: 4, pos: [4, 0, -531], yaw: Math.PI, post: [60, -465], postYaw: Math.PI + 0.3 },
   ],
   // Runway heads north (-Z) toward the range; the service pad sits at its south end.
   airstrip: {
@@ -115,7 +103,26 @@ const map = {
   water: [{ x: -320, z: -150, r: 45 }],
   noDrop: [
     { x: 0, z: -380, r: 220, label: "Enemy armour" },
-    { x: 0, z: -80, r: 60, label: "Firing range" },
+  ],
+  // Field camps (README §10): soldiers and crews who die come back here and move up again.
+  camps: [
+    { team: 0, x: 0, z: 60, yaw: 0, label: "Friendly camp" },
+    { team: 1, x: 0, z: -500, yaw: Math.PI, label: "Enemy camp", route: [[0, -150], [0, -128]] },
+  ],
+  // AI infantry squads: they start at their side's camp, move up to their post, fight, and come
+  // back at the camp when killed.
+  npcs: [
+    // Enemy: the hedgerow line and the ground in front of their armour.
+    { team: 1, x: -14, z: -150, yaw: Math.PI, count: 4 },
+    { team: 1, x: 32, z: -150, yaw: Math.PI, count: 4 },
+    { team: 1, x: 0, z: -205, yaw: Math.PI, count: 3 },
+    { team: 1, x: -22, z: -268, yaw: Math.PI, count: 2 },
+    { team: 1, x: 34, z: -378, yaw: Math.PI, count: 2 },
+    // Friendly: the ruins and mid-field cover.
+    { team: 0, x: -40, z: -70, yaw: 0, count: 3 },
+    { team: 0, x: 30, z: -110, yaw: 0, count: 3 },
+    { team: 0, x: 38, z: -35, yaw: 0, count: 2 },
+    { team: 0, x: -10, z: -62, yaw: 0, count: 2 },
   ],
   // Enemy paratroopers fly in from the north and drop behind the friendly line (M9).
   enemyDrops: [{ from: [0, -3000], dz: [60, 120] }, { from: [-2500, -2000], dz: [-120, 220] }],

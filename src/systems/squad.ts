@@ -245,9 +245,37 @@ export class Squad {
     });
   }
 
+  private deadFor = new Map<Soldier, number>();
+
+  /**
+   * AI members killed while the squad fights on come back at the camp after `delaySec` and rejoin
+   * under the last squad order (README §10). Returns the soldiers who came back.
+   * DESIGN-NOTE: only the squad as it was picked reinforces; tank crew who joined don't.
+   */
+  reinforce(dt: number, at: (i: number) => THREE.Vector3, yaw: number, delaySec: number): Soldier[] {
+    const back: Soldier[] = [];
+    this.members.forEach((m, i) => {
+      if (m.isAlive() || i === this.controlled || i >= this.base) return;
+      const t = (this.deadFor.get(m) ?? 0) + dt;
+      if (t < delaySec) {
+        this.deadFor.set(m, t);
+        return;
+      }
+      this.deadFor.delete(m);
+      this.deadSeen.delete(m);
+      this.claimedCover.delete(m);
+      m.respawn(at(i), yaw);
+      this.brains[i].resumeFrom(yaw, 0);
+      this.brains[i].setOrder({ ...this.squadOrder, issuedAt: this.world.time, point: this.squadOrder.point?.clone() }, this.context());
+      back.push(m);
+    });
+    return back;
+  }
+
   /** Bring the whole squad back at the spawn (redeploy after a wipe). */
   respawn(spawn: { pos: THREE.Vector3; yaw: number }) {
     this.deadSeen.clear();
+    this.deadFor.clear();
     this.claimedCover.clear();
     this.members.forEach((m, i) => {
       m.respawn(this.spawnPosition(spawn, i), spawn.yaw);

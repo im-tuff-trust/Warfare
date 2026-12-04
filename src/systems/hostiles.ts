@@ -10,6 +10,16 @@ interface Hostile {
   /** What they came from (a tank whose hatch was forced), so a respawn can clear them. */
   origin: object | null;
   deadFor: number;
+  /** Garrison soldiers come back from their camp and return to their post. */
+  respawn?: HostileRespawn;
+}
+
+export interface HostileRespawn {
+  /** Builds the replacement soldier at the camp. */
+  make: () => Soldier;
+  /** Where they go back to and hold. */
+  post: THREE.Vector3;
+  delaySec: number;
 }
 
 /**
@@ -19,6 +29,8 @@ interface Hostile {
  */
 export class Hostiles {
   private list: Hostile[] = [];
+  /** A garrison soldier came back at the camp. */
+  onRespawn?: (s: Soldier) => void;
   private claimedCover = new Map<Soldier, CoverSpot>();
 
   constructor(
@@ -27,9 +39,9 @@ export class Hostiles {
   ) {}
 
   /** Add a soldier holding a point (default: where they stand) or rushing to it. */
-  add(s: Soldier, origin: object | null = null, point?: THREE.Vector3, type: "hold" | "rush" = "hold") {
+  add(s: Soldier, origin: object | null = null, point?: THREE.Vector3, type: "hold" | "rush" = "hold", respawn?: HostileRespawn) {
     const brain = new SoldierBrain(s);
-    this.list.push({ soldier: s, brain, origin, deadFor: 0 });
+    this.list.push({ soldier: s, brain, origin, deadFor: 0, respawn });
     brain.setOrder({ type, point: (point ?? s.position).clone(), issuedAt: this.world.time }, this.context(s));
   }
 
@@ -52,6 +64,16 @@ export class Hostiles {
       const s = h.soldier;
       if (!s.isAlive()) {
         h.deadFor += dt;
+        // Garrison: a replacement comes up from the camp.
+        if (h.respawn && h.deadFor > h.respawn.delaySec) {
+          this.claimedCover.delete(s);
+          s.dispose();
+          this.list.splice(i, 1);
+          const r = h.respawn;
+          this.add(r.make(), h.origin, r.post, "rush", r);
+          this.onRespawn?.(this.list[this.list.length - 1].soldier);
+          continue;
+        }
         // Bodies stay for a while (their weapons can be picked up), then go.
         if (h.deadFor > bodyLifeSec) {
           this.claimedCover.delete(s);

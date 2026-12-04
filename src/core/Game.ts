@@ -5,6 +5,8 @@ import type { Action } from "../config/controls";
 import { NATIONS, NATION_IDS } from "../data/nations";
 import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType } from "../ai/tactics";
 import { buildMap, fetchMap } from "../maps/loader";
+import { campExitRoute, campSpawnPoint, type CampData } from "../maps/camp";
+import { TankBrain } from "../ai/tankAI";
 import { Effects } from "../render/effects";
 import { SquadMarkers } from "../render/markers";
 import { SoldierModel, ViewModel } from "../render/models";
@@ -61,6 +63,8 @@ interface TankSlot {
   tank: Tank;
   spawn: { pos: THREE.Vector3; yaw: number };
   respawnIn: number;
+  /** AI crew (enemy tanks and friendly AI tanks); none for the player's own tank. */
+  brain?: TankBrain;
 }
 
 interface OpenWheel {
@@ -103,8 +107,10 @@ export class Game {
   private markers!: SquadMarkers;
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
-  /** Enemy infantry: tank crews forced out of their tanks, AI paratroopers. */
+  /** Enemy infantry: squads from their camp, tank crews forced out of their tanks, AI paratroopers. */
   private hostiles!: Hostiles;
+  /** Friendly AI infantry squads (not the player's squad). */
+  private allies!: Hostiles;
   private spawn = { pos: new THREE.Vector3(), yaw: 0 };
   private sun?: THREE.DirectionalLight;
   private running = false;
@@ -124,6 +130,8 @@ export class Game {
   private lastHealth = 0;
   private damageFlash = 0;
   private lastCallout = new Map<Soldier, number>();
+  /** Body facing while the camera is unlocked (third person, shift lock off). */
+  private freeYaw = 0;
 
   constructor(private container: HTMLElement) {}
 
@@ -209,18 +217,28 @@ export class Game {
     // Dummies wear an enemy nation's colours (first nation that isn't the player's).
     const enemy = NATIONS[NATION_IDS.find((n) => n !== sel.nation) ?? "germany"];
     this.enemyNation = enemy.id;
-    for (const d of map.dummies) this.dummies.push(new TargetDummy(this.world, enemy, d, this.combat));
+    const enemyCamp = this.campOf(1);
+    const campRoute = enemyCamp ? [campSpawnPoint(enemyCamp, 0, "infantry"), ...(enemyCamp.route ?? []).map(([x, z]) => new THREE.Vector3(x, 0, z))] : null;
+    for (const d of map.dummies) {
+      const dummy = new TargetDummy(this.world, enemy, d, this.combat);
+      if (d.hostile) dummy.campRoute = campRoute;
+      this.dummies.push(dummy);
+    }
+    this.allies = new Hostiles(this.world, cover);
+    this.spawnNpcs();
 
-    // Vehicles: the player's tank at the depot and enemy target tanks down range.
+    // Vehicles: the player's tank and a friendly AI tank in the camp's vehicle park, and enemy
+    // armour in theirs; AI crews drive up to their posts.
     for (const v of map.vehicles ?? []) {
       // The player's tank and its modules come from the Garage.
       const mine = garageChoice(store.garage, sel.nation);
-      const def = v.team === 0 ? mine.tank : (() => {
-        const list = tanksOf(enemy.id);
+      const playersOwn = v.team === 0 && !v.ai;
+      const def = playersOwn ? mine.tank : (() => {
+        const list = tanksOf(v.team === 0 ? sel.nation : enemy.id);
         return list[(v.index ?? 0) % list.length];
       })();
       const pos = new THREE.Vector3(...v.pos);
-      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw, v.team === 0 ? mine.modules : []);
+      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw, playersOwn ? mine.modules : []);
       tank.onFired = (t) => {
         if (t === this.playerTank) this.tankRig.kick(0.5 + t.def.mainGun.caliberMm / 200);
       };
@@ -241,7 +259,15 @@ export class Game {
         const how = { ammo: "ammo rack detonation", crew: "crew knocked out", fire: "burned out", wreck: "wrecked" }[cause];
         store.pushFeed(`${t.def.name} knocked out — ${how}`);
       };
-      this.tanks.push({ tank, spawn: { pos, yaw: v.yaw }, respawnIn: 0 });
+      const post = v.post ? new THREE.Vector3(v.post[0], 0, v.post[1]) : pos;
+      const brain = playersOwn ? undefined : new TankBrain(tank, this.world, post, v.postYaw ?? v.yaw);
+      const camp = this.campOf(v.team);
+      // Starting in the camp's vehicle park: drive out along the camp street first.
+      if (brain && camp && Math.hypot(pos.x - camp.x, pos.z - camp.z) < 60) {
+        brain.exitRoute = campExitRoute(camp, pos);
+        brain.reset();
+      }
+      this.tanks.push({ tank, spawn: { pos, yaw: v.yaw }, respawnIn: 0, brain });
     }
 
     if (sel.deployAs === "tank") this.deployInTank();
@@ -472,6 +498,13 @@ export class Game {
       return;
     }
     if (!tank && inp.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
+    // Tap Shift (standing still) to toggle shift lock; holding it still sprints.
+    if (!tank) {
+      if (inp.tappedThisFrame("sprint", BALANCE.camera.shiftLockTapSec) && !this.movingKeys() && this.rig.thirdPerson) {
+        this.rig.shiftLock = !this.rig.shiftLock;
+        useGameStore.getState().pushFeed(this.rig.shiftLock ? "Shift lock ON — over the shoulder, you face where you look" : "Shift lock OFF — free camera, you face where you run");
+      }
+    }
     // Enter a friendly tank or plane (works for a lone pilot too).
     if (!tank && inp.pressedThisFrame("interact") && this.player.isAlive()) {
       const t = this.tanks.map((s) => s.tank).find((t) => t.canEnter(this.player));
@@ -511,7 +544,7 @@ export class Game {
 
   /** Put the commander straight into the player's tank (tank deployment). */
   private deployInTank() {
-    const slot = this.tanks.find((s) => s.tank.team === 0);
+    const slot = this.tanks.find((s) => s.tank.team === 0 && !s.brain);
     if (!slot) return;
     this.player.setVehicle(null, slot.tank.position, slot.tank.hullYaw);
     this.enterTank(slot.tank);
@@ -551,6 +584,46 @@ export class Game {
       this.hostiles.add(s, t);
     });
     useGameStore.getState().pushFeed(crew.length ? `Hatch forced — ${crew.length} crew climb out to fight!` : `Hatch forced — the ${t.def.name} is empty`);
+  }
+
+  private campOf(team: 0 | 1): CampData | undefined {
+    return this.mapData.camps?.find((c) => c.team === team);
+  }
+
+  /**
+   * AI infantry squads (README §10): everyone starts at their side's camp and moves up to their
+   * post; anyone killed comes back at the camp after a while and moves up again.
+   */
+  private spawnNpcs() {
+    const roles: RoleId[] = ["regular", "light", "heavy", "regular", "recon"];
+    const count: Record<0 | 1, number> = { 0: 0, 1: 0 };
+    const playerNation = useGameStore.getState().selection.nation;
+    for (const g of this.mapData.npcs ?? []) {
+      const camp = this.campOf(g.team);
+      const nation = g.team === 0 ? playerNation : this.enemyNation;
+      const side = g.team === 0 ? "Friendly" : NATIONS[this.enemyNation].adjective;
+      const into = g.team === 0 ? this.allies : this.hostiles;
+      for (let k = 0; k < g.count; k++) {
+        const i = count[g.team]++;
+        const post = new THREE.Vector3(g.x + (k - (g.count - 1) / 2) * 3, 0, g.z);
+        const role = roles[i % roles.length];
+        const make = (at: THREE.Vector3) =>
+          new Soldier(this.world, this.combat, {
+            nation,
+            role,
+            fireMode: i % 2 === 0 ? "auto" : "semi",
+            team: g.team,
+            position: at,
+            yaw: camp?.yaw ?? g.yaw,
+            label: `${side} ${role === "heavy" ? "machine gunner" : role === "recon" ? "marksman" : "rifleman"}`,
+          });
+        const start = camp ? campSpawnPoint(camp, i, "infantry") : post;
+        const respawn = camp
+          ? { make: () => make(campSpawnPoint(camp, i, "infantry")), post, delaySec: BALANCE.battle.garrisonRespawnSec }
+          : undefined;
+        into.add(make(start), null, post, camp ? "rush" : "hold", respawn);
+      }
+    }
   }
 
   /** The nation's transport (AI-flown, README §5.1). */
@@ -883,6 +956,11 @@ export class Game {
 
   // ── Simulation ─────────────────────────────────────────────────────────
 
+  private movingKeys(): boolean {
+    const inp = this.input;
+    return inp.isDown("moveForward") || inp.isDown("moveBack") || inp.isDown("moveLeft") || inp.isDown("moveRight");
+  }
+
   private buildIntent(): SoldierIntent {
     const i = this.intent;
     const inp = this.input;
@@ -904,6 +982,28 @@ export class Game {
     i.pitch = this.rig.aimPitch();
     i.aimOrigin = this.camera.position.clone();
     i.aimDir = this.rig.forward(new THREE.Vector3());
+    // Shift lock off: the soldier turns to run where you steer and the camera orbits freely;
+    // aiming or shooting turns him back to face where you look.
+    const free = this.rig.thirdPerson && !this.rig.shiftLock && !i.aim && !i.trigger && !i.binoculars && this.player.chute === "none";
+    if (free) {
+      if (i.moveX !== 0 || i.moveZ !== 0) {
+        const cy = this.rig.yaw;
+        const dx = -Math.sin(cy) * i.moveZ + Math.cos(cy) * i.moveX;
+        const dz = -Math.cos(cy) * i.moveZ - Math.sin(cy) * i.moveX;
+        const want = Math.atan2(-dx, -dz);
+        let d = want - this.freeYaw;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        const step = BALANCE.camera.freeTurnRadPerSec / BALANCE.physics.fixedStepHz;
+        this.freeYaw += Math.max(-step, Math.min(step, d));
+        // Run forward once roughly facing the way; slow while turning hard.
+        i.moveZ = Math.abs(d) < 1.2 ? 1 : 0.3;
+        i.moveX = 0;
+      }
+      i.yaw = this.freeYaw;
+      i.pitch = 0;
+    } else {
+      this.freeYaw = this.player.yaw;
+    }
     return i;
   }
 
@@ -967,6 +1067,11 @@ export class Game {
         this.player.update(dt, this.buildIntent());
       }
       this.squad.updateAI(dt);
+      const camp = this.campOf(0);
+      if (camp) {
+        const back = this.squad.reinforce(dt, (i) => campSpawnPoint(camp, i, "infantry"), camp.yaw, BALANCE.battle.memberRespawnSec);
+        for (const m of back) useGameStore.getState().pushFeed(`${m.slot} · ${m.role.name} is back at the camp and moving up`);
+      }
     } else {
       this.respawnIn -= dt;
       if (this.respawnIn <= 0) {
@@ -976,7 +1081,7 @@ export class Game {
         for (const s of this.squad.trimToBase()) s.dispose();
         this.crewOrigin.clear();
         // The player's own tank is replaced at the depot when the squad redeploys.
-        for (const s of this.tanks) if (s.tank.team === 0) s.tank.reset(s.spawn.pos, s.spawn.yaw);
+        for (const s of this.tanks) if (s.tank.team === 0 && !s.brain) s.tank.reset(s.spawn.pos, s.spawn.yaw);
         this.squad.respawn(this.spawn);
         if (useGameStore.getState().selection.deployAs === "tank") this.deployInTank();
         if (useGameStore.getState().selection.deployAs === "plane") {
@@ -1001,24 +1106,28 @@ export class Game {
     this.para.tick(dt);
     this.updateEnemyDrops(dt);
     this.hostiles.update(dt);
+    this.allies.update(dt);
     this.spotting.update(dt, this.spotters());
     const idle = emptyTankIntent();
     for (const slot of this.tanks) {
       const t = slot.tank;
-      if (t !== this.playerTank) t.update(dt, idle);
+      if (t !== this.playerTank) t.update(dt, slot.brain && !t.occupant ? slot.brain.update(dt) : idle);
       // A commander killed in the hatch: a crewman moves up, or the tank is left empty.
       if (t.occupant && !t.occupant.isAlive() && !(t === ptank && this.promoteCrew(t))) t.dismount();
       // Knocked out, or an enemy tank emptied by a forced hatch whose crew are all down.
-      const emptied = t.team !== 0 && t.alive && t.abandoned && !t.occupant && this.hostiles.aliveFrom(t) === 0;
+      const emptied = !!slot.brain && t.alive && t.abandoned && !t.occupant && this.hostiles.aliveFrom(t) === 0;
       if (!t.alive || emptied) {
-        if (slot.respawnIn <= 0) slot.respawnIn = BALANCE.tank.targetRespawnSec;
+        if (slot.respawnIn <= 0) slot.respawnIn = slot.brain ? BALANCE.tank.enemyRespawnSec : BALANCE.tank.targetRespawnSec;
         slot.respawnIn -= dt;
-        if (slot.respawnIn <= 0 && t.team !== 0) {
+        if (slot.respawnIn <= 0 && slot.brain) {
           slot.respawnIn = 0;
           this.hostiles.clear(t);
+          // A fresh crew comes out of their camp's vehicle park and drives back up (README §10).
           t.reset(slot.spawn.pos, slot.spawn.yaw);
+          slot.brain.reset();
+          if (t.team === 0) useGameStore.getState().pushFeed(`A new ${t.def.name} is moving up from the camp`);
         }
-      } else if (t.team !== 0) slot.respawnIn = 0;
+      } else if (slot.brain) slot.respawnIn = 0;
     }
     this.combat.update(dt);
     this.world.step(dt);
@@ -1076,14 +1185,16 @@ export class Game {
       this.camera.updateMatrixWorld();
       this.gunScreen = this.projectGunAim(tank);
     } else {
-      this.rig.setZoom(p.zoom());
+      // Third person: aiming only zooms a little (the camera moves in over the shoulder instead).
+      const z = p.zoom();
+      this.rig.setZoom(this.rig.thirdPerson && !p.isScoped() ? 1 + (z - 1) * BALANCE.camera.thirdPersonAim.zoomFraction : z);
       const eye = p.eye(new THREE.Vector3());
       if (!p.isAlive()) eye.y = p.position.y + 0.4;
       const riding = !!this.playerRun;
       if (riding) this.rig.thirdPerson = true;
       const pull = riding ? 26 : p.chute === "open" ? 6 : p.chute === "freefall" ? 3 : 0;
       this.rig.extraBack += (pull - this.rig.extraBack) * Math.min(1, dt * 3);
-      this.rig.update(dt, eye, this.world);
+      this.rig.update(dt, eye, this.world, { aiming: p.aiming && p.isAlive(), sprinting: p.sprinting });
       this.gunScreen = null;
     }
 
@@ -1116,6 +1227,7 @@ export class Game {
         ...p.hud(),
         ...this.stats,
         thirdPerson: this.rig.thirdPerson,
+        shiftLock: this.rig.shiftLock,
         fps: this.fps,
         respawnIn: this.redeploying ? Math.max(0.01, this.respawnIn) : 0,
         damageFlash: this.damageFlash,
@@ -1212,6 +1324,7 @@ export class Game {
     };
     for (const { tank: t } of this.tanks) if (t.team === 0 && t.alive && t !== tank) add(t.position, "tank");
     for (const m of this.squad.members) if (m.isAlive() && m !== p && !m.vehicle) add(m.position, "squad");
+    for (const a of this.allies.all()) if (a.isAlive()) add(a.position, "ally");
     const c = new THREE.Vector3();
     for (const d of this.spotting.spotted()) add(d.centre(c), d.isAircraft ? "enemyPlane" : d.isVehicle ? "enemyTank" : "enemy");
     items.push({ x: 0, y: 0, kind: "self" });
