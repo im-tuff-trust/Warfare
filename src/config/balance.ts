@@ -214,6 +214,8 @@ export const BALANCE = {
   planeAI: {
     /** Go after an airborne enemy plane inside this range. */
     interceptRangeM: 2200,
+    /** Friendly AI planes patrolling for the player's side. */
+    friendlyCount: 2,
     bulletSpeed: 820,
     gunRangeM: 650,
     gunConeDeg: 2.5,

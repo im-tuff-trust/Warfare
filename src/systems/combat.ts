@@ -119,7 +119,8 @@ export class Combat {
     const max = BALANCE.weapons.bulletMaxRangeM;
     const hit = this.world.raycast(origin, dir, max, undefined, { owner: shooter });
     const end = hit ? hit.point : this.tmp.copy(origin).addScaledVector(dir, max).clone();
-    this.effects.tracer(muzzle, end);
+    if (weapon.tracer === "fire") this.effects.fireTracer(muzzle, end, !!hit);
+    else this.effects.tracer(muzzle, end);
     this.suppressAlong(shooter, weapon, origin, end, hit?.hitbox?.owner);
     if (!hit) return;
     const ref = hit.hitbox;

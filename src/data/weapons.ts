@@ -11,6 +11,8 @@ export interface WeaponDef {
   class: WeaponClass;
   fireMode: FireMode;
   projectile: ProjectileKind;
+  /** Tracer look: "fire" draws burning incendiary streaks (RAF de Wilde rounds). */
+  tracer?: "fire";
   /** Damage to a torso hit inside effective range. */
   damage: number;
   /** Rounds per minute (for semi: max cyclic rate of trigger pulls). */

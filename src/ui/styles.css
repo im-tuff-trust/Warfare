@@ -324,3 +324,6 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .heli-hud small { color: #b8b298; font-size: 11px; }
 .heli-hud .warn { color: #ff6a4a; font-weight: bold; }
 label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.paint-actions label { display: flex; align-items: center; gap: 4px; font-size: 13px; color: #cfc9ad; }
+.code-input { width: 56px; background: #1d1e19; color: #f0e6b8; border: 1px solid #4a4a3c; padding: 3px 6px; font: inherit; text-transform: uppercase; }
+.paint-tools { flex-wrap: wrap; }

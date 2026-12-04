@@ -323,10 +323,12 @@ export class Game {
     // Aircraft: the player's plane on the airstrip pad, enemy target planes over the range.
     this.air = new AirController(this.world, this.combat, this.effects, this.camera, map.airstrip);
     if (map.airstrip) {
-      const choice = hangarChoice(useGameStore.getState().hangar, sel.nation);
-      this.air.addPlayerPlane(choice.plane, choice.items);
+      const st = useGameStore.getState();
+      const choice = hangarChoice(st.hangar, sel.nation);
+      this.air.addPlayerPlane(choice.plane, choice.items, st.planePaints[choice.plane.id] ?? null);
     }
     this.air.addTargets(enemy.id, map.targetPlanes ?? []);
+    this.air.addFriendlies(sel.nation, map.friendlyPlanes ?? (map.targetPlanes ?? []).map((o) => ({ centre: [o.centre[0], o.centre[1] - 40, o.centre[2] + 300] as [number, number, number], radius: o.radius })));
     this.air.onEvent = (pl, text) => {
       if (pl === this.playerPlane) useGameStore.getState().pushFeed(`${pl.def.name}: ${text}`);
     };
@@ -349,7 +351,7 @@ export class Game {
     this.air.onShotDown = (pl, attackerId, cause) => {
       const st = useGameStore.getState();
       if (pl.team === 0) {
-        st.pushFeed(`${pl.def.name} ${cause === "crashed" ? "crashed" : "destroyed"}`);
+        st.pushFeed(`${pl === this.playerPlane ? "" : "Friendly "}${pl.def.name} ${cause === "crashed" ? "crashed" : "shot down"}`);
         return;
       }
       const mine = attackerId === this.player.id || attackerId === this.playerPlane?.id || attackerId === this.playerTank?.id;
@@ -443,7 +445,7 @@ export class Game {
     const st = useGameStore.getState();
     const { plane, items } = hangarChoice(st.hangar, st.selection.nation);
     const before = this.air.playerPlaneSlot()?.plane;
-    const p = this.air.refitPlayerPlane(plane, items);
+    const p = this.air.refitPlayerPlane(plane, items, st.planePaints[plane.id] ?? null);
     if (p && p !== before && !silent) st.pushFeed(`Refitted: ${p.def.name}`);
   }
 

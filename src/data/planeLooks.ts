@@ -43,6 +43,10 @@ export interface PlaneLook {
   corrugated?: boolean;
   /** Yellow propeller tips. */
   propTips?: boolean;
+  /** Glossy finish (US Navy sea blue, polished metal). */
+  gloss?: boolean;
+  /** Squadron code letters on the fuselage sides (paint shop). */
+  code?: string;
 }
 
 // Paint references (approximate).
@@ -83,6 +87,7 @@ export const PLANE_LOOKS: Record<string, PlaneLook> = {
   us_p51d: { ...fighterIn, wing: "taper", taper: 0.45, dihedral: 6, canopy: "bubble", radiator: "belly", fin: "square", blades: 4, camo: "metal", top: [US.metal, US.metal], under: US.metal, spinner: 0xb2342a, noseBand: 0xd5b52d, stripes: true, propTips: true },
   us_p47d: { ...fighterRad, wing: "elliptic", dihedral: 5, canopy: "bubble", blades: 4, camo: "plain", top: [US.od], under: US.grey, spinner: 0xe6e3d8, noseBand: 0xe6e3d8, stripes: true, propTips: true, fat: 1.3 },
   us_p38l: { ...fighterIn, engine: "twin_inline", twinBoom: true, wing: "taper", taper: 0.45, dihedral: 3, canopy: "bubble", fin: "twin", gear: "tricycle", camo: "metal", top: [US.metal, US.metal], under: US.metal, spinner: US.metal, noseBand: 0x2a2a2a, stripes: true, propTips: true },
+  us_f6f5: { ...fighterRad, wing: "taper", taper: 0.6, dihedral: 7, wingPos: "mid", canopy: "framed", fin: "round", blades: 3, camo: "plain", top: [0x1d2840], under: 0x1d2840, spinner: 0x1d2840, gloss: true, fat: 1.35 },
   us_c47: { ...transport, camo: "plain", top: [US.od], under: US.grey, spinner: 0x222222, stripes: true, propTips: true },
   // Gliders.
   us_cg4a: { ...glider, camo: "plain", top: [US.od], under: US.grey, spinner: 0, stripes: true },

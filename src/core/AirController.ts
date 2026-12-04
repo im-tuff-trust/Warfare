@@ -9,6 +9,7 @@ import { attitude, forwardOf, mouseAimControls } from "../systems/flight";
 import type { Soldier } from "../systems/infantry";
 import { Plane, emptyPlaneIntent, type PlaneHudState, type PlaneIntent } from "../systems/plane";
 import type { Input } from "./Input";
+import type { PlaneCustom } from "../data/planePaint";
 import type { World } from "./World";
 
 export interface AirstripData {
@@ -87,11 +88,11 @@ export class AirController {
   }
 
   /** The player's plane at the airstrip pad. */
-  addPlayerPlane(def: PlaneDef, items: readonly string[]) {
+  addPlayerPlane(def: PlaneDef, items: readonly string[], paint: PlaneCustom | null = null) {
     const a = this.airstrip;
     if (!a) return;
     const pos = new THREE.Vector3(...a.planeSpawn.pos);
-    this.add(new Plane(this.world, this.combat, this.effects, def, 0, pos, a.planeSpawn.yaw, items), { pos, yaw: a.planeSpawn.yaw }, false);
+    this.add(new Plane(this.world, this.combat, this.effects, def, 0, pos, a.planeSpawn.yaw, items, false, paint), { pos, yaw: a.planeSpawn.yaw }, false);
   }
 
   /** Whether the player's plane is stopped on the service pad (the Hangar can refit it). */
@@ -104,18 +105,18 @@ export class AirController {
    * Hangar refit on the pad (README §5.3 "optionally change loadout"): swap in a new airframe
    * or loadout where the old one stands, fully serviced, with the pilot still aboard.
    */
-  refitPlayerPlane(def: PlaneDef, items: readonly string[]): Plane | null {
+  refitPlayerPlane(def: PlaneDef, items: readonly string[], paint: PlaneCustom | null = null): Plane | null {
     const slot = this.playerPlaneSlot();
     if (!slot || !this.playerOnPad()) return null;
     const old = slot.plane;
-    const same = old.baseDef.id === def.id && old.items.join(",") === items.join(",");
+    const same = old.baseDef.id === def.id && old.items.join(",") === items.join(",") && old.paint === paint;
     if (same) return old;
     const pilot = old.occupant;
     old.occupant = null;
     const pos = old.state.pos.clone();
     const yaw = attitude(old.state.quat).heading;
     old.dispose();
-    const plane = new Plane(this.world, this.combat, this.effects, def, 0, pos, yaw, items);
+    const plane = new Plane(this.world, this.combat, this.effects, def, 0, pos, yaw, items, false, paint);
     plane.onDestroyed = (p, by, cause) => this.onShotDown?.(p, by, cause);
     plane.onEvent = (p, t) => this.onEvent?.(p, t);
     slot.plane = plane;
@@ -141,6 +142,28 @@ export class AirController {
     });
   }
 
+  /**
+   * Friendly AI planes (the player's side): they patrol over the front, intercept enemy aircraft
+   * and make ground-attack runs on the enemy, and a replacement flies in from behind the friendly
+   * lines when one is lost.
+   */
+  addFriendlies(nation: NationId, orbits: readonly TargetOrbit[]) {
+    const roster = planesOf(nation, true);
+    const n = BALANCE.planeAI.friendlyCount;
+    for (let i = 0; i < n && orbits.length > 0; i++) {
+      const o = orbits[i % orbits.length];
+      // Skip the plane the player usually flies first so the sky has some variety.
+      const def = roster[(i + 1) % roster.length];
+      const pos = new THREE.Vector3(o.centre[0] - o.radius, o.centre[1], o.centre[2] + i * 80);
+      const plane = new Plane(this.world, this.combat, this.effects, def, 0, pos, Math.PI, def.defaultItems, true);
+      const back = new THREE.Vector3(o.centre[0], o.centre[1], o.centre[2] + BALANCE.planeAI.respawnBackM);
+      this.add(plane, { pos: back, yaw: 0 }, true, o);
+      const slot = this.slots[this.slots.length - 1];
+      plane.aiPilot = true;
+      slot.brain = new PlaneBrain(plane, this.world, { centre: new THREE.Vector3(...o.centre), radius: o.radius });
+    }
+  }
+
   private add(plane: Plane, spawn: { pos: THREE.Vector3; yaw: number }, airborne: boolean, orbit?: TargetOrbit) {
     plane.onDestroyed = (p, by, cause) => this.onShotDown?.(p, by, cause);
     plane.onEvent = (p, t) => this.onEvent?.(p, t);
@@ -148,7 +171,7 @@ export class AirController {
   }
 
   playerPlaneSlot(): PlaneSlot | undefined {
-    return this.slots.find((s) => s.plane.team === 0);
+    return this.slots.find((s) => s.plane.team === 0 && !s.brain);
   }
 
   nearPlane(s: Soldier): Plane | null {
@@ -237,10 +260,11 @@ export class AirController {
     for (const slot of this.slots) {
       const p = slot.plane;
       if (p !== mine) p.update(dt, slot.brain && p.alive ? slot.brain.update(dt) : slot.orbit && p.alive ? this.orbitIntent(p, slot.orbit) : emptyPlaneIntent());
-      if (!p.alive || (p.team === 1 && !p.occupant && p.state.onGround)) {
+      const ai = p.team === 1 || !!slot.brain;
+      if (!p.alive || (ai && !p.occupant && p.state.onGround)) {
         if (slot.respawnIn <= 0) slot.respawnIn = BALANCE.air.targetPlaneRespawnSec;
         slot.respawnIn -= dt;
-        if (slot.respawnIn <= 0 && p.team === 1) {
+        if (slot.respawnIn <= 0 && ai) {
           slot.respawnIn = 0;
           p.reset(slot.spawn.pos, slot.spawn.yaw, slot.airborne);
           slot.brain?.reset();

@@ -43,6 +43,8 @@ export interface MapData {
   vehicles?: VehicleSpawn[];
   airstrip?: AirstripData;
   targetPlanes?: TargetOrbit[];
+  /** Patrol orbits for friendly AI planes (default: over the near side of the enemy orbits). */
+  friendlyPlanes?: TargetOrbit[];
   /** Trees (paratroopers landing in a canopy get hurt — README §6.1). */
   /** k: 0 = broadleaf (round crown), 1 = conifer. */
   trees?: { x: number; z: number; r: number; h: number; k?: number }[];

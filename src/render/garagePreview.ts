@@ -5,6 +5,7 @@ import type { PlaneDef } from "../data/planes";
 import type { PlaneLoadoutSpec } from "../systems/planeLoadout";
 import type { TankLoadoutSpec } from "../systems/tankLoadout";
 import { PlaneModel } from "./planeModel";
+import type { PlaneCustom } from "../data/planePaint";
 import { ATLAS_COLS, ATLAS_ROWS, TankModel } from "./tankModel";
 import type { PaintStroke, PaintTool, TankPaint } from "../data/paint";
 
@@ -206,9 +207,9 @@ export class GaragePreview {
     this.size = Math.max(dims.hull[2] + dims.gunLength * 0.6, 5);
   }
 
-  showPlane(base: PlaneDef, spec: PlaneLoadoutSpec) {
+  showPlane(base: PlaneDef, spec: PlaneLoadoutSpec, paint: PlaneCustom | null = null) {
     if (this.model) this.pivot.remove(this.model.root);
-    const model = new PlaneModel(spec.def, NATIONS[base.nation], spec.visuals);
+    const model = new PlaneModel(spec.def, NATIONS[base.nation], spec.visuals, paint);
     const bombs: number[] = [];
     let rockets = 0;
     for (const it of spec.payload) {

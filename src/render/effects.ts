@@ -5,7 +5,7 @@ interface Timed {
   obj: THREE.Object3D;
   life: number;
   maxLife: number;
-  kind: "tracer" | "impact" | "explosion" | "flash" | "smoke";
+  kind: "tracer" | "impact" | "explosion" | "flash" | "smoke" | "fire";
   vel?: THREE.Vector3;
   /** Smoke and flame drift upward instead of falling. */
   rise?: boolean;
@@ -16,7 +16,19 @@ interface Timed {
  */
 export class Effects {
   private active: Timed[] = [];
-  private pools: Record<Timed["kind"], THREE.Object3D[]> = { tracer: [], impact: [], explosion: [], flash: [], smoke: [] };
+  private pools: Record<Timed["kind"], THREE.Object3D[]> = { tracer: [], impact: [], explosion: [], flash: [], smoke: [], fire: [] };
+  /** Unit streak along +Y (base at 0) for burning incendiary tracers. */
+  private fireGeo = (() => {
+    // Hot head at the far end (y = 0), dimmer and thinner back along the trail (additive).
+    const g = new THREE.CylinderGeometry(0.7, 1, 1, 6, 6, true).translate(0, 0.5, 0);
+    const pos = g.getAttribute("position");
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const k = 0.3 + 0.7 * (1 - pos.getY(i)) ** 2;
+      col.set([k, k * 0.75, k * 0.45], i * 3);
+    }
+    return g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  })();
   private smokeGeo = new THREE.SphereGeometry(1, 12, 8);
   private tracerMat = new THREE.LineBasicMaterial({ color: 0xffdd88, transparent: true, opacity: 0.9 });
   private impactGeo = new THREE.SphereGeometry(0.08, 6, 4);
@@ -48,6 +60,10 @@ export class Effects {
       case "flash":
         obj = new THREE.Mesh(this.flashGeo, new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true }));
         break;
+      case "fire":
+        obj = new THREE.Mesh(this.fireGeo, new THREE.MeshBasicMaterial({ color: 0xffb040, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+        obj.frustumCulled = false;
+        break;
       case "smoke":
         obj = new THREE.Mesh(this.smokeGeo, new THREE.MeshLambertMaterial({ color: 0xd8d6d0, transparent: true, depthWrite: false }));
         break;
@@ -65,6 +81,36 @@ export class Effects {
     attr.setXYZ(1, to.x, to.y, to.z);
     attr.needsUpdate = true;
     this.active.push({ obj: line, life: BALANCE.weapons.tracerLifeSec, maxLife: BALANCE.weapons.tracerLifeSec, kind: "tracer" });
+  }
+
+  /**
+   * Burning incendiary round: a thick glowing streak that cools from yellow to red, embers
+   * shed along the path and a little burst of flame where it strikes.
+   */
+  fireTracer(from: THREE.Vector3, to: THREE.Vector3, struck: boolean) {
+    const dist = from.distanceTo(to);
+    const start = from.clone().lerp(to, Math.min(0.5, 3 / Math.max(1, dist)));
+    const len = start.distanceTo(to);
+    const streak = this.take("fire") as THREE.Mesh;
+    streak.position.copy(to);
+    streak.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), start.clone().sub(to).normalize());
+    // Bright head at the far end, thinning as it trails back toward the gun.
+    streak.scale.set(0.13, Math.min(len, 80), 0.13);
+    this.active.push({ obj: streak, life: 0.14, maxLife: 0.14, kind: "fire" });
+    if (Math.random() < 0.5) {
+      const e = this.take("impact") as THREE.Mesh;
+      (e.material as THREE.MeshBasicMaterial).color.setHSL(0.04 + Math.random() * 0.06, 1, 0.55);
+      e.position.copy(start).lerp(to, Math.random());
+      e.scale.setScalar(0.9 + Math.random() * 0.8);
+      this.active.push({ obj: e, life: 0.35, maxLife: 0.35, kind: "impact", vel: new THREE.Vector3((Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 2), rise: true });
+    }
+    if (struck) {
+      const f = this.take("impact") as THREE.Mesh;
+      (f.material as THREE.MeshBasicMaterial).color.setHSL(0.06 + Math.random() * 0.04, 1, 0.55);
+      f.position.copy(to);
+      f.scale.setScalar(4 + Math.random() * 3);
+      this.active.push({ obj: f, life: 0.3, maxLife: 0.3, kind: "impact", vel: new THREE.Vector3(0, 2.5, 0), rise: true });
+    }
   }
 
   impact(at: THREE.Vector3, normal: THREE.Vector3, flesh: boolean) {
@@ -200,6 +246,11 @@ export class Effects {
         const mat = (e.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
         mat.opacity = 1 - t;
         mat.color.setHSL(0.08 - t * 0.08, 1, 0.55 - t * 0.4);
+      } else if (e.kind === "fire") {
+        const mat = (e.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
+        mat.color.setHSL(0.075 - t * 0.06, 1, (0.42 - t * 0.18) * (0.8 + Math.random() * 0.4));
+        mat.opacity = 1 - t * t;
+        e.obj.scale.x = e.obj.scale.z = 0.13 + t * 0.12;
       } else if (e.kind === "impact") {
         ((e.obj as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 1 - t;
       } else if (e.kind === "smoke") {

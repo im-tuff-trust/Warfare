@@ -7,6 +7,7 @@ import type { WeaponDef } from "../data/weapons";
 import { GROUPS, newEntityId, type Damageable, type World } from "../core/World";
 import type { Effects } from "../render/effects";
 import { PlaneModel } from "../render/planeModel";
+import type { PlaneCustom } from "../data/planePaint";
 import { randomInCone } from "./ballistics";
 import type { Combat } from "./combat";
 import { applyPlaneItems, type PlaneLoadoutSpec } from "./planeLoadout";
@@ -138,6 +139,7 @@ export class Plane implements Damageable {
     yaw: number,
     readonly items: readonly string[] = baseDef.defaultItems,
     airborne = false,
+    readonly paint: PlaneCustom | null = null,
   ) {
     this.spec = applyPlaneItems(baseDef, items, BALANCE.planeItems);
     const def = (this.def = this.spec.def);
@@ -163,7 +165,7 @@ export class Plane implements Damageable {
     this.rearm();
     this.mods = this.computeMods();
 
-    this.model = new PlaneModel(def, this.nation, this.spec.visuals);
+    this.model = new PlaneModel(def, this.nation, this.spec.visuals, paint);
     world.scene.add(this.model.root);
     this.syncPayloadModel();
 
@@ -221,6 +223,7 @@ export class Plane implements Damageable {
         muzzleVelocity: group.gun.muzzleVelocity,
         aimZoom: 1,
         penetrationMm: group.gun.penetrationMm,
+        tracer: group.incendiary ? "fire" : undefined,
       },
       ammo: group.ammo,
       cooldown: 0,

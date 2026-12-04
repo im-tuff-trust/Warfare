@@ -18,6 +18,8 @@ export interface GunGroup {
   count: number;
   /** Rounds per gun. */
   ammo: number;
+  /** Incendiary rounds (RAF de Wilde): burning tracers, more fires on what they hit. */
+  incendiary?: boolean;
 }
 
 export interface RocketDef {
@@ -123,7 +125,7 @@ export const PLANES: PlaneDef[] = [
   p({ id: "su_il2", nation: "ussr", name: "Il-2 Sturmovik", role: "attacker", ...attacker, topSpeedKmh: 410, stallKmh: 130, massKg: 6100, armorMm: 25, guns: [{ gun: MG.vya, count: 2, ammo: 150 }, { gun: MG.shkas, count: 2, ammo: 750 }], defaultItems: ["rockets_4", "rockets_4", "rack_100"], hardpoints: 6 }),
   p({ id: "su_li2", nation: "ussr", name: "Li-2", role: "transport", ...transport, topSpeedKmh: 300, stallKmh: 110, massKg: 11000 }),
   // UK
-  p({ id: "uk_spitfire9", nation: "uk", name: "Spitfire Mk IX", role: "fighter", ...fighter, topSpeedKmh: 650, stallKmh: 140, massKg: 3400, pitchRateDeg: 62, guns: [{ gun: MG.hispano, count: 2, ammo: 120 }, { gun: MG.browning303, count: 4, ammo: 350 }], defaultItems: ["bomb_250"] }),
+  p({ id: "uk_spitfire9", nation: "uk", name: "Spitfire Mk IX", role: "fighter", ...fighter, topSpeedKmh: 650, stallKmh: 140, massKg: 3400, pitchRateDeg: 62, guns: [{ gun: MG.hispano, count: 2, ammo: 120, incendiary: true }, { gun: MG.browning303, count: 4, ammo: 350, incendiary: true }], defaultItems: ["bomb_250"] }),
   p({ id: "uk_hurricane2", nation: "uk", name: "Hurricane Mk IIc", role: "fighter", ...fighter, topSpeedKmh: 530, stallKmh: 130, massKg: 3500, guns: [{ gun: MG.hispano, count: 4, ammo: 91 }], defaultItems: ["bomb_250", "bomb_250"], hardpoints: 3 }),
   p({ id: "uk_typhoon", nation: "uk", name: "Hawker Typhoon", role: "attacker", ...attacker, topSpeedKmh: 650, stallKmh: 170, massKg: 5200, rollRateDeg: 110, climbMps: 14, guns: [{ gun: MG.hispano, count: 4, ammo: 140 }], defaultItems: ["rockets_4", "rockets_4"], hardpoints: 4 }),
   p({ id: "uk_dakota", nation: "uk", name: "C-47 Dakota", role: "transport", ...transport, topSpeedKmh: 360, stallKmh: 110, massKg: 11800 }),
@@ -136,6 +138,7 @@ export const PLANES: PlaneDef[] = [
   // USA
   p({ id: "us_p51d", nation: "usa", name: "P-51D Mustang", role: "fighter", ...fighter, topSpeedKmh: 700, stallKmh: 160, massKg: 4600, guns: [{ gun: MG.m2, count: 6, ammo: 300 }], defaultItems: ["rockets_2", "bomb_250", "bomb_250"], hardpoints: 3, fuelMinutes: 20 }),
   p({ id: "us_p47d", nation: "usa", name: "P-47D Thunderbolt", role: "attacker", ...attacker, topSpeedKmh: 690, stallKmh: 175, massKg: 6600, rollRateDeg: 120, climbMps: 14, armorMm: 12, guns: [{ gun: MG.m2, count: 8, ammo: 425 }], defaultItems: ["rockets_4", "rockets_2", "bomb_250", "bomb_250"], hardpoints: 5, lengthM: 11 }),
+  p({ id: "us_f6f5", nation: "usa", name: "F6F-5 Hellcat", role: "fighter", ...fighter, topSpeedKmh: 610, stallKmh: 135, massKg: 5700, rollRateDeg: 125, pitchRateDeg: 58, climbMps: 15, armorMm: 12, guns: [{ gun: MG.m2, count: 6, ammo: 400 }], defaultItems: ["rockets_4", "bomb_250"], hardpoints: 3, wingspanM: 13, lengthM: 10.2 }),
   p({ id: "us_p38l", nation: "usa", name: "P-38L Lightning", role: "attacker", ...attacker, topSpeedKmh: 665, stallKmh: 165, massKg: 7900, twinEngine: true, rollRateDeg: 90, climbMps: 16, guns: [{ gun: MG.hs404, count: 1, ammo: 150 }, { gun: MG.m2, count: 4, ammo: 500 }], defaultItems: ["bomb_500", "bomb_500"], hardpoints: 4, wingspanM: 16 }),
   p({ id: "us_c47", nation: "usa", name: "C-47 Skytrain", role: "transport", ...transport, topSpeedKmh: 360, stallKmh: 110, massKg: 11800 }),
   // Gliders. DESIGN-NOTE: France had no assault glider in service; the Free French get the Waco.

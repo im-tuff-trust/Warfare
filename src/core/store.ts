@@ -4,6 +4,7 @@ import { defaultTank, findTank, type TankDef } from "../data/tanks";
 import { DEFAULT_MODULES } from "../data/tankModules";
 import { sanitizeLoadout } from "../systems/tankLoadout";
 import { sanitizePaint, type TankPaint } from "../data/paint";
+import { sanitizePlaneCustom, type PlaneCustom } from "../data/planePaint";
 import { defaultPlane, findPlane, type PlaneDef } from "../data/planes";
 import { sanitizePlaneLoadout } from "../systems/planeLoadout";
 import type { RoleId } from "../data/roles";
@@ -234,6 +235,16 @@ function sanitizeGarage(g: GarageState): GarageState {
 const PAINT_KEY = "ca44.paint.v1";
 
 /** Garage paint shop: saved paint jobs per tank id. */
+const PLANE_PAINT_KEY = "ca44.planepaint.v1";
+function sanitizePlanePaints(p: Record<string, unknown>): Record<string, PlaneCustom> {
+  const out: Record<string, PlaneCustom> = {};
+  for (const [id, raw] of Object.entries(p ?? {})) {
+    const c = findPlane(id) ? sanitizePlaneCustom(raw) : null;
+    if (c) out[id] = c;
+  }
+  return out;
+}
+
 function sanitizePaints(p: Record<string, unknown>): Record<string, TankPaint> {
   const out: Record<string, TankPaint> = {};
   for (const [id, v] of Object.entries(p ?? {})) {
@@ -395,6 +406,9 @@ interface GameStore {
   paints: Record<string, TankPaint>;
   /** Save (or, with null, strip back to the factory finish) a tank's paint job. */
   setPaint: (tankId: string, paint: TankPaint | null) => void;
+  planePaints: Record<string, PlaneCustom>;
+  /** Save (or, with null, return to the factory scheme) a plane's paint. */
+  setPlanePaint: (planeId: string, paint: PlaneCustom | null) => void;
   hangar: HangarState;
   selectPlane: (nation: NationId, planeId: string) => void;
   setPlaneLoadout: (planeId: string, items: string[]) => void;
@@ -452,6 +466,16 @@ export const useGameStore = create<GameStore>((set) => ({
       else delete paints[tankId];
       save(PAINT_KEY, paints);
       return { paints };
+    }),
+  planePaints: sanitizePlanePaints(load(PLANE_PAINT_KEY, {})),
+  setPlanePaint: (planeId, paint) =>
+    set((st) => {
+      const planePaints = { ...st.planePaints };
+      const clean = sanitizePlaneCustom(paint);
+      if (clean) planePaints[planeId] = clean;
+      else delete planePaints[planeId];
+      save(PLANE_PAINT_KEY, planePaints);
+      return { planePaints };
     }),
   hangar: sanitizeHangar(load(HANGAR_KEY, { selected: {}, loadouts: {} })),
   selectPlane: (nation, planeId) =>

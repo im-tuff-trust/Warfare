@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { NationDef } from "../data/nations";
 import type { PlaneDef } from "../data/planes";
 import { planeLook, type PlaneLook } from "../data/planeLooks";
+import { paintedLook, type PlaneCustom } from "../data/planePaint";
 import type { PlaneLoadoutSpec } from "../systems/planeLoadout";
 
 /** Canvas roundel / cross / star for wings and fuselage (military markings only, README §7). */
@@ -115,6 +116,24 @@ vec3 planeSkin() {
 
 const lin = (hex: number) => new THREE.Color(hex);
 
+/** Squadron code letters, painted in a colour that stands off the camouflage. */
+function codeMat(code: string, under: number): THREE.Material {
+  const c = document.createElement("canvas");
+  c.width = 64 * code.length;
+  c.height = 96;
+  const g = c.getContext("2d")!;
+  const col = new THREE.Color(under);
+  const light = col.r + col.g + col.b > 1.2;
+  g.fillStyle = light ? "#d8d4c6" : "#bfc6b0";
+  g.font = "bold 84px 'Arial Narrow', Arial, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  for (let i = 0; i < code.length; i++) g.fillText(code[i], 32 + i * 64, 52);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+}
+
 /**
  * Aircraft built from PLANE_LOOKS: lathed fuselage (inline/radial/rounded nose), extruded wing
  * planforms (elliptic, tapered, inverted gull), its own canopy, fin, gear, radiators, nacelles and
@@ -135,8 +154,9 @@ export class PlaneModel {
     readonly def: PlaneDef,
     nation: NationDef,
     visuals: PlaneLoadoutSpec["visuals"] = { pods: [], dropTank: false },
+    custom: PlaneCustom | null = null,
   ) {
-    const look = (this.look = planeLook(def.id));
+    const look = (this.look = paintedLook(planeLook(def.id), custom));
     const L = def.lengthM;
     const S = def.wingspanM;
     const s = S / 2;
@@ -182,7 +202,7 @@ export class PlaneModel {
 
     // Skin materials (body, wings, fin) share the scheme; geometry is baked in root space.
     const skin = (part: number, flash: THREE.Vector3 | null) => {
-      const m = new THREE.MeshStandardMaterial({ roughness: metal ? 0.32 : 0.72, metalness: metal ? 0.35 : 0.08 });
+      const m = new THREE.MeshStandardMaterial({ roughness: look.gloss ? 0.22 : metal ? 0.32 : 0.72, metalness: metal ? 0.35 : look.gloss ? 0.15 : 0.08 });
       const flashCols = look.flash === "raf" ? [0xb8312b, 0xf0eee6, 0x1f3f8f] : [0x1f3f8f, 0xf0eee6, 0xc62828];
       const uniforms = {
         uTop0: { value: lin(look.top[0]) },
@@ -444,6 +464,14 @@ export class PlaneModel {
       const ms = R * (look.twinBoom ? 0.9 : 1.1);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(ms, ms).rotateY((side * Math.PI) / 2).translate(mx, look.twinBoom ? wingYAt(bx) : 0, mz), mark);
       this.root.add(m);
+      // Squadron code letters ahead of the insignia (paint shop).
+      if (look.code && !look.twinBoom) {
+        const h = R * 0.8;
+        const w = h * 0.62 * look.code.length;
+        const cz = mz - ms / 2 - w / 2 - 0.12;
+        const g = new THREE.PlaneGeometry(w, h).rotateY((side * Math.PI) / 2).translate(side * (rAt(cz) * 0.9 + 0.03), 0, cz);
+        this.root.add(new THREE.Mesh(g, codeMat(look.code, look.under)));
+      }
     }
 
     // ---- Radiators -------------------------------------------------------------------------
