@@ -244,6 +244,7 @@ export class AirController {
           slot.respawnIn = 0;
           p.reset(slot.spawn.pos, slot.spawn.yaw, slot.airborne);
           slot.brain?.reset();
+          if (slot.brain) slot.plane.aiPilot = true;
         }
       }
     }

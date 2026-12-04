@@ -180,7 +180,8 @@ export class Plane implements Damageable {
       world.registerHitbox(col, { owner: this, component: c });
     };
     box("engine", fw * 0.6, fw * 0.6, L * 0.14, 0, 0, -L * 0.36);
-    box("pilot", fw * 0.45, fw * 0.6, L * 0.08, 0, fw * 0.3, -L * 0.08);
+    // Cockpit: the pilot sits in it (big enough to aim for).
+    box("pilot", fw * 0.55, fw * 0.75, L * 0.11, 0, fw * 0.35, -L * 0.08);
     box("fuel", fw * 0.55, fw * 0.5, L * 0.09, 0, -fw * 0.1, -L * 0.2);
     box("tail", fw * 0.5, fw * 0.9, L * 0.2, 0, fw * 0.3, L * 0.3);
     box("wingL", S * 0.24, 0.25, L * 0.12, -S * 0.27, -fw * 0.3, -L * 0.12);
@@ -272,6 +273,8 @@ export class Plane implements Damageable {
   applyComponentHit(component: string, damage: number, attackerId: number, penetrationMm: number): boolean {
     if (!this.alive) return false;
     this.damage(component as PlaneComponent, damage, attackerId, penetrationMm);
+    // Rounds into the nose or the fuselage tank can carry on into the cockpit.
+    if ((component === "engine" || component === "fuel") && Math.random() < BALANCE.air.pilotPassChance) this.damage("pilot", damage * 0.7, attackerId, penetrationMm * 0.6);
     // Stray rounds through the airframe hit the gear and guns now and then.
     if (Math.random() < 0.08) this.damage("gear", damage * 0.5, attackerId, penetrationMm);
     if (Math.random() < 0.06 && (component === "wingL" || component === "wingR")) this.damage("guns", damage * 0.5, attackerId, penetrationMm);
@@ -301,7 +304,11 @@ export class Plane implements Damageable {
       this.onEvent?.(this, `${PLANE_COMPONENT_NAMES[c]} destroyed`);
       if (c === "wingL" || c === "wingR") this.loseControl("wing torn off");
       if (c === "tail") this.loseControl("tail shot away");
-      if (c === "pilot") this.loseControl("pilot killed");
+      if (c === "pilot") {
+        this.loseControl("pilot killed");
+        // AI-flown: nobody left to fly it.
+        this.aiPilot = false;
+      }
       if (c === "engine") this.state.engineOn = false;
     }
     this.mods = this.computeMods();
@@ -398,7 +405,9 @@ export class Plane implements Damageable {
 
     // Controls (none if lost or nobody at the stick).
     const piloted = !!this.occupant || this.aiPilot;
-    const c: FlightControls = this.lost || !piloted ? { pitch: this.lost ? -0.2 : 0, roll: 0, yaw: 0, throttle: 0 } : intent;
+    // Lost: drifts nose-down; with the pilot dead he slumps on the stick and it spirals in.
+    const slumped = this.health.pilot <= 0;
+    const c: FlightControls = this.lost || !piloted ? { pitch: this.lost ? (slumped ? -0.55 : -0.2) : 0, roll: slumped ? 0.35 : 0, yaw: 0, throttle: 0 } : intent;
     if (piloted && !this.lost) {
       if (intent.toggleGear && !st.onGround && this.health.gear > 0) st.gearDown = !st.gearDown;
       if (intent.toggleFlaps) st.flaps = !st.flaps;

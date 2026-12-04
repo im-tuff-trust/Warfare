@@ -236,6 +236,8 @@ export const BALANCE = {
     yawRateDeg: 25,
     componentHealth: 100,
     pilotHealth: 100,
+    /** Chance a round hitting the engine or fuselage tank goes on into the cockpit. */
+    pilotPassChance: 0.18,
     /** Armour stops this fraction of damage from rounds that don't penetrate it. */
     armorBlockFraction: 0.85,
     engineLeakBelow: 0.6,
