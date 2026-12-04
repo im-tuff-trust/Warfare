@@ -7,7 +7,7 @@ import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType }
 import { buildMap, fetchMap } from "../maps/loader";
 import { Effects } from "../render/effects";
 import { SquadMarkers } from "../render/markers";
-import { ViewModel } from "../render/models";
+import { SoldierModel, ViewModel } from "../render/models";
 import { Combat } from "../systems/combat";
 import { TargetDummy } from "../systems/dummies";
 import { Hostiles } from "../systems/hostiles";
@@ -1089,6 +1089,8 @@ export class Game {
 
     const firstPerson = !tank && !plane && !this.rig.thirdPerson;
     for (const m of this.squad.members) if (!m.vehicle) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
+    SoldierModel.tickAll(dt, this.camera.position);
+    this.viewModel.setNation(p.nation);
     this.viewModel.root.visible = firstPerson && p.isAlive() && !p.isScoped();
     this.viewModel.setWeaponClass(p.weapon.def.class);
     this.viewModel.update(dt, p.aiming, p.movingAmount(), this.world.time, p.weapon.reloading ? 1 : 0);

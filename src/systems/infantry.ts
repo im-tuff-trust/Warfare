@@ -174,7 +174,7 @@ export class Soldier implements Damageable {
     this.hitboxes = new Hitboxes(world, this, this.position);
     this.model = new SoldierModel(this.nation);
     world.scene.add(this.model.root);
-    this.model.setWeaponClass(this.weapon.def.class);
+    this.model.setWeaponClass(this.weapon.def.class, this.scopeOnPrimary && this.weaponIndex === 0);
     world.addDamageable(this);
   }
 
@@ -392,7 +392,7 @@ export class Soldier implements Damageable {
       cancelReload(this.weapon);
       this.weaponIndex = (this.weaponIndex + intent.switchWeapon + this.weapons.length) % this.weapons.length;
       this.switchTimer = SWITCH_TIME;
-      this.model.setWeaponClass(this.weapon.def.class);
+      this.model.setWeaponClass(this.weapon.def.class, this.scopeOnPrimary && this.weaponIndex === 0);
     }
     this.switchTimer = Math.max(0, this.switchTimer - dt);
 
@@ -407,6 +407,15 @@ export class Soldier implements Damageable {
     this.model.root.position.copy(this.position);
     this.model.root.rotation.y = this.yaw;
     this.model.setAimPitch(this.pitch);
+    const an = this.model.anim;
+    an.velX = this.horizVel.x;
+    an.velZ = this.horizVel.z;
+    an.vy = this.vy;
+    an.grounded = this.grounded;
+    an.sprinting = this.sprinting;
+    an.aiming = this.aiming || intent.trigger;
+    an.reloading = this.weapon.reloading;
+    an.chute = this.chute;
   }
 
   private fireOne(intent: SoldierIntent) {
@@ -435,6 +444,7 @@ export class Soldier implements Damageable {
     let recoil = def.recoilDeg;
     if (this.stance === "crouch") recoil *= 0.8;
     if (this.stance === "prone") recoil *= 0.55;
+    this.model.fired();
     this.onFired?.(this, recoil);
   }
 
@@ -544,7 +554,7 @@ export class Soldier implements Damageable {
     this.collider.setEnabled(true);
     this.hitboxes.setEnabled(true);
     this.model.setDead(false);
-    this.model.setWeaponClass(this.weapon.def.class);
+    this.model.setWeaponClass(this.weapon.def.class, this.scopeOnPrimary && this.weaponIndex === 0);
   }
 
   /** Set health to a fraction of maximum (crew leaving a tank wounded). */
@@ -572,6 +582,7 @@ export class Soldier implements Damageable {
     this.hitboxes.dispose();
     this.world.physics.removeRigidBody(this.body);
     this.world.scene.remove(this.model.root);
+    this.model.dispose();
   }
 
   medkitProgress(): number {

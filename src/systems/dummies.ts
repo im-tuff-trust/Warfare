@@ -179,9 +179,14 @@ export class TargetDummy implements Damageable {
     }
     if (this.weapon) this.updateHostile(dt);
     this.hitboxes.follow(this.pos, this.yaw);
+    const an = this.model.anim;
+    an.velX = dt > 0 ? (this.pos.x - this.model.root.position.x) / dt : 0;
+    an.velZ = dt > 0 ? (this.pos.z - this.model.root.position.z) / dt : 0;
+    an.aiming = !!this.weapon;
     this.model.root.position.copy(this.pos);
     this.model.root.rotation.y = this.yaw;
     this.flash = Math.max(0, this.flash - dt);
     this.model.root.scale.setScalar(this.flash > 0 ? 1.04 : 1);
+    this.model.setAimPitch(0);
   }
 }

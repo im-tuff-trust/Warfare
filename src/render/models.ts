@@ -1,88 +1,210 @@
 import * as THREE from "three";
-import { LAYOUT, SHAPES, halfFor } from "../systems/hitboxes";
 import type { Stance } from "../core/store";
-import type { NationDef } from "../data/nations";
+import type { NationDef, NationId } from "../data/nations";
 import type { WeaponClass } from "../data/weapons";
+import {
+  HIP_HEIGHT,
+  RIG,
+  buildWeapon,
+  headGeometry,
+  helmetGeometry,
+  limbGeometry,
+  mat,
+  nationLook,
+  skinTone,
+  torsoGeometry,
+  type WeaponMesh,
+} from "./soldierParts";
+
+/** What the simulation tells the model each tick; the model animates toward it every frame. */
+export interface SoldierAnimInput {
+  /** World horizontal velocity (m/s). */
+  velX: number;
+  velZ: number;
+  vy: number;
+  grounded: boolean;
+  sprinting: boolean;
+  aiming: boolean;
+  reloading: boolean;
+  aimPitch: number;
+  chute: "none" | "freefall" | "open";
+}
+
+const damp = (cur: number, target: number, rate: number, dt: number) => cur + (target - cur) * Math.min(1, rate * dt);
+
+let seedCounter = 1;
 
 /**
- * Placeholder soldier model built from primitives (README §0.4). Body parts mirror the hitbox
- * layout exactly so what you see is what you can hit.
+ * Articulated low-poly soldier (README §3): nation uniform, webbing, helmet and boots, a
+ * modelled weapon held with arm IK, and procedural animation — walk / run / sprint cycles,
+ * crouch-walk, prone crawl, aiming, reloading, recoil, jump, parachute and a falling death.
+ * The hit volumes stay the simple hitbox layout in systems/hitboxes.ts.
  */
 export class SoldierModel {
+  /** Every live model, animated once per rendered frame by `SoldierModel.tickAll`. */
+  private static all = new Set<SoldierModel>();
+
   readonly root = new THREE.Group();
-  private parts: THREE.Mesh[] = [];
-  private helmet: THREE.Mesh;
-  private weapon: THREE.Mesh;
-  private stance: Stance | null = null;
+  readonly anim: SoldierAnimInput = { velX: 0, velZ: 0, vy: 0, grounded: true, sprinting: false, aiming: false, reloading: false, aimPitch: 0, chute: "none" };
 
-  constructor(nation: NationDef, opts: { highlight?: number } = {}) {
-    const uniform = new THREE.MeshStandardMaterial({ color: nation.uniformColor, roughness: 0.9 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xd2a27c, roughness: 0.8 });
-    const gear = new THREE.MeshStandardMaterial({ color: nation.gearColor, roughness: 0.7 });
-    if (opts.highlight !== undefined) uniform.emissive = new THREE.Color(opts.highlight).multiplyScalar(0.15);
+  private body = new THREE.Group();
+  private spine = new THREE.Group();
+  private neck = new THREE.Group();
+  private thigh: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  private knee: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  private ankle: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  private shoulder: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  private elbow: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  private weaponHolder = new THREE.Group();
+  private weapon: WeaponMesh | null = null;
+  private weaponClass: WeaponClass | null = null;
+  private canopy: THREE.Group | null = null;
+  private materials: THREE.Material[] = [];
 
-    for (const s of SHAPES) {
-      const geo = s.ball
-        ? new THREE.SphereGeometry(s.half[0], 12, 10)
-        : new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2);
-      const mesh = new THREE.Mesh(geo, s.zone === "head" ? skin : uniform);
-      mesh.castShadow = true;
-      this.root.add(mesh);
-      this.parts.push(mesh);
+  private stance: Stance = "stand";
+  private crouchT = 0;
+  private proneT = 0;
+  private phase = 0;
+  private speed = 0;
+  private moveYaw = 0;
+  private airT = 0;
+  private aimT = 0;
+  private sprintT = 0;
+  private reloadT = 0;
+  private kick = 0;
+  private landKick = 0;
+  private dead = false;
+  private deadT = 0;
+  private deadDir = 1;
+  private breath = Math.random() * 10;
+  private wasGrounded = true;
+  private farSkip = 0;
+  private farDt = 0;
+  private tmp = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+  private tmp3 = new THREE.Vector3();
+  private q = new THREE.Quaternion();
+  private readonly nationId: NationId;
+  private scoped = false;
+
+  constructor(nation: NationDef, opts: { highlight?: number; seed?: number } = {}) {
+    this.nationId = nation.id;
+    const look = nationLook(nation);
+    const seed = opts.seed ?? seedCounter++;
+    const uniform = new THREE.MeshStandardMaterial({ color: nation.uniformColor, roughness: 0.92 });
+    if (opts.highlight !== undefined) uniform.emissive = new THREE.Color(opts.highlight).multiplyScalar(0.2);
+    this.materials.push(uniform);
+    const web = mat(look.webColor, 0.8);
+    const helmetMat = mat(nation.gearColor, 0.7, 0.15);
+    const skin = mat(skinTone(seed), 0.75);
+    const dark = mat(0x1a1512, 0.6);
+    const legWear = mat(look.legColor, 0.85);
+    const boot = mat(look.bootColor, 0.55);
+    const L = limbGeometry();
+    const T = torsoGeometry();
+    const H = headGeometry();
+    const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D) => {
+      const x = new THREE.Mesh(geo, m);
+      x.castShadow = true;
+      parent.add(x);
+      return x;
+    };
+
+    this.root.add(this.body);
+    // Hips are the body group's origin; the spine sits just above.
+    this.body.add(this.spine);
+    this.spine.position.y = 0.04;
+    mesh(T.cloth, uniform, this.spine);
+    mesh(T.web, web, this.spine);
+    mesh(T.pack, web, this.spine);
+    this.spine.add(this.neck);
+    this.neck.position.y = RIG.neckY;
+    const head = new THREE.Group();
+    head.position.y = 0.12;
+    this.neck.add(head);
+    mesh(H.skin, skin, head);
+    mesh(H.dark, dark, head);
+    mesh(helmetGeometry(look.helmet), helmetMat, head);
+
+    for (const i of [0, 1] as const) {
+      const side = i === 0 ? -1 : 1;
+      // Legs
+      const th = this.thigh[i];
+      th.position.set(side * RIG.hipWidth, 0, 0);
+      this.body.add(th);
+      mesh(L.thigh, uniform, th);
+      const kn = this.knee[i];
+      kn.position.y = -RIG.thigh;
+      th.add(kn);
+      mesh(L.shin, uniform, kn);
+      mesh(L.lowerLeg[look.legs], legWear, kn);
+      const an = this.ankle[i];
+      an.position.y = -RIG.shin;
+      kn.add(an);
+      mesh(L.boot, boot, an);
+      // Arms
+      const sh = this.shoulder[i];
+      sh.position.set(side * RIG.shoulderX, RIG.shoulderY, 0);
+      this.spine.add(sh);
+      mesh(L.upperArm, uniform, sh);
+      const el = this.elbow[i];
+      el.position.y = -RIG.upperArm;
+      sh.add(el);
+      mesh(L.foreArm, uniform, el);
+      mesh(L.hand, skin, el);
     }
-    this.helmet = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), gear);
-    this.helmet.castShadow = true;
-    this.root.add(this.helmet);
+    this.root.add(this.weaponHolder);
+    SoldierModel.all.add(this);
+    this.pose(0);
+  }
 
-    this.weapon = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.08, 0.9),
-      new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.6 }),
-    );
-    this.weapon.castShadow = true;
-    this.root.add(this.weapon);
-    this.setStance("stand");
+  /** Animate every soldier for this rendered frame (distant ones less often). */
+  static tickAll(dt: number, camera: THREE.Vector3) {
+    for (const m of SoldierModel.all) {
+      if (!m.root.visible) continue;
+      const d2 = m.root.position.distanceToSquared(camera);
+      if (d2 > 140 * 140) {
+        m.farDt += dt;
+        if (++m.farSkip < (d2 > 400 * 400 ? 8 : 3)) continue;
+        m.farSkip = 0;
+        m.pose(m.farDt);
+        m.farDt = 0;
+      } else m.pose(dt);
+    }
   }
 
   setStance(stance: Stance) {
-    if (stance === this.stance) return;
     this.stance = stance;
-    SHAPES.forEach((s, i) => {
-      const mesh = this.parts[i];
-      const [x, y, z] = LAYOUT[stance][i];
-      mesh.position.set(x, y, z);
-      if (!s.ball) {
-        const [hx, hy, hz] = halfFor(s, stance);
-        mesh.scale.set(hx / s.half[0], hy / s.half[1], hz / s.half[2]);
-      }
-    });
-    const head = this.parts[0].position;
-    this.helmet.position.set(head.x, head.y + 0.03, head.z);
-    const arm = this.parts[3].position;
-    this.weapon.position.set(arm.x - 0.12, arm.y + (stance === "prone" ? 0.05 : 0.1), arm.z - 0.4);
   }
 
-  setWeaponClass(cls: WeaponClass) {
-    const len = cls === "pistol" ? 0.25 : cls === "smg" ? 0.65 : cls === "anti_tank" ? 1.4 : cls === "lmg" ? 1.15 : 0.95;
-    const thick = cls === "anti_tank" ? 2.2 : 1;
-    this.weapon.scale.set(thick, thick, len / 0.9);
+  setWeaponClass(cls: WeaponClass, scoped = false) {
+    if (cls === this.weaponClass && scoped === this.scoped) return;
+    this.weaponClass = cls;
+    this.scoped = scoped;
+    if (this.weapon) this.weaponHolder.remove(this.weapon.group);
+    this.weapon = buildWeapon(cls, this.nationId, scoped);
+    this.weaponHolder.add(this.weapon.group);
   }
 
-  /** Pitch the arms/weapon slightly toward the aim direction. */
   setAimPitch(pitch: number) {
-    this.weapon.rotation.x = pitch * 0.8;
+    this.anim.aimPitch = pitch;
+  }
+
+  /** A shot: the weapon kicks back into the shoulder. */
+  fired() {
+    this.kick = Math.min(1, this.kick + 0.6);
   }
 
   setVisible(v: boolean) {
     this.root.visible = v;
   }
 
-  private canopy: THREE.Group | null = null;
-
   /** Parachute canopy and lines above the soldier (bail-out, paratroopers). */
   setParachute(open: boolean) {
     if (open && !this.canopy) {
       const g = new THREE.Group();
       const silk = new THREE.MeshStandardMaterial({ color: 0xd9d3bd, roughness: 0.9, side: THREE.DoubleSide });
+      this.materials.push(silk);
       const dome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.6), silk);
       dome.position.y = 5.2;
       dome.scale.y = 0.55;
@@ -90,7 +212,7 @@ export class SoldierModel {
       const line = new THREE.LineBasicMaterial({ color: 0x3a3630 });
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
-        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(Math.cos(a) * 2.6, 5.4, Math.sin(a) * 2.6)]);
+        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(Math.cos(a) * 2.6, 5.4, Math.sin(a) * 2.6)]);
         g.add(new THREE.Line(geo, line));
       }
       this.canopy = g;
@@ -99,38 +221,318 @@ export class SoldierModel {
     if (this.canopy) this.canopy.visible = open;
   }
 
-  /** Fallen pose for dead soldiers. */
+  /** Killed: topple over (animated); false restores the soldier. */
   setDead(dead: boolean) {
-    this.root.rotation.x = dead ? -Math.PI / 2 : 0;
-    this.root.position.y = 0;
+    if (dead && !this.dead) {
+      this.deadT = 0;
+      this.deadDir = Math.random() < 0.6 ? 1 : -1;
+    }
+    this.dead = dead;
+    if (!dead) {
+      this.deadT = 0;
+      this.body.rotation.set(0, 0, 0);
+    }
+  }
+
+  dispose() {
+    SoldierModel.all.delete(this);
+    for (const m of this.materials) m.dispose();
+  }
+
+  // ── Animation ─────────────────────────────────────────────────────────
+
+  private pose(dt: number) {
+    const a = this.anim;
+    this.crouchT = damp(this.crouchT, this.stance === "crouch" && !this.dead ? 1 : 0, 8, dt);
+    this.proneT = damp(this.proneT, this.stance === "prone" && !this.dead ? 1 : 0, 5, dt);
+
+    // Velocity in the soldier's own frame (yaw = root.rotation.y, facing -Z).
+    const yaw = this.root.rotation.y;
+    const fwd = -a.velX * Math.sin(yaw) - a.velZ * Math.cos(yaw);
+    const right = a.velX * Math.cos(yaw) - a.velZ * Math.sin(yaw);
+    const spd = Math.hypot(a.velX, a.velZ);
+    this.speed = damp(this.speed, a.grounded || a.chute !== "none" ? spd : this.speed, 10, dt);
+    const airborne = !a.grounded && a.chute === "none";
+    this.airT = damp(this.airT, airborne ? 1 : 0, airborne ? 10 : 14, dt);
+    if (a.grounded && !this.wasGrounded) this.landKick = 1;
+    this.wasGrounded = a.grounded;
+    this.landKick = Math.max(0, this.landKick - dt * 4);
+    this.aimT = damp(this.aimT, a.aiming ? 1 : 0, 12, dt);
+    this.sprintT = damp(this.sprintT, a.sprinting && a.grounded ? 1 : 0, 8, dt);
+    this.reloadT = damp(this.reloadT, a.reloading ? 1 : 0, 8, dt);
+    this.kick = Math.max(0, this.kick - dt * 9);
+    this.breath += dt;
+
+    // Legs turn toward the movement direction (strafing), walking backwards reverses the cycle.
+    const moving = spd > 0.3;
+    const back = fwd < -0.2;
+    let legYaw = 0;
+    if (moving) legYaw = Math.atan2(-right, Math.abs(fwd) + 0.001) * (back ? -1 : 1);
+    legYaw = Math.max(-1.0, Math.min(1.0, legYaw));
+    this.moveYaw = damp(this.moveYaw, moving && this.proneT < 0.5 ? legYaw : 0, 8, dt);
+
+    // Gait: a full cycle per stride; strides lengthen with speed.
+    const stride = 0.9 + this.speed * 0.28;
+    this.phase += ((this.speed / stride) * Math.PI * 2 * dt) * (back ? -1 : 1);
+    const gait = Math.min(1, this.speed / 3.5);
+    const amp = (0.38 + 0.32 * this.sprintT) * gait * (1 - 0.45 * this.crouchT);
+    const s = Math.sin(this.phase);
+    const c = Math.cos(this.phase);
+
+    const crouchThigh = 1.05 * this.crouchT;
+    const crouchKnee = 1.95 * this.crouchT;
+    const thighs: [number, number] = [crouchThigh + s * amp, crouchThigh - s * amp];
+    const knees: [number, number] = [
+      crouchKnee + Math.max(0, c) * amp * 1.7 + 0.08 * gait,
+      crouchKnee + Math.max(0, -c) * amp * 1.7 + 0.08 * gait,
+    ];
+    // In the air: knees up; landing: a dip.
+    for (const i of [0, 1]) {
+      thighs[i] += this.airT * (0.45 + (i === 0 ? 0.25 : -0.05)) + this.landKick * 0.35;
+      knees[i] += this.airT * (0.9 + (i === 0 ? 0.3 : 0)) + this.landKick * 0.7;
+    }
+    if (a.chute !== "none") {
+      // Hanging in the harness: legs together, slightly bent.
+      thighs[0] = thighs[1] = 0.15 + Math.sin(this.breath * 1.3) * 0.05;
+      knees[0] = knees[1] = 0.25;
+    }
+
+    // Hip height from the planted (longest) leg so the feet stay on the ground.
+    const ext = (t: number, k: number) => RIG.thigh * Math.cos(t) + RIG.shin * Math.cos(t - k);
+    const legH = Math.max(ext(thighs[0], knees[0]), ext(thighs[1], knees[1]));
+    const bob = moving ? Math.abs(s) * 0.025 * gait : 0;
+    let hipY = RIG.ankle + legH + bob;
+    if (airborne || a.chute !== "none") hipY = HIP_HEIGHT;
+
+    // Prone: the whole body lies forward from the hips, face down, head up.
+    const proneHip = 0.17;
+    hipY = hipY * (1 - this.proneT) + proneHip * this.proneT;
+    let bodyPitch = -this.proneT * (Math.PI / 2) * 0.96;
+    let bodyRoll = 0;
+    if (this.proneT > 0.01) {
+      // Crawl: legs and body wiggle.
+      const crawl = Math.min(1, this.speed / 1.2) * this.proneT;
+      thighs[0] = thighs[0] * (1 - this.proneT) + (0.15 + s * 0.35 * crawl) * this.proneT;
+      thighs[1] = thighs[1] * (1 - this.proneT) + (0.15 - s * 0.35 * crawl) * this.proneT;
+      knees[0] = knees[0] * (1 - this.proneT) + (0.2 + Math.max(0, s) * 0.9 * crawl) * this.proneT;
+      knees[1] = knees[1] * (1 - this.proneT) + (0.2 + Math.max(0, -s) * 0.9 * crawl) * this.proneT;
+      bodyRoll = s * 0.06 * crawl;
+    }
+
+    // Death: topple over, limbs go slack.
+    if (this.dead) {
+      this.deadT = Math.min(1, this.deadT + dt * 1.6);
+      const e = this.deadT * this.deadT;
+      bodyPitch = -this.deadDir * (Math.PI / 2) * 0.97 * e;
+      hipY = hipY * (1 - e) + 0.16 * e;
+      for (const i of [0, 1]) {
+        thighs[i] = thighs[i] * (1 - e) + (0.25 + i * 0.3) * e;
+        knees[i] = knees[i] * (1 - e) + (0.5 - i * 0.3) * e;
+      }
+    }
+
+    this.body.position.y = hipY;
+    this.body.rotation.set(bodyPitch, this.dead ? 0 : this.moveYaw * 0.6, bodyRoll);
+    for (const i of [0, 1] as const) {
+      this.thigh[i].rotation.set(thighs[i], 0, (i === 0 ? -1 : 1) * 0.03);
+      this.knee[i].rotation.x = -knees[i];
+      // Feet flat on the ground while planted.
+      this.ankle[i].rotation.x = -(thighs[i] - knees[i]) * (1 - this.proneT) + this.proneT * 0.9;
+    }
+
+    // Upper body: counter the leg yaw so the chest faces the aim; lean into sprints, crouches, aim.
+    const aimPitch = this.dead ? 0 : a.aimPitch;
+    const lean = 0.06 + 0.32 * this.crouchT + 0.22 * this.sprintT - this.airT * 0.1;
+    const breathe = Math.sin(this.breath * 1.7) * 0.012 * (1 - gait);
+    this.spine.rotation.set(
+      -(lean * (1 - this.proneT)) + aimPitch * 0.35 * (1 - this.proneT) + breathe,
+      -this.moveYaw * 0.6 + c * 0.08 * gait * (1 - this.aimT),
+      0,
+    );
+    this.spine.position.y = 0.04 + breathe * 0.3;
+    // Head looks along the aim; prone lifts it to look forward.
+    this.neck.rotation.set(
+      aimPitch * 0.45 * (1 - this.proneT) + this.proneT * (1.3 + aimPitch * 0.4) + lean * 0.6 * (1 - this.proneT),
+      0,
+      0,
+    );
+    if (this.dead) this.neck.rotation.x = 0.2;
+
+    this.root.updateMatrixWorld(true);
+    this.placeWeapon(aimPitch);
+  }
+
+  /** Weapon at the shoulder (aiming), low ready, port arms (sprint) or slung (chute / dead). */
+  private placeWeapon(aimPitch: number) {
+    const w = this.weapon;
+    const a = this.anim;
+    if (!w) {
+      this.solveArms(null);
+      return;
+    }
+    const holder = this.weaponHolder;
+    const shoulderR = this.shoulder[1].getWorldPosition(this.tmp);
+    this.root.worldToLocal(shoulderR);
+
+    const slung = a.chute !== "none" || this.dead;
+    if (slung) {
+      if (this.dead) {
+        // Dropped beside the body.
+        holder.position.set(0.45 * this.deadDir, 0.04, -0.4);
+        holder.rotation.set(0, 0.8, Math.PI / 2);
+        holder.updateMatrixWorld(true);
+        this.solveArms(null);
+        return;
+      }
+      const spinePos = this.spine.getWorldPosition(this.tmp2);
+      this.root.worldToLocal(spinePos);
+      holder.position.set(spinePos.x + 0.05, spinePos.y + 0.55, spinePos.z + 0.22);
+      holder.rotation.set(-Math.PI / 2 + 0.25, 0, 0.6);
+      holder.updateMatrixWorld(true);
+      this.solveArms(null);
+      return;
+    }
+
+    const aimT = this.aimT * (1 - this.sprintT);
+    const kick = this.kick;
+    // Shouldered (aim) vs low ready vs port arms across the chest (sprint).
+    const ready = 1 - aimT;
+    let x = shoulderR.x - 0.06;
+    let y = shoulderR.y - 0.02 - ready * 0.1;
+    let z = shoulderR.z + 0.04 + kick * 0.05 - ready * 0.05;
+    let pitch = aimPitch * (1 - this.proneT * 0.5) - ready * 0.22 + kick * 0.09;
+    let yawW = ready * 0.08;
+    let roll = 0;
+    if (w.handgun) {
+      // Arms out in front for a pistol.
+      x = shoulderR.x - 0.18;
+      y = shoulderR.y - 0.08 - ready * 0.15;
+      z = shoulderR.z - 0.45 + ready * 0.12;
+      pitch = aimPitch - ready * 0.35 + kick * 0.25;
+      yawW = 0;
+    }
+    if (this.sprintT > 0.01) {
+      const t = this.sprintT;
+      x = x * (1 - t) + (shoulderR.x - 0.28) * t;
+      y = y * (1 - t) + (shoulderR.y - 0.25) * t;
+      z = z * (1 - t) + (shoulderR.z - 0.22) * t;
+      pitch = pitch * (1 - t) + 0.55 * t;
+      yawW = yawW * (1 - t) + 1.1 * t;
+      roll = 0.4 * t;
+    }
+    if (this.reloadT > 0.01) {
+      const t = this.reloadT;
+      y -= 0.12 * t;
+      z -= 0.08 * t;
+      pitch -= 0.45 * t;
+      roll += 0.55 * t;
+    }
+    // Prone: the weapon rests just above the ground in front of the chest.
+    if (this.proneT > 0.01) {
+      const t = this.proneT;
+      y = y * (1 - t) + (0.3 + shoulderR.y * 0) * t;
+      if (w.handgun) z = z * (1 - t) + (shoulderR.z - 0.4) * t;
+    }
+    holder.position.set(x, y, z);
+    holder.rotation.set(pitch, yawW, roll, "YXZ");
+    holder.updateMatrixWorld(true);
+
+    // Reloading: the support hand goes to the magazine.
+    const fore = w.fore.clone();
+    if (this.reloadT > 0.2) {
+      const r = Math.sin(this.breath * 9) * 0.03;
+      fore.set(0, -0.14 + r, w.grip.z - 0.12);
+    }
+    this.solveArms({ grip: w.grip, fore });
+  }
+
+  /** Two-bone IK: right hand to the grip, left hand to the fore-end (or hang / riser pose). */
+  private solveArms(targets: { grip: THREE.Vector3; fore: THREE.Vector3 } | null) {
+    for (const i of [0, 1] as const) {
+      const side = i === 0 ? -1 : 1;
+      const sh = this.shoulder[i];
+      const parent = sh.parent!;
+      const target = this.tmp3;
+      if (targets) {
+        target.copy(i === 1 ? targets.grip : targets.fore);
+        this.weaponHolder.localToWorld(target);
+      } else if (this.anim.chute === "open") {
+        // Hands up on the risers.
+        this.spine.localToWorld(target.set(side * 0.3, RIG.shoulderY + 0.5, 0.02));
+      } else {
+        // Arms hanging (dead / no weapon), swinging opposite the legs when walking.
+        const swing = this.dead ? 0 : Math.sin(this.phase) * side * 0.28 * Math.min(1, this.speed / 3.5);
+        this.spine.localToWorld(target.set(side * 0.24, RIG.shoulderY - 0.5 + Math.abs(swing) * 0.15, -0.04 + swing));
+      }
+      parent.worldToLocal(target);
+      const S = sh.position;
+      const pole = this.tmp2.set(S.x + side * 0.35, S.y - 0.45, S.z + 0.25);
+      ik(sh, this.elbow[i], S, target, pole, RIG.upperArm, RIG.foreArm + 0.04, this.q);
+    }
   }
 }
 
-/** Simple first-person view model: a weapon block anchored to the camera. */
+const DOWN = new THREE.Vector3(0, -1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+/**
+ * Point the upper limb (pivot `a`, extends along -Y) and lower limb (pivot `b` at -Y·l1) so the
+ * end reaches `target`, bending toward `pole`. All points are in `a`'s parent frame.
+ */
+function ik(a: THREE.Object3D, b: THREE.Object3D, S: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3, l1: number, l2: number, q: THREE.Quaternion) {
+  const toT = target.clone().sub(S);
+  let d = toT.length();
+  d = Math.min(Math.max(d, Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3);
+  const dir = toT.normalize();
+  const cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
+  const angA = Math.acos(Math.max(-1, Math.min(1, cosA)));
+  const toPole = pole.clone().sub(S);
+  const perp = toPole.sub(dir.clone().multiplyScalar(toPole.dot(dir)));
+  if (perp.lengthSq() < 1e-8) perp.set(0, -1, 0);
+  perp.normalize();
+  const elbowDir = dir.clone().multiplyScalar(Math.cos(angA)).addScaledVector(perp, Math.sin(angA)).normalize();
+  a.quaternion.setFromUnitVectors(DOWN, elbowDir);
+  // Lower limb: direction from the elbow to the target, in the upper limb's frame.
+  const elbow = S.clone().addScaledVector(elbowDir, l1);
+  const lower = target.clone().sub(elbow).normalize().applyQuaternion(q.copy(a.quaternion).invert());
+  b.quaternion.setFromUnitVectors(DOWN, lower);
+}
+
+/** First-person weapon with hands and sleeves, anchored to the camera. */
 export class ViewModel {
   readonly root = new THREE.Group();
-  private gun: THREE.Mesh;
+  private holder = new THREE.Group();
+  private weapon: WeaponMesh | null = null;
+  private cls: WeaponClass | null = null;
+  private arms: THREE.Mesh[] = [];
   private kick = 0;
+  private sleeve: THREE.MeshStandardMaterial;
+  private nation: NationId = "usa";
 
   constructor() {
-    this.gun = new THREE.Mesh(
-      new THREE.BoxGeometry(0.045, 0.07, 0.6),
-      new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.6 }),
-    );
-    const barrel = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.012, 0.012, 0.35, 8),
-      new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.7, roughness: 0.4 }),
-    );
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.015, -0.42);
-    this.gun.add(barrel);
-    this.root.add(this.gun);
+    this.root.add(this.holder);
+    this.sleeve = new THREE.MeshStandardMaterial({ color: 0x6b6a4a, roughness: 0.9 });
+    const skin = mat(0xd7a983, 0.75);
+    for (let i = 0; i < 2; i++) {
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.42, 3, 8).rotateX(Math.PI / 2).translate(0, 0, 0.21), this.sleeve);
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.09), skin);
+      hand.position.z = -0.02;
+      arm.add(hand);
+      this.arms.push(arm);
+      this.root.add(arm);
+    }
+  }
+
+  setNation(n: NationDef) {
+    this.nation = n.id;
+    this.sleeve.color.set(n.uniformColor);
   }
 
   setWeaponClass(cls: WeaponClass) {
-    const len = cls === "pistol" ? 0.3 : cls === "smg" ? 0.75 : cls === "anti_tank" ? 1.6 : 1;
-    const thick = cls === "anti_tank" ? 2 : 1;
-    this.gun.scale.set(thick, thick, len);
+    if (cls === this.cls) return;
+    this.cls = cls;
+    if (this.weapon) this.holder.remove(this.weapon.group);
+    this.weapon = buildWeapon(cls, this.nation);
+    this.holder.add(this.weapon.group);
   }
 
   fired(amount: number) {
@@ -138,16 +540,31 @@ export class ViewModel {
   }
 
   update(dt: number, aiming: boolean, moving: number, time: number, reloading: number) {
+    const w = this.weapon;
+    if (!w) return;
     this.kick = Math.max(0, this.kick - dt * 8);
     const bobX = Math.sin(time * 9) * 0.012 * moving;
     const bobY = Math.abs(Math.cos(time * 9)) * 0.012 * moving;
-    const hip = new THREE.Vector3(0.2, -0.19, -0.62);
-    const ads = new THREE.Vector3(0, -0.095, -0.55);
+    const hip = w.handgun ? new THREE.Vector3(0.16, -0.17, -0.38) : new THREE.Vector3(0.16, -0.21, 0.06);
+    // Aiming down the sights: the sight line on the camera axis, the stock tucked in under the
+    // cheek (mostly behind the camera) so it doesn't fill the view.
+    const ads = w.handgun ? new THREE.Vector3(0, -w.sightY, -0.42) : new THREE.Vector3(0, -w.sightY - 0.032, 0.16);
     const target = aiming ? ads : hip;
-    this.gun.position.lerp(
-      new THREE.Vector3(target.x + bobX, target.y + bobY - reloading * 0.25, target.z + this.kick * 0.06),
+    this.holder.position.lerp(
+      new THREE.Vector3(target.x + bobX, target.y + bobY - reloading * 0.12, target.z + this.kick * 0.05),
       Math.min(1, dt * 16),
     );
-    this.gun.rotation.x = this.kick * 0.12 - reloading * 0.6;
+    this.holder.rotation.set(this.kick * 0.1 - reloading * 0.5, aiming ? 0 : 0.05, reloading * 0.4);
+    this.holder.updateMatrix();
+    // Forearms from below the screen to the two grip points.
+    const grips = [w.grip, reloading > 0.5 ? new THREE.Vector3(0, -0.15, w.grip.z - 0.1) : w.fore];
+    const elbows = [new THREE.Vector3(0.3, -0.42, 0.12), new THREE.Vector3(-0.14, -0.45, 0.0)];
+    grips.forEach((g, i) => {
+      const p = g.clone().applyMatrix4(this.holder.matrix);
+      const arm = this.arms[i];
+      arm.position.copy(p);
+      // The capsule extends along +Z from the hand toward the elbow (below the screen).
+      arm.quaternion.setFromUnitVectors(Z_AXIS, elbows[i].clone().sub(p).normalize());
+    });
   }
 }
