@@ -28,6 +28,17 @@ export interface SoldierRoleDef {
   suppressionMult: number;
   weapons: { semi: WeaponSlotRule; auto: WeaponSlotRule };
   equipment: Partial<Record<EquipmentId, number>>;
+  /** AI behaviour for this role (default: ordinary infantry). */
+  ai?: {
+    /** Engages out to this range (m) instead of the weapon-based default. */
+    engageRangeM: number;
+    /** Multiplier on aim error. */
+    aimMult: number;
+    /** Extra seconds between shots (taking aim). */
+    shotDelaySec: number;
+    /** Lies down to shoot. */
+    prone: boolean;
+  };
 }
 
 export const ROLES: Record<RoleId, SoldierRoleDef> = {
@@ -129,6 +140,7 @@ export const ROLES: Record<RoleId, SoldierRoleDef> = {
     // (equipment scope 2 = BALANCE.weapons.sniperScopeZoom) and a steadier hold when prone.
     weapons: { semi: { primary: ["semiRifle"] }, auto: { primary: ["semiRifle"] } },
     equipment: { scope: 2, binoculars: 1, grenade: 1, medkit: 1 },
+    ai: { engageRangeM: 650, aimMult: 0.22, shotDelaySec: 2.5, prone: true },
   },
   spotter: {
     id: "spotter",

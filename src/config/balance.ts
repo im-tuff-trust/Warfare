@@ -161,6 +161,10 @@ export const BALANCE = {
     targetRespawnSec: 12,
     /** Enemy crews come back at their camp after this long and drive back up to their post. */
     enemyRespawnSec: 25,
+    /** Crew climb out one at a time, this far apart. */
+    crewExitIntervalSec: 1.1,
+    /** After a forced hatch the crew take this long to grab weapons before the first comes out. */
+    forcedHatchDelaySec: 2.5,
     coaxSpreadDeg: 0.6,
   },
 

@@ -129,6 +129,9 @@ const map = {
   // AI infantry squads: they start at their side's camp, move up to their post, fight, and come
   // back at the camp when killed.
   npcs: [
+    // Enemy snipers in hides on the far slopes of both hills, watching the range.
+    { team: 1, x: 468, z: -372, yaw: face(468, -372, 0, -100), count: 1, role: "sniper" },
+    { team: 1, x: -438, z: -402, yaw: face(-438, -402, 0, -100), count: 1, role: "sniper" },
     // Enemy: the hedgerow line and the ground in front of their armour.
     { team: 1, x: -14, z: -150, yaw: Math.PI, count: 4 },
     { team: 1, x: 32, z: -150, yaw: Math.PI, count: 4 },

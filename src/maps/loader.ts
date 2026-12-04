@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { GROUPS, type World } from "../core/World";
 import type { Stance } from "../core/store";
+import type { RoleId } from "../data/roles";
 import type { AirstripData, TargetOrbit } from "../core/AirController";
 import { buildCamp, type CampData } from "./camp";
 import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
@@ -51,7 +52,7 @@ export interface MapData {
   /** Each side's field camp: where its dead come back. */
   camps?: CampData[];
   /** AI infantry squads: each starts at its side's camp and holds this post. */
-  npcs?: { team: 0 | 1; x: number; z: number; yaw: number; count: number }[];
+  npcs?: { team: 0 | 1; x: number; z: number; yaw: number; count: number; role?: RoleId }[];
   /** Hills and mountains (trimesh terrain on the flat ground). */
   mountains?: MountainData[];
   /** Sniper team firing positions to choose from. */

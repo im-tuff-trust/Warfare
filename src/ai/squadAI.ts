@@ -259,7 +259,7 @@ export class SoldierBrain {
       return false;
     }
     if (this.fireTimer <= 0) {
-      this.fireTimer = 60 / def.rpm + rand(BALANCE.ai.semiExtraDelaySec);
+      this.fireTimer = 60 / def.rpm + rand(BALANCE.ai.semiExtraDelaySec) + (this.soldier.role.ai?.shotDelaySec ?? 0);
       this.newAimError();
       return true;
     }
@@ -270,7 +270,7 @@ export class SoldierBrain {
     const A = BALANCE.ai;
     // Error shrinks the longer we've tracked the target; suppression makes it worse.
     const tracked = Math.min(1, Math.max(0, this.trackedFor / A.aimSettleSec));
-    const err = (A.aimErrorStartDeg + (A.aimErrorMinDeg - A.aimErrorStartDeg) * tracked) * (1 + this.soldier.suppression * 2);
+    const err = (A.aimErrorStartDeg + (A.aimErrorMinDeg - A.aimErrorStartDeg) * tracked) * (1 + this.soldier.suppression * 2) * (this.soldier.role.ai?.aimMult ?? 1);
     const a = Math.random() * Math.PI * 2;
     const r = Math.sqrt(Math.random()) * err;
     this.aimError.set(Math.cos(a) * r, Math.sin(a) * r);
@@ -292,6 +292,8 @@ export class SoldierBrain {
     if (!(this.order.type === "fire" && this.order.target)) {
       this.target = this.pickTarget(ctx);
     }
+    // Marksmen lie down to shoot.
+    if ((this.target || this.order.type === "hold") && s.role.ai?.prone && s.stance !== "prone") s.forceStance("prone");
     if (this.target) {
       const p = this.visiblePoint(ctx, this.target);
       this.targetVisible = p !== null;
@@ -336,8 +338,8 @@ export class SoldierBrain {
 
   private pickTarget(ctx: SquadContext): Damageable | null {
     const s = this.soldier;
-    const range = BALANCE.ai.spotRangeM * s.role.spotRangeMult;
-    const engageRange = this.order.type === "fire" ? range : Math.min(range, s.weapon.def.effectiveRangeM * BALANCE.ai.engageRangeMult);
+    const range = s.role.ai?.engageRangeM ?? BALANCE.ai.spotRangeM * s.role.spotRangeMult;
+    const engageRange = this.order.type === "fire" || s.role.ai ? range : Math.min(range, s.weapon.def.effectiveRangeM * BALANCE.ai.engageRangeMult);
     let best: Damageable | null = null;
     let bestD = Infinity;
     const c = new THREE.Vector3();

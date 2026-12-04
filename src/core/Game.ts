@@ -99,6 +99,8 @@ export class Game {
   private tankIntent: TankIntent = emptyTankIntent();
   private bailHeld = 0;
   private spotting!: Spotting;
+  /** Tank crews still to climb out (one at a time). */
+  private crewExits: { at: number; tank: Tank; spawn: () => void }[] = [];
   /** Sniper team (deploy option): marks, spotter callouts. */
   private sniper!: SniperTeam;
 
@@ -587,7 +589,8 @@ export class Game {
     const crew = t.forceHatch();
     const right = new THREE.Vector3(Math.cos(t.hullYaw), 0, -Math.sin(t.hullYaw));
     const back = new THREE.Vector3(Math.sin(t.hullYaw), 0, Math.cos(t.hullYaw));
-    crew.forEach((c, i) => {
+    const B = BALANCE.tank;
+    crew.forEach((c, i) => this.queueExit(t, B.forcedHatchDelaySec + i * B.crewExitIntervalSec, () => {
       // Out on both sides and behind the hull, facing the intruder.
       const side = i % 2 === 0 ? 1 : -1;
       const pos = t.position
@@ -607,8 +610,22 @@ export class Game {
       s.setHealthFraction(c.health);
       if (i === 0 && mg) s.addCarriedWeapon(mg.def, mg.rounds);
       this.hostiles.add(s, t);
-    });
-    useGameStore.getState().pushFeed(crew.length ? `Hatch forced — ${crew.length} crew climb out to fight!` : `Hatch forced — the ${t.def.name} is empty`);
+    }));
+    useGameStore.getState().pushFeed(crew.length ? `Hatch forced — the crew are scrambling for their weapons…` : `Hatch forced — the ${t.def.name} is empty`);
+  }
+
+  /** Crew climbing out of a hatch one after another: each runs `spawn` at its time. */
+  private queueExit(t: Tank, delaySec: number, spawn: () => void) {
+    this.crewExits.push({ at: this.world.time + delaySec, tank: t, spawn });
+  }
+
+  private updateCrewExits() {
+    for (let i = this.crewExits.length - 1; i >= 0; i--) {
+      const e = this.crewExits[i];
+      if (e.at > this.world.time) continue;
+      this.crewExits.splice(i, 1);
+      e.spawn();
+    }
   }
 
   private campOf(team: 0 | 1): CampData | undefined {
@@ -631,7 +648,8 @@ export class Game {
       for (let k = 0; k < g.count; k++) {
         const i = count[g.team]++;
         const post = new THREE.Vector3(g.x + (k - (g.count - 1) / 2) * 3, 0, g.z);
-        const role = roles[i % roles.length];
+        const role: RoleId = g.role ?? roles[i % roles.length];
+        const sniper = role === "sniper";
         const make = (at: THREE.Vector3) =>
           new Soldier(this.world, this.combat, {
             nation,
@@ -640,13 +658,20 @@ export class Game {
             team: g.team,
             position: at,
             yaw: camp?.yaw ?? g.yaw,
-            label: `${side} ${role === "heavy" ? "machine gunner" : role === "recon" ? "marksman" : "rifleman"}`,
+            label: `${side} ${sniper ? "sniper" : role === "heavy" ? "machine gunner" : role === "recon" ? "marksman" : "rifleman"}`,
           });
-        const start = camp ? campSpawnPoint(camp, i, "infantry") : post;
+        // Snipers start in their hide on the hill, already camouflaged; the rest march from camp.
+        post.y = this.world.terrainHeight(post.x, post.z);
+        const start = sniper ? post.clone().setY(post.y + 0.6) : camp ? campSpawnPoint(camp, i, "infantry") : post;
         const respawn = camp
           ? { make: () => make(campSpawnPoint(camp, i, "infantry")), post, delaySec: BALANCE.battle.garrisonRespawnSec }
           : undefined;
-        into.add(make(start), null, post, camp ? "rush" : "hold", respawn);
+        const first = make(start);
+        if (sniper) {
+          first.setCamo({ face: 1, leaves: 1, net: 1 });
+          first.forceStance("prone");
+        }
+        into.add(first, null, post, camp && !sniper ? "rush" : "hold", respawn);
       }
     }
   }
@@ -886,7 +911,7 @@ export class Game {
     if (mg) soldier.addCarriedWeapon(mg.def, mg.rounds);
     const right = new THREE.Vector3(Math.cos(t.hullYaw), 0, -Math.sin(t.hullYaw));
     const back = new THREE.Vector3(Math.sin(t.hullYaw), 0, Math.cos(t.hullYaw));
-    crew.forEach((c, i) => {
+    crew.forEach((c, i) => this.queueExit(t, (i + 1) * BALANCE.tank.crewExitIntervalSec, () => {
       const side = i % 2 === 0 ? 1 : -1;
       const pos = t.position
         .clone()
@@ -905,7 +930,8 @@ export class Game {
       this.hookSoldier(s);
       this.squad.addMember(s);
       this.crewOrigin.set(s, { tank: t, role: c.role });
-    });
+      useGameStore.getState().pushFeed(`${CREW_NAMES[c.role]} is out`);
+    }));
     useGameStore
       .getState()
       .pushFeed(`Bailed out of the ${t.def.name}${crew.length ? ` with ${crew.length} crew` : ""}${mg ? ` · carrying the ${mg.def.name} (${mg.rounds} rds)` : ""}`);
@@ -1219,6 +1245,7 @@ export class Game {
         this.redeploying = false;
         for (const s of this.tanks) if (s.tank.occupant) s.tank.dismount();
         // Crew who joined from a tank go; the squad comes back as it was picked.
+        this.crewExits.length = 0;
         for (const s of this.squad.trimToBase()) s.dispose();
         this.crewOrigin.clear();
         // The player's own tank is replaced at the depot when the squad redeploys.
@@ -1253,6 +1280,7 @@ export class Game {
     this.hostiles.update(dt);
     this.allies.update(dt);
     this.spotting.update(dt, this.spotters());
+    this.updateCrewExits();
     if (useGameStore.getState().selection.deployAs === "sniper") {
       const spotter = this.squad.members.find((m) => m.role.id === "spotter" && m !== this.player) ?? null;
       this.sniper.update(dt, this.player, spotter, this.rig.yaw);
@@ -1264,7 +1292,7 @@ export class Game {
       // A commander killed in the hatch: a crewman moves up, or the tank is left empty.
       if (t.occupant && !t.occupant.isAlive() && !(t === ptank && this.promoteCrew(t))) t.dismount();
       // Knocked out, or an enemy tank emptied by a forced hatch whose crew are all down.
-      const emptied = !!slot.brain && t.alive && t.abandoned && !t.occupant && this.hostiles.aliveFrom(t) === 0;
+      const emptied = !!slot.brain && t.alive && t.abandoned && !t.occupant && this.hostiles.aliveFrom(t) === 0 && !this.crewExits.some((e) => e.tank === t);
       if (!t.alive || emptied) {
         if (slot.respawnIn <= 0) slot.respawnIn = slot.brain ? BALANCE.tank.enemyRespawnSec : BALANCE.tank.targetRespawnSec;
         slot.respawnIn -= dt;
