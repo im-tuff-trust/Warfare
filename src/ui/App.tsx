@@ -18,7 +18,7 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
       ["R · wheel", "Reload · weapon"],
       ["H · B", "Medkit · binoculars"],
       ["V · tap Shift", "1st/3rd person · shift lock"],
-      ["E", "Enter tank / plane"],
+      ["E · Y", "Enter vehicle · call rescue heli"],
     ],
   },
   {
@@ -46,6 +46,18 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
     ],
   },
   {
+    id: "heli",
+    name: "Heli",
+    keys: [
+      ["W/S · A/D", "Forward/back · sideways"],
+      ["Space · C", "Climb · descend"],
+      ["Mouse", "Look (the pilot turns to it)"],
+      ["1 · 2 · 3", "Pilot · co-pilot · door gunner"],
+      ["LMB", "Nose gun / door gun"],
+      ["G · E", "Drop troops · get out (landed)"],
+    ],
+  },
+  {
     id: "plane",
     name: "Plane",
     keys: [
@@ -61,7 +73,8 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
 
 function Controls() {
   const mode = useGameStore((s) => s.hud.mode);
-  const [tab, setTab] = useState(mode === "tank" ? "tank" : mode === "plane" ? "plane" : "foot");
+  const inHeli = useGameStore((s) => !!s.hud.heli);
+  const [tab, setTab] = useState(inHeli ? "heli" : mode === "tank" ? "tank" : mode === "plane" ? "plane" : "foot");
   const g = CONTROL_GROUPS.find((x) => x.id === tab) ?? CONTROL_GROUPS[0];
   return (
     <div className="controls">

@@ -30,7 +30,8 @@ export type Action =
   | "orderRush"
   | "hatch"
   | "repair"
-  | "pause";
+  | "pause"
+  | "rescue";
 
 /** Default key bindings, as KeyboardEvent.code values. */
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
@@ -65,4 +66,5 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   orderRush: ["F5"],
   hatch: ["KeyX"],
   pause: ["Escape", "KeyP"],
+  rescue: ["KeyY"],
 };

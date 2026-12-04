@@ -391,6 +391,28 @@ export const BALANCE = {
     /** Double-tap C within this to drop prone. */
     doubleTapSec: 0.35,
   },
+  /** Helicopters (deploy option, rescue). */
+  heli: {
+    accel: 9,
+    rotorHealth: 320,
+    tailHealth: 220,
+    cockpitHealth: 400,
+    /** Falling speed when out of control (m/s), and touchdown speeds. */
+    lostFallMs: 14,
+    crashSpeedMs: 9,
+    hardLandingMs: 4,
+    ceilingM: 600,
+    /** Drop the passengers: parachutes above this height, hop out below the low one. */
+    paraMinAltM: 45,
+    hopMaxAltM: 4,
+    dropIntervalSec: 0.6,
+    /** Rescue call: cooldown, cruise height, how close you must be to climb aboard. */
+    rescueCooldownSec: 120,
+    rescueAltM: 70,
+    boardRadiusM: 7,
+    /** The rescue helicopter waits this long on the ground for you. */
+    rescueWaitSec: 45,
+  },
   /** Rivers and ponds. */
   water: {
     /** Above this depth (m) you're swimming: no weapons, slow, tiring. */

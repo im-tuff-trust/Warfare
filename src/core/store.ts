@@ -34,7 +34,7 @@ export interface SquadSlotSelection {
   fireMode: FireMode;
 }
 
-export type DeployAs = "infantry" | "tank" | "plane" | "para" | "glider" | "sniper";
+export type DeployAs = "infantry" | "tank" | "plane" | "para" | "glider" | "sniper" | "heli";
 
 /** Default paratrooper drop zone: open fields east of the start line. */
 export const DEFAULT_DROP_ZONE: [number, number] = [160, 40];
@@ -53,6 +53,22 @@ export interface Selection {
   sniperNest: number;
   /** Camouflage you put on before going out (0..1 each). */
   camo: CamoState;
+  /** Helicopter: carry a squad of paratroopers in the back. */
+  heliParas: boolean;
+}
+
+export interface HeliHud {
+  name: string;
+  seat: string;
+  speedKmh: number;
+  altM: number;
+  climb: number;
+  health: number;
+  rotor: number;
+  passengers: number;
+  ammo: string | null;
+  lost: boolean;
+  rescue: boolean;
 }
 
 export interface CamoState {
@@ -111,6 +127,8 @@ export interface HudState {
   /** Breath left (0..1) when it's being used up, else null; and whether you're in water. */
   breath: number | null;
   water: "wade" | "swim" | null;
+  /** In a helicopter: what the seat shows. */
+  heli: HeliHud | null;
   /** Sniper-team target marks on screen (fractions of the viewport), with range. */
   marks: { x: number; y: number; dist: number; by: "spotter" | "you"; tank: boolean }[];
   spreadDeg: number;
@@ -295,7 +313,7 @@ export const DEFAULT_SQUAD: SquadSlotSelection[] = [
   { role: "heavy", fireMode: "semi" },
 ];
 
-const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 } };
+const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true };
 
 const defaultHud: HudState = {
   health: 100,
@@ -313,6 +331,7 @@ const defaultHud: HudState = {
   shiftLock: true,
   breath: null,
   water: null,
+  heli: null,
   marks: [],
   spreadDeg: 0,
   medkits: 1,
@@ -391,12 +410,12 @@ function sanitizeSelection(s: Selection): Selection {
     return { role: v.role, fireMode: v.fireMode };
   });
   const nations = ["germany", "ussr", "uk", "france", "usa"];
-  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" || s.deployAs === "para" || s.deployAs === "glider" || s.deployAs === "sniper" ? s.deployAs : "infantry";
+  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" || s.deployAs === "para" || s.deployAs === "glider" || s.deployAs === "sniper" || s.deployAs === "heli" ? s.deployAs : "infantry";
   const dz = Array.isArray(s.dropZone) && s.dropZone.length === 2 && s.dropZone.every((v) => Number.isFinite(v)) ? s.dropZone : DEFAULT_DROP_ZONE;
   const c01 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
   const camo = { face: c01(s.camo?.face), leaves: c01(s.camo?.leaves), net: c01(s.camo?.net) };
   const sniperNest = Number.isInteger(s.sniperNest) && s.sniperNest >= 0 && s.sniperNest < 32 ? s.sniperNest : 0;
-  return { nation: nations.includes(s.nation) ? s.nation : "usa", deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo };
+  return { nation: nations.includes(s.nation) ? s.nation : "usa", deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false };
 }
 
 let nextId = 1;

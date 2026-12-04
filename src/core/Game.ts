@@ -7,6 +7,8 @@ import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType }
 import { buildMap, fetchMap } from "../maps/loader";
 import { campExitRoute, campSpawnPoint, type CampData } from "../maps/camp";
 import { SniperTeam } from "../systems/sniperTeam";
+import { HeliOps } from "../systems/heliOps";
+import { emptyHeliIntent, type HeliIntent } from "../systems/helicopter";
 import { TankBrain } from "../ai/tankAI";
 import { Effects } from "../render/effects";
 import { SquadMarkers } from "../render/markers";
@@ -99,6 +101,8 @@ export class Game {
   private tankIntent: TankIntent = emptyTankIntent();
   private bailHeld = 0;
   private spotting!: Spotting;
+  /** Helicopters: the player's (deploy option) and the rescue call. */
+  private heliOps!: HeliOps;
   /** Tank crews still to climb out (one at a time). */
   private crewExits: { at: number; tank: Tank; spawn: () => void }[] = [];
   /** Sniper team (deploy option): marks, spotter callouts. */
@@ -222,7 +226,22 @@ export class Game {
       }
     }
     // Deploying as a tank: just the commander, who starts in the hatch (the crew are part of the tank).
-    const loadouts = sniping
+    // Helicopter: pilot, co-pilot, door gunner (+ paratroopers in the back), on the camp helipad.
+    const heliDeploy = sel.deployAs === "heli";
+    const homeCamp = map.camps?.find((c) => c.team === 0);
+    const pad = { pos: new THREE.Vector3((homeCamp?.x ?? 0) + 45, 0, (homeCamp?.z ?? 0) + 15), yaw: homeCamp?.yaw ?? 0 };
+    if (heliDeploy) {
+      this.spawn.pos.copy(pad.pos).setY(0.3);
+      this.spawn.yaw = pad.yaw;
+    }
+    const loadouts = heliDeploy
+      ? [
+          { role: "pilot" as const, fireMode: "semi" as const },
+          { role: "pilot" as const, fireMode: "semi" as const },
+          { role: "heavy" as const, fireMode: "auto" as const },
+          ...(sel.heliParas ? sel.squad.slice(0, 4) : []),
+        ]
+      : sniping
       ? [{ role: "sniper" as const, fireMode: "semi" as const }, ...(sel.sniperTeam === 2 ? [{ role: "spotter" as const, fireMode: "auto" as const }] : [])]
       : sel.deployAs === "tank"
         ? [{ role: "crew" as const, fireMode: "semi" as const }]
@@ -235,6 +254,9 @@ export class Game {
     for (const m of this.squad.members) this.hookSoldier(m);
     // Camouflage put on in the deploy menu (sniper team).
     if (sniping) for (const m of this.squad.members) m.setCamo(sel.camo);
+    this.heliOps = new HeliOps(this.world, this.combat, this.effects, pad);
+    this.heliOps.feed = (t) => useGameStore.getState().pushFeed(t);
+    if (heliDeploy) this.heliOps.deploy(sel.nation, 0, this.squad.members);
     this.sniper = new SniperTeam(this.world);
     this.sniper.onCallout = (s, text) => this.callout(s, text);
     this.rig.yaw = this.spawn.yaw;
@@ -531,6 +553,18 @@ export class Game {
         this.rig.shiftLock = !this.rig.shiftLock;
         useGameStore.getState().pushFeed(this.rig.shiftLock ? "Shift lock ON — over the shoulder, you face where you look" : "Shift lock OFF — free camera, you face where you run");
       }
+    }
+    // Helicopters: E in/out (landed), G drops the paratroopers, Y calls a rescue helicopter.
+    const myHeli = this.heliOps.heliOf(this.player);
+    if (!tank && inp.pressedThisFrame("interact") && this.player.isAlive() && this.heliOps.toggleBoard(this.player)) return;
+    if (myHeli && inp.pressedThisFrame("grenade")) this.heliOps.dropPassengers(this.world.time);
+    if (inp.pressedThisFrame("rescue") && this.player.isAlive()) this.heliOps.callRescue(this.player, this.world.time, this.player.nation.id);
+    if (myHeli) {
+      // 1–6 switch seats (pilot, co-pilot, door gunner, then the men in the back).
+      SOLDIER_KEYS.forEach((key, i) => {
+        if (inp.pressedThisFrame(key)) this.switchTo(i);
+      });
+      return;
     }
     // Enter a friendly tank or plane (works for a lone pilot too).
     if (!tank && inp.pressedThisFrame("interact") && this.player.isAlive()) {
@@ -1123,6 +1157,29 @@ export class Game {
     return inp.isDown("moveForward") || inp.isDown("moveBack") || inp.isDown("moveLeft") || inp.isDown("moveRight");
   }
 
+  /** Helicopter seat controls: pilot flies (W/S A/D, Space/C up/down, turns toward where you look); gunners fire LMB. */
+  private buildHeliIntent(): HeliIntent {
+    const i = emptyHeliIntent();
+    const h = this.heliOps.heliOf(this.player);
+    const inp = this.input;
+    if (!h || useGameStore.getState().paused) return i;
+    const seat = h.seatOf(this.player);
+    const lmb = inp.mouseDown(0);
+    if (seat === "pilot") {
+      i.forward = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
+      i.strafe = (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
+      i.climb = (inp.isDown("jump") ? 1 : 0) - (inp.isDown("crouch") ? 1 : 0);
+      let d = this.rig.yaw - h.yaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      i.yaw = THREE.MathUtils.clamp(d * 2.5, -1, 1);
+    } else if (seat === "copilot") i.fireNose = lmb;
+    else if (seat === "gunner") {
+      i.fireDoor = lmb;
+      i.doorDir = this.camera.getWorldDirection(new THREE.Vector3());
+    }
+    return i;
+  }
+
   private buildIntent(): SoldierIntent {
     const i = this.intent;
     const inp = this.input;
@@ -1234,6 +1291,7 @@ export class Game {
         this.player.update(dt, this.buildIntent());
       }
       this.squad.updateAI(dt);
+      this.heliOps.tick(dt, this.world.time, this.player, this.squad.members, this.heliOps.heliOf(this.player) ? this.buildHeliIntent() : null);
       const camp = this.campOf(0);
       if (camp) {
         const back = this.squad.reinforce(dt, (i) => campSpawnPoint(camp, i, "infantry"), camp.yaw, BALANCE.battle.memberRespawnSec);
@@ -1259,6 +1317,8 @@ export class Game {
         if (useGameStore.getState().selection.deployAs === "para") this.boardTransport();
         this.clearGlider();
         if (useGameStore.getState().selection.deployAs === "glider") this.boardGlider();
+        this.heliOps.clear();
+        if (useGameStore.getState().selection.deployAs === "heli") this.heliOps.deploy(useGameStore.getState().selection.nation, 0, this.squad.members);
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
         this.lastHealth = this.player.health.health;
@@ -1349,6 +1409,26 @@ export class Game {
       this.air.updateCamera(dt, plane, scheme);
       this.camera.updateMatrixWorld();
       this.gunScreen = null;
+    } else if (this.heliOps.heliOf(p)) {
+      // Helicopter: chase camera (pilot, co-pilot, passengers), door view for the gunner.
+      const h = this.heliOps.heliOf(p)!;
+      const seat = h.seatOf(p);
+      const dir = new THREE.Vector3(-Math.sin(this.rig.yaw) * Math.cos(this.rig.pitch), Math.sin(this.rig.pitch), -Math.cos(this.rig.yaw) * Math.cos(this.rig.pitch));
+      if (seat === "gunner") {
+        const at = h.seatPoint("door", new THREE.Vector3()).add(new THREE.Vector3(0, 0.35, 0));
+        this.camera.position.copy(at).addScaledVector(dir, -0.6);
+        this.camera.lookAt(at.clone().addScaledVector(dir, 10));
+      } else {
+        const c = h.centre(new THREE.Vector3());
+        const back = 15 + h.def.lengthM * 0.4;
+        const pos = c.clone().addScaledVector(dir, -back).add(new THREE.Vector3(0, 3.5, 0));
+        pos.y = Math.max(pos.y, this.world.terrainHeight(pos.x, pos.z) + 1);
+        this.camera.position.copy(pos);
+        this.camera.lookAt(c.clone().addScaledVector(dir, 20).add(new THREE.Vector3(0, 1.5, 0)));
+      }
+      this.rig.setZoom(1);
+      this.camera.updateMatrixWorld();
+      this.gunScreen = null;
     } else if (tank) {
       const cupola = tank.model.cupola.getWorldPosition(new THREE.Vector3());
       this.tankRig.update(dt, {
@@ -1375,7 +1455,7 @@ export class Game {
       this.gunScreen = null;
     }
 
-    const firstPerson = !tank && !plane && !this.rig.thirdPerson;
+    const firstPerson = !tank && !plane && !this.rig.thirdPerson && !this.heliOps.heliOf(p);
     for (const m of this.squad.members) if (!m.vehicle) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
     SoldierModel.tickAll(dt, this.camera.position);
     this.viewModel.setNation(p.nation);
@@ -1432,7 +1512,7 @@ export class Game {
       store.setPlaneHud(plane ? this.air.hud(plane, scheme) : null);
       store.setSquadHud(this.squadHud());
       store.setMinimap(this.minimap());
-      store.setHud({ marks: this.screenMarks() });
+      store.setHud({ marks: this.screenMarks(), heli: this.heliOps.hud(p) });
     }
   }
 

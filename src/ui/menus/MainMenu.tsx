@@ -1,3 +1,4 @@
+import { BALANCE } from "../../config/balance";
 import { NATIONS, NATION_IDS } from "../../data/nations";
 import { ROLES, ROLE_IDS, resolveLoadout } from "../../data/roles";
 import { getWeapon } from "../../data/weapons";
@@ -15,6 +16,7 @@ const DEPLOY_OPTIONS = [
   { id: "para", name: "Paratroopers", sub: "Squad jumps from a transport", icon: "☂" },
   { id: "glider", name: "Glider landing", sub: "Fly the squad down in a glider", icon: "⟁" },
   { id: "sniper", name: "Sniper team", sub: "One or two men on the hills", icon: "⌖" },
+  { id: "heli", name: "Helicopter", sub: "Pilot, co-pilot, door gunner · troops", icon: "✇" },
 ] as const;
 
 function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) {
@@ -127,6 +129,20 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
           <h2>Hangar</h2>
           <Hangar />
           <FlightHelp />
+        </section>
+      )}
+
+      {selection.deployAs === "heli" && (
+        <section>
+          <h2>Helicopter</h2>
+          <label className="check">
+            <input type="checkbox" checked={selection.heliParas} onChange={(e) => updateSelection({ heliParas: e.target.checked })} /> Carry paratroopers in the back (3 men)
+          </label>
+          <p className="hint">
+            You start on the helipad by your camp. 1 pilot · 2 co-pilot (nose gun) · 3 door gunner — the other seats are flown and fought by your crew. Pilot: W/S A/D to
+            move, Space / C to climb and descend, look to turn. G drops the troops: by parachute above {BALANCE.heli.paraMinAltM} m, hopping out below {BALANCE.heli.hopMaxAltM} m.
+            On foot anywhere, Y calls a rescue helicopter.
+          </p>
         </section>
       )}
 

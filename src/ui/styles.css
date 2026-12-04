@@ -317,3 +317,8 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .control span { color: #cfc9ad; }
 .controls-foot { display: block; margin-top: 6px; color: #77735f; font-size: 11px; text-align: center; }
 .chip.water { border-color: #7ab8d8; color: #bfe0f0; }
+.heli-hud { position: absolute; right: 18px; bottom: 120px; display: flex; flex-direction: column; gap: 2px; align-items: flex-end; font-size: 13px; color: #e8e2c8; text-shadow: 0 1px 2px #000; }
+.heli-hud b { font-size: 15px; letter-spacing: 1px; }
+.heli-hud small { color: #b8b298; font-size: 11px; }
+.heli-hud .warn { color: #ff6a4a; font-weight: bold; }
+label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }

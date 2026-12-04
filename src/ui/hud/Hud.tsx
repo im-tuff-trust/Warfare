@@ -126,6 +126,28 @@ export function Hud() {
     <div className="hud">
       {hud.suppression > 0.05 && <div className="suppression" style={{ opacity: Math.min(1, hud.suppression * 1.3) }} />}
       {hud.damageFlash > 0 && <div className="damage-flash" style={{ opacity: hud.damageFlash * 0.6 }} />}
+      {hud.heli && (
+        <div className="heli-hud">
+          <b>{hud.heli.name}</b>
+          <span>
+            {hud.heli.rescue ? "RESCUE · passenger" : hud.heli.seat.toUpperCase()}
+            {hud.heli.ammo && ` · ${hud.heli.ammo}`}
+          </span>
+          <span>
+            {hud.heli.speedKmh} km/h · {hud.heli.altM} m · {hud.heli.climb > 0 ? "+" : ""}
+            {hud.heli.climb} m/s
+          </span>
+          <span>
+            Airframe {Math.round(hud.heli.health * 100)}% · rotor {Math.round(hud.heli.rotor * 100)}% · {hud.heli.passengers} aboard
+          </span>
+          {hud.heli.lost && <span className="warn">GOING DOWN</span>}
+          {!hud.heli.rescue && (
+            <small>
+              {hud.heli.seat === "pilot" ? "W/S A/D move · Space/C up/down · look to turn · " : "LMB fire · "}1/2/3 seats · G drop troops · E out (landed)
+            </small>
+          )}
+        </div>
+      )}
       {hud.marks.map((m, i) => (
         <div key={i} className={`spot-mark ${m.by}`} style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}>
           <span className="spot-diamond">{m.tank ? "▣" : "◆"}</span>

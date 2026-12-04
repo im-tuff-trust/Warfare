@@ -1,4 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
+import type { Helicopter } from "./helicopter";
 import * as THREE from "three";
 import { BALANCE } from "../config/balance";
 import { NATIONS, type NationDef, type NationId } from "../data/nations";
@@ -106,7 +107,7 @@ export class Soldier implements Damageable {
   /** Squad slot (1-based key) for display. */
   slot = 1;
   /** The vehicle this soldier is crewing, if any. */
-  vehicle: Tank | Plane | null = null;
+  vehicle: Tank | Plane | Helicopter | null = null;
   chute: ChuteState = "none";
   /** Self-applied camouflage (sniper prep): face paint, foliage, scrim net, each 0..1. */
   camo = { face: 0, leaves: 0, net: 0 };
@@ -596,7 +597,7 @@ export class Soldier implements Damageable {
     this.grounded = false;
   }
 
-  setVehicle(v: Tank | Plane | null, exitAt?: THREE.Vector3Like, yaw?: number) {
+  setVehicle(v: Tank | Plane | Helicopter | null, exitAt?: THREE.Vector3Like, yaw?: number) {
     this.vehicle = v;
     const on = v === null;
     this.collider.setEnabled(on && this.health.alive);

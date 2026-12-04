@@ -54,7 +54,7 @@ export class PlaneBrain {
       if (!d.isAircraft && !(chute && chute !== "none" && !vehicle)) continue;
       if (d.isAircraft) {
         const p = d as Plane;
-        if (p.state.onGround || p.lost) continue;
+        if (p.state?.onGround || p.lost) continue;
       }
       const dist = d.centre(c).distanceTo(me) * (d.isAircraft ? 1 : 1.3);
       if (dist < bestD) {
