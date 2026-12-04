@@ -6,6 +6,7 @@ import { NATIONS, NATION_IDS } from "../data/nations";
 import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType } from "../ai/tactics";
 import { buildMap, fetchMap } from "../maps/loader";
 import { campExitRoute, campSpawnPoint, type CampData } from "../maps/camp";
+import { SniperTeam } from "../systems/sniperTeam";
 import { TankBrain } from "../ai/tankAI";
 import { Effects } from "../render/effects";
 import { SquadMarkers } from "../render/markers";
@@ -31,7 +32,7 @@ import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
-import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
+import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type HudState, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
@@ -98,6 +99,9 @@ export class Game {
   private tankIntent: TankIntent = emptyTankIntent();
   private bailHeld = 0;
   private spotting!: Spotting;
+  /** Sniper team (deploy option): marks, spotter callouts. */
+  private sniper!: SniperTeam;
+
   /** Crewmen who left a tank, and which seat they came from (for re-crewing). */
   private crewOrigin = new Map<Soldier, { tank: Tank; role: CrewRole }>();
   /** Screen position of where the gun is pointing (commander view), for the HUD. */
@@ -203,9 +207,22 @@ export class Game {
       this.spawn.pos.set(...map.airstrip!.pilotSpawn.pos);
       this.spawn.yaw = map.airstrip!.pilotSpawn.yaw;
     }
+    // Sniper team: start at the chosen nest (on a hill), just the sniper and maybe a spotter.
+    const sniping = sel.deployAs === "sniper";
+    if (sniping) {
+      const nests = map.sniperNests ?? [];
+      const n = nests[Math.min(sel.sniperNest, nests.length - 1)];
+      if (n) {
+        let top = 0;
+        for (const [dx, dz] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]]) top = Math.max(top, this.world.terrainHeight(n.x + dx, n.z + dz));
+        this.spawn.pos.set(n.x, top + 0.6, n.z);
+        this.spawn.yaw = n.yaw;
+      }
+    }
     // Deploying as a tank: just the commander, who starts in the hatch (the crew are part of the tank).
-    const loadouts =
-      sel.deployAs === "tank"
+    const loadouts = sniping
+      ? [{ role: "sniper" as const, fireMode: "semi" as const }, ...(sel.sniperTeam === 2 ? [{ role: "spotter" as const, fireMode: "auto" as const }] : [])]
+      : sel.deployAs === "tank"
         ? [{ role: "crew" as const, fireMode: "semi" as const }]
         : flying
           ? [{ role: "pilot" as const, fireMode: "semi" as const }]
@@ -214,6 +231,10 @@ export class Game {
     this.hostiles = new Hostiles(this.world, cover);
     this.squad.onCallout = (s, text) => this.callout(s, text);
     for (const m of this.squad.members) this.hookSoldier(m);
+    // Camouflage put on in the deploy menu (sniper team).
+    if (sniping) for (const m of this.squad.members) m.setCamo(sel.camo);
+    this.sniper = new SniperTeam(this.world);
+    this.sniper.onCallout = (s, text) => this.callout(s, text);
     this.rig.yaw = this.spawn.yaw;
     this.lastHealth = this.player.health.health;
 
@@ -1086,6 +1107,11 @@ export class Game {
     i.jump = inp.wasPressed("jump");
     i.toggleCrouch = inp.wasPressed("crouch");
     i.toggleProne = inp.wasPressed("prone");
+    // C twice in quick succession: lie down (the first tap crouched; from a crouch this goes prone).
+    if (i.toggleCrouch && inp.doubleTapped("crouch", BALANCE.sniper.doubleTapSec)) {
+      i.toggleCrouch = this.player.stance === "stand";
+      i.toggleProne = this.player.stance !== "prone";
+    }
     i.aim = inp.mouseDown(2) && !wheelOpen;
     i.trigger = (inp.mouseDown(0) || inp.mousePressed(0)) && !wheelOpen;
     i.reload = inp.wasPressed("reload");
@@ -1227,6 +1253,10 @@ export class Game {
     this.hostiles.update(dt);
     this.allies.update(dt);
     this.spotting.update(dt, this.spotters());
+    if (useGameStore.getState().selection.deployAs === "sniper") {
+      const spotter = this.squad.members.find((m) => m.role.id === "spotter" && m !== this.player) ?? null;
+      this.sniper.update(dt, this.player, spotter, this.rig.yaw);
+    }
     const idle = emptyTankIntent();
     for (const slot of this.tanks) {
       const t = slot.tank;
@@ -1374,6 +1404,7 @@ export class Game {
       store.setPlaneHud(plane ? this.air.hud(plane, scheme) : null);
       store.setSquadHud(this.squadHud());
       store.setMinimap(this.minimap());
+      store.setHud({ marks: this.screenMarks() });
     }
   }
 
@@ -1398,6 +1429,21 @@ export class Game {
   }
 
   /** Everyone who can spot for the team: squad members on foot and the player's tank commander. */
+  /** Sniper-team marks projected to the screen (those in front of the camera). */
+  private screenMarks(): HudState["marks"] {
+    const out: HudState["marks"] = [];
+    const v = new THREE.Vector3();
+    for (const m of this.sniper.marks) {
+      m.target.centre(v);
+      v.y += m.target.isVehicle ? 2 : 1.1;
+      const dist = Math.round(v.distanceTo(this.camera.position));
+      v.project(this.camera);
+      if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
+      out.push({ x: (v.x + 1) / 2, y: (1 - v.y) / 2, dist, by: m.by, tank: !!m.target.isVehicle });
+    }
+    return out;
+  }
+
   private spotters(): Spotter[] {
     const S = BALANCE.spotting;
     const out: Spotter[] = [];
@@ -1445,6 +1491,7 @@ export class Game {
     for (const m of this.squad.members) if (m.isAlive() && m !== p && !m.vehicle) add(m.position, "squad");
     for (const a of this.allies.all()) if (a.isAlive()) add(a.position, "ally");
     const c = new THREE.Vector3();
+    for (const m of this.sniper.marks) add(m.target.centre(c), m.target.isVehicle ? "enemyTank" : "enemy");
     for (const d of this.spotting.spotted()) add(d.centre(c), d.isAircraft ? "enemyPlane" : d.isVehicle ? "enemyTank" : "enemy");
     items.push({ x: 0, y: 0, kind: "self" });
     return { offline: false, radiusM: R, items };

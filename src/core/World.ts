@@ -126,6 +126,8 @@ export class World {
   private hitboxes = new Map<number, HitboxRef>();
   private damageables = new Set<Damageable>();
   time = 0;
+  /** Ground height at (x, z): 0 on the flat, more on hills (set by the map loader). */
+  terrainHeight: (x: number, z: number) => number = () => 0;
   /** Landing hazards for paratroopers (README §6.1). */
   hazards: { trees: { x: number; z: number; r: number; h: number }[]; water: { x: number; z: number; r: number }[] } = { trees: [], water: [] };
 

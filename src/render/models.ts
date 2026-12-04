@@ -1,3 +1,4 @@
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import type { Stance } from "../core/store";
 import type { NationDef, NationId } from "../data/nations";
@@ -54,6 +55,9 @@ export class SoldierModel {
   private body = new THREE.Group();
   private spine = new THREE.Group();
   private neck = new THREE.Group();
+  private head!: THREE.Group;
+  private skinMesh!: THREE.Mesh;
+  private camoGroup: THREE.Group | null = null;
   private thigh: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
   private knee: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
   private ankle: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
@@ -133,9 +137,10 @@ export class SoldierModel {
     const head = new THREE.Group();
     head.position.y = 0.12;
     this.neck.add(head);
-    mesh(H.skin, skin, head);
+    this.skinMesh = mesh(H.skin, skin, head);
     mesh(H.dark, dark, head);
     mesh(headgearGeometry(fit.headgear), fit.headgear === "netted" ? mat(0x4a5233, 0.95) : helmetMat, head);
+    this.head = head;
 
     for (const i of [0, 1] as const) {
       const side = i === 0 ? -1 : 1;
@@ -224,6 +229,58 @@ export class SoldierModel {
 
   setStance(stance: Stance) {
     this.stance = stance;
+  }
+
+  /**
+   * Self-applied camouflage: face paint darkens the skin, foliage sprigs stuck in the helmet and
+   * webbing, a scrim net of hessian strips over the shoulders.
+   */
+  setCamo(c: { face: number; leaves: number; net: number }, nation: string) {
+    void nation;
+    const skin = this.skinMesh.material as THREE.MeshStandardMaterial;
+    const painted = mat(new THREE.Color(skin.color).lerp(new THREE.Color(0x343a22), Math.min(0.8, c.face * 0.8)).getHex(), 0.9);
+    if (c.face > 0) this.skinMesh.material = painted;
+    if (this.camoGroup) {
+      this.camoGroup.parent?.remove(this.camoGroup);
+      this.camoGroup = null;
+    }
+    if (c.leaves <= 0 && c.net <= 0) return;
+    const g = new THREE.Group();
+    this.camoGroup = g;
+    const leafGeo = camoLeafGeometry();
+    const greens = [0x3f5a26, 0x556b2f, 0x6b7a35, 0x4a4a22];
+    let seed = 7;
+    const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // Sprigs on the helmet.
+    const nHead = Math.round(c.leaves * 10);
+    for (let i = 0; i < nHead; i++) {
+      const m = new THREE.Mesh(leafGeo, leafMat(greens[i % greens.length]));
+      const a = r() * Math.PI * 2;
+      m.position.set(Math.cos(a) * 0.12, 0.12 + r() * 0.05, Math.sin(a) * 0.12);
+      m.rotation.set(-0.6 + r() * 1.2, a, r() - 0.5);
+      m.scale.setScalar(0.8 + r() * 0.6);
+      this.head.add(m);
+      m.userData.camo = true;
+    }
+    // Sprigs in the webbing on the back and shoulders.
+    const nBody = Math.round(c.leaves * 16);
+    for (let i = 0; i < nBody; i++) {
+      const m = new THREE.Mesh(leafGeo, leafMat(greens[(i + 1) % greens.length]));
+      m.position.set((r() - 0.5) * 0.36, 0.15 + r() * 0.35, 0.1 + r() * 0.06);
+      m.rotation.set(r() - 0.5, r() * 6, r() - 0.5);
+      m.scale.setScalar(0.9 + r() * 0.7);
+      g.add(m);
+    }
+    // Scrim net: hessian strips hanging over the shoulders.
+    const nNet = Math.round(c.net * 18);
+    for (let i = 0; i < nNet; i++) {
+      const strip = new THREE.Mesh(scrimGeometry(), leafMat(r() < 0.5 ? 0x7a6a45 : 0x5a5236));
+      const a = (i / Math.max(1, nNet)) * Math.PI * 2;
+      strip.position.set(Math.cos(a) * 0.2, 0.5, Math.sin(a) * 0.13);
+      strip.rotation.set(Math.sin(a) * 0.4, a, Math.cos(a) * 0.4);
+      g.add(strip);
+    }
+    this.spine.add(g);
   }
 
   setWeaponClass(cls: WeaponClass, scoped = false) {
@@ -618,4 +675,29 @@ export class ViewModel {
       arm.quaternion.setFromUnitVectors(Z_AXIS, elbows[i].clone().sub(p).normalize());
     });
   }
+}
+
+let leafGeo: THREE.BufferGeometry | null = null;
+/** A small sprig of leaves: three crossed leaf blades. */
+function camoLeafGeometry(): THREE.BufferGeometry {
+  if (leafGeo) return leafGeo;
+  const parts: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 3; k++) {
+    const leaf = new THREE.PlaneGeometry(0.05, 0.13).translate(0, 0.06, 0).rotateY((k * Math.PI) / 3).rotateZ((k - 1) * 0.35);
+    parts.push(leaf.toNonIndexed());
+  }
+  leafGeo = mergeGeometries(parts)!;
+  return leafGeo;
+}
+
+let scrimGeo: THREE.BufferGeometry | null = null;
+function scrimGeometry(): THREE.BufferGeometry {
+  return (scrimGeo ??= new THREE.PlaneGeometry(0.04, 0.32).translate(0, -0.16, 0));
+}
+
+const leafMats = new Map<number, THREE.MeshStandardMaterial>();
+function leafMat(c: number): THREE.MeshStandardMaterial {
+  let m = leafMats.get(c);
+  if (!m) leafMats.set(c, (m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, side: THREE.DoubleSide })));
+  return m;
 }

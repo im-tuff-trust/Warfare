@@ -4,7 +4,7 @@ import { GROUPS, type Damageable, type World } from "../core/World";
 import { ballisticDropAngle } from "../systems/ballistics";
 import { emptyTankIntent, type Tank, type TankIntent } from "../systems/tank";
 import { angleDiff, yawTo } from "./tactics";
-import { isMounted } from "./squadAI";
+import { concealmentOf, isMounted } from "./squadAI";
 
 const DEG = Math.PI / 180;
 const rand = ([a, b]: readonly number[]) => a + Math.random() * (b - a);
@@ -94,7 +94,7 @@ export class TankBrain {
       if (d === t || d.team === t.team || !d.isAlive() || d.isAircraft) continue;
       // Soldiers riding in something are the vehicle's problem.
       if (!d.isVehicle && isMounted(d)) continue;
-      const range = d.isVehicle ? T.armorRangeM : T.infantryRangeM;
+      const range = d.isVehicle ? T.armorRangeM : T.infantryRangeM * concealmentOf(d);
       if (d.aimPoint) d.aimPoint(c);
       else d.centre(c);
       const dist = c.distanceTo(eye);

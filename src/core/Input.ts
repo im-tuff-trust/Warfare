@@ -88,6 +88,14 @@ export class Input {
   }
 
   private downAt = new Map<string, number>();
+  private prevDownAt = new Map<string, number>();
+
+  /** Pressed this tick, and the press before it came less than `maxSec` earlier (timed from the key events). */
+  doubleTapped(action: Action, maxSec: number): boolean {
+    for (const code of DEFAULT_BINDINGS[action])
+      if (this.pressedEdges.has(code) && (this.downAt.get(code) ?? 0) - (this.prevDownAt.get(code) ?? -1e9) < maxSec * 1000) return true;
+    return false;
+  }
   private heldMs = new Map<string, number>();
 
   /** Released this frame after being held for less than `maxSec` (a tap), timed from the key events. */
@@ -146,6 +154,7 @@ export class Input {
     if (!this.keys.has(e.code)) {
       this.pressedEdges.add(e.code);
       this.framePressed.add(e.code);
+      this.prevDownAt.set(e.code, this.downAt.get(e.code) ?? -1e9);
       this.downAt.set(e.code, e.timeStamp);
     }
     this.keys.add(e.code);

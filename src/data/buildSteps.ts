@@ -14,7 +14,20 @@ export type BuildStep =
   /** Hold the torch and trace along the seam. */
   | { kind: "weld"; label: string }
   /** Click each marked spot to put something there. */
-  | { kind: "place"; label: string; count: number; item: string };
+  | { kind: "place"; label: string; count: number; item: string }
+  /** Camouflage: smear face paint over the face (coverage counts). */
+  | { kind: "facepaint"; label: string }
+  /** Camouflage: drag sprigs from the pile into the helmet net and webbing. */
+  | { kind: "leaves"; label: string; count: number }
+  /** Camouflage: pull hessian strips through the scrim net. */
+  | { kind: "net"; label: string; count: number };
+
+/** Getting ready to snipe: face paint, foliage, scrim net. */
+export const CAMO_STEPS: BuildStep[] = [
+  { kind: "facepaint", label: "Paint your face: darken the forehead, nose, cheeks and chin" },
+  { kind: "leaves", label: "Stick foliage in your helmet net and webbing", count: 8 },
+  { kind: "net", label: "Pull hessian strips through the scrim net over your shoulders", count: 6 },
+];
 
 const hoist = (label: string): BuildStep => ({ kind: "hoist", label });
 const bolts = (label: string, count: number): BuildStep => ({ kind: "bolts", label, count });

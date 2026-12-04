@@ -1,7 +1,7 @@
 import { NATIONS, type NationId, type NationWeaponSet } from "./nations";
 import type { FireMode } from "./weapons";
 
-export type RoleId = "recon" | "heavy" | "light" | "regular" | "crew" | "pilot";
+export type RoleId = "recon" | "heavy" | "light" | "regular" | "crew" | "pilot" | "sniper" | "spotter";
 
 /**
  * How a role picks a weapon from its nation's weapon set.
@@ -114,6 +114,34 @@ export const ROLES: Record<RoleId, SoldierRoleDef> = {
     suppressionMult: 1.0,
     weapons: { semi: { primary: ["pistol"] }, auto: { primary: ["pistol"] } },
     equipment: {},
+  },
+  sniper: {
+    id: "sniper",
+    name: "Sniper",
+    description: "Sniper team marksman: high-power scope (scope 2), binoculars, sees far.",
+    moveSpeedMult: 0.95,
+    sprintMult: 1.0,
+    staminaMult: 1.0,
+    health: 85,
+    spotRangeMult: 1.6,
+    suppressionMult: 1.0,
+    // DESIGN-NOTE: no separate sniper rifle data: the nation's semi rifle with a stronger scope
+    // (equipment scope 2 = BALANCE.weapons.sniperScopeZoom) and a steadier hold when prone.
+    weapons: { semi: { primary: ["semiRifle"] }, auto: { primary: ["semiRifle"] } },
+    equipment: { scope: 2, binoculars: 1, grenade: 1, medkit: 1 },
+  },
+  spotter: {
+    id: "spotter",
+    name: "Spotter",
+    description: "Sniper team's second: watches through binoculars and calls out targets; SMG for close defence.",
+    moveSpeedMult: 1.0,
+    sprintMult: 1.0,
+    staminaMult: 1.0,
+    health: 90,
+    spotRangeMult: 2.2,
+    suppressionMult: 1.0,
+    weapons: { semi: { primary: ["smg", "semiRifle"] }, auto: { primary: ["smg", "semiRifle"] } },
+    equipment: { binoculars: 1, grenade: 2, smoke: 1, medkit: 1 },
   },
 };
 

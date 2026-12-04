@@ -99,6 +99,8 @@ export const BALANCE = {
     recoilRecoverPerSec: 6.0,
     recoilYawJitter: 0.35,
     scopeZoom: 4.0,
+    /** Sniper role's high-power scope. */
+    sniperScopeZoom: 7.0,
     rocketGravityMult: 0.35,
     rocketMaxLifeSec: 6,
     /** Suppression gained per near-miss bullet within this radius. */
@@ -367,6 +369,38 @@ export const BALANCE = {
     buttonedSpotMult: 0.4,
   },
 
+  /** Sniper team (deploy option). */
+  sniper: {
+    /** Marks stay on screen this long. */
+    markSec: 25,
+    /** Spotter: how far he can pick targets out with binoculars, and how often he calls one. */
+    spotterRangeM: 750,
+    scanSec: 3.5,
+    /** Don't call the same target again within this. */
+    recallSec: 30,
+    /** Holding the binoculars / scope on a target this long (within this cone) marks it. */
+    glassHoldSec: 0.6,
+    glassConeDeg: 1.5,
+    markRangeM: 1200,
+    /** Double-tap C within this to drop prone. */
+    doubleTapSec: 0.35,
+  },
+  /** Concealment (sniper camouflage): multipliers on enemy detection range. */
+  camouflage: {
+    proneMult: 0.65,
+    crouchMult: 0.85,
+    faceWeight: 0.2,
+    leavesWeight: 0.5,
+    netWeight: 0.3,
+    /** Full camouflage cuts detection range by this fraction. */
+    maxCut: 0.6,
+    /** Moving this fast (m/s) cancels concealment entirely. */
+    movingFullSpeed: 4,
+    shotRevealSec: 3,
+    shotRevealMult: 0.9,
+    /** Face paint coverage that counts as a full job. */
+    faceGoal: 0.7,
+  },
   spotting: {
     intervalSec: 0.5,
     rangeM: 160,

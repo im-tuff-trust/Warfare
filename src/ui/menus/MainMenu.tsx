@@ -6,6 +6,7 @@ import { NationMark } from "./NationMark";
 import { Garage } from "./Garage";
 import { Hangar } from "./Hangar";
 import { DropZonePicker } from "./DropZonePicker";
+import { SniperSetup } from "./SniperSetup";
 
 const DEPLOY_OPTIONS = [
   { id: "infantry", name: "Infantry squad", sub: "Commander + 5 soldiers on foot", icon: "⚔" },
@@ -13,6 +14,7 @@ const DEPLOY_OPTIONS = [
   { id: "plane", name: "Aircraft", sub: "Start on foot at the airstrip", icon: "✈" },
   { id: "para", name: "Paratroopers", sub: "Squad jumps from a transport", icon: "☂" },
   { id: "glider", name: "Glider landing", sub: "Fly the squad down in a glider", icon: "⟁" },
+  { id: "sniper", name: "Sniper team", sub: "One or two men on the hills", icon: "⌖" },
 ] as const;
 
 function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) {
@@ -125,6 +127,13 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
           <h2>Hangar</h2>
           <Hangar />
           <FlightHelp />
+        </section>
+      )}
+
+      {selection.deployAs === "sniper" && (
+        <section>
+          <h2>Sniper team</h2>
+          <SniperSetup />
         </section>
       )}
 

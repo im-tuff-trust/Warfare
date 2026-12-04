@@ -3,7 +3,7 @@ import { BALANCE } from "../config/balance";
 import type { Damageable, World } from "../core/World";
 import { forwardOf, mouseAimControls } from "../systems/flight";
 import { emptyPlaneIntent, type Plane, type PlaneIntent } from "../systems/plane";
-import { isMounted } from "./squadAI";
+import { concealmentOf, isMounted } from "./squadAI";
 
 const DEG = Math.PI / 180;
 const rand = ([a, b]: readonly number[]) => a + Math.random() * (b - a);
@@ -77,6 +77,8 @@ export class PlaneBrain {
       d.centre(v);
       const dist = Math.hypot(v.x - c.x, v.z - c.z);
       if (dist > P.groundSearchM) continue;
+      // Well-hidden soldiers aren't seen from the air.
+      if (!d.isVehicle && concealmentOf(d) < 0.5) continue;
       // Armour is worth the run; otherwise anyone, nearer the patrol area first. Some randomness
       // so it isn't always the same man.
       const score = dist * (d.isVehicle ? 0.4 : 1) * (0.7 + Math.random() * 0.6);
@@ -202,7 +204,7 @@ export class PlaneBrain {
           const iz = pos.z + p.velocity.z * t;
           if (Math.hypot(ix - tgt.x, iz - tgt.z) < P.bombReleaseErrM) i.dropBomb = true;
         }
-        if (pos.y < P.pullOutAltM || dist < P.breakOffM) {
+        if (pos.y - tgt.y < P.pullOutAltM || dist < P.breakOffM) {
           this.mode = "egress";
           this.egressFor = rand(P.egressSec);
         }
@@ -223,7 +225,8 @@ export class PlaneBrain {
     }
 
     // Never fly into the ground.
-    if (pos.y < P.floorAltM && fwd.y < 0.2) aim = pos.clone().addScaledVector(new THREE.Vector3(fwd.x, 0, fwd.z).normalize(), 100).setY(pos.y + 120);
+    const floor = this.world.terrainHeight(pos.x, pos.z) + P.floorAltM;
+    if (pos.y < floor && fwd.y < 0.2) aim = pos.clone().addScaledVector(new THREE.Vector3(fwd.x, 0, fwd.z).normalize(), 100).setY(pos.y + 120);
 
     const c = mouseAimControls(st.quat, aim.sub(pos));
     i.pitch = c.pitch;

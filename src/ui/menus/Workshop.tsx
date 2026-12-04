@@ -361,14 +361,32 @@ function Place({ step, done }: { step: Extract<BuildStep, { kind: "place" }>; do
  * Workshop overlay: fitting or removing a module, step by step. Calls onDone when every step is
  * finished; Esc / Cancel leaves the tank as it was.
  */
-export function Workshop({ title, steps, onDone, onCancel }: { title: string; steps: BuildStep[]; onDone: () => void; onCancel: () => void }) {
+export function Workshop({
+  title,
+  steps,
+  onDone,
+  onCancel,
+  skipLabel = "Quick fit",
+}: {
+  title: string;
+  steps: BuildStep[];
+  /** Called with how well each step was done (0..1; 1 for the workshop jobs). */
+  onDone: (quality: number[]) => void;
+  onCancel: () => void;
+  skipLabel?: string | null;
+}) {
   const [i, setI] = useState(0);
+  const quality = useRef<number[]>([]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.code === "Escape" && onCancel();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onCancel]);
-  const next = () => (i + 1 >= steps.length ? onDone() : setI(i + 1));
+  const next = (q = 1) => {
+    quality.current[i] = q;
+    if (i + 1 >= steps.length) onDone(steps.map((_, k) => quality.current[k] ?? 0));
+    else setI(i + 1);
+  };
   const s = steps[i];
   return (
     <div className="workshop-overlay">
@@ -389,16 +407,243 @@ export function Workshop({ title, steps, onDone, onCancel }: { title: string; st
           {s.kind === "weld" && <Weld done={next} />}
           {s.kind === "hoist" && <Hoist done={next} />}
           {s.kind === "place" && <Place step={s} done={next} />}
+          {s.kind === "facepaint" && <FacePaint done={next} />}
+          {s.kind === "leaves" && <Leaves step={s} done={next} />}
+          {s.kind === "net" && <ScrimNet step={s} done={next} />}
         </div>
         <div className="ws-buttons">
           <button className="link" onClick={onCancel}>
             Cancel (Esc)
           </button>
-          <button className="link" onClick={onDone} title="Skip the job and fit it straight away">
-            Quick fit
-          </button>
+          {skipLabel && (
+            <button className="link" onClick={() => onDone(steps.map(() => 1))} title="Skip the job and finish straight away">
+              {skipLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Face paint: drag over the face to smear camouflage cream; coverage of the face counts. */
+function FacePaint({ done }: { done: (q: number) => void }) {
+  const svg = useRef<SVGSVGElement>(null);
+  const [strokes, setStrokes] = useState<{ pts: { x: number; y: number }[]; color: string }[]>([]);
+  const [color, setColor] = useState("#3a4226");
+  const GX = 16;
+  const GY = 20;
+  const cells = useRef(new Set<number>());
+  const [cover, setCover] = useState(0);
+  // Face: an ellipse centred at (200, 128), 70 × 92.
+  const inFace = (x: number, y: number) => ((x - 200) / 70) ** 2 + ((y - 128) / 92) ** 2 <= 1;
+  const total = useRef(0);
+  if (!total.current) for (let gx = 0; gx < GX; gx++) for (let gy = 0; gy < GY; gy++) if (inFace(130 + ((gx + 0.5) * 140) / GX, 36 + ((gy + 0.5) * 184) / GY)) total.current++;
+  const paintAt = (p: { x: number; y: number }) => {
+    for (let gx = 0; gx < GX; gx++)
+      for (let gy = 0; gy < GY; gy++) {
+        const cx = 130 + ((gx + 0.5) * 140) / GX;
+        const cy = 36 + ((gy + 0.5) * 184) / GY;
+        if (inFace(cx, cy) && Math.hypot(cx - p.x, cy - p.y) < 13) cells.current.add(gx * GY + gy);
+      }
+    setCover(cells.current.size / total.current);
+  };
+  const onDown = (e: RPointerEvent) => {
+    const p = svgPoint(svg.current, e);
+    setStrokes((s) => [...s, { pts: [p], color }]);
+    paintAt(p);
+  };
+  const onMove = (e: RPointerEvent) => {
+    if (!(e.buttons & 1)) return;
+    const p = svgPoint(svg.current, e);
+    setStrokes((s) => {
+      if (!s.length) return s;
+      const last = s[s.length - 1];
+      return [...s.slice(0, -1), { ...last, pts: [...last.pts, p] }];
+    });
+    paintAt(p);
+  };
+  const goal = BALANCE.camouflage.faceGoal;
+  return (
+    <div>
+      <svg ref={svg} viewBox={`0 0 ${VW} ${VH}`} className="ws-svg" onPointerDown={onDown} onPointerMove={onMove} style={{ cursor: "crosshair" }}>
+        <rect width={VW} height={VH} fill="#23231f" />
+        <defs>
+          <clipPath id="ws-face">
+            <ellipse cx="200" cy="128" rx="70" ry="92" />
+          </clipPath>
+        </defs>
+        <ellipse cx="200" cy="128" rx="70" ry="92" fill="#d7a983" />
+        <g clipPath="url(#ws-face)">
+          {strokes.map((s, i) => (
+            <polyline key={i} points={s.pts.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke={s.color} strokeWidth="22" strokeLinecap="round" strokeLinejoin="round" opacity="0.85" />
+          ))}
+        </g>
+        {/* Eyes, nose, mouth, helmet. */}
+        <ellipse cx="175" cy="112" rx="11" ry="6" fill="#f4f1e8" />
+        <ellipse cx="225" cy="112" rx="11" ry="6" fill="#f4f1e8" />
+        <circle cx="175" cy="112" r="4" fill="#3a2a1a" />
+        <circle cx="225" cy="112" r="4" fill="#3a2a1a" />
+        <path d="M200,118 l-8,26 h16z" fill="none" stroke="#7a5a40" strokeWidth="2" />
+        <path d="M182,170 q18,10 36,0" fill="none" stroke="#7a4a3a" strokeWidth="3" />
+        <path d="M120,70 q80,-90 160,0 l6,12 h-172z" fill="#4c5a2e" stroke="#222" strokeWidth="2" />
+        <rect x="20" y="40" width="16" height="180" fill="#1a1a17" stroke="#555" />
+        <rect x="20" y={40 + (1 - Math.min(1, cover / goal)) * 180} width="16" height={Math.min(1, cover / goal) * 180} fill={cover >= goal ? "#4d8a3d" : "#d8b22a"} />
+        <text x={VW / 2} y={VH - 8} textAnchor="middle" className="ws-hint">
+          Drag to smear the cream on: cover {Math.round(cover * 100)}% (need {Math.round(goal * 100)}%)
+        </text>
+      </svg>
+      <div className="ws-row">
+        {[
+          ["#3a4226", "Green"],
+          ["#5a4630", "Loam"],
+          ["#1f1f19", "Black"],
+        ].map(([c, n]) => (
+          <button key={c} className={`swatch ${color === c ? "on" : ""}`} style={{ background: c }} title={n} onClick={() => setColor(c)} />
+        ))}
+        <button disabled={cover < goal * 0.5} onClick={() => done(Math.min(1, cover / goal))}>
+          {cover >= goal ? "Done" : "Good enough"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Soldier silhouette for the foliage and net jobs. */
+function Silhouette() {
+  return (
+    <g fill="#4c5a2e" stroke="#222" strokeWidth="2">
+      <ellipse cx="200" cy="58" rx="34" ry="20" />
+      <rect x="186" y="66" width="28" height="22" fill="#d7a983" />
+      <path d="M150,92 q50,-14 100,0 l10,110 h-120z" />
+      <rect x="150" y="150" width="100" height="10" fill="#6b5a3a" />
+    </g>
+  );
+}
+
+/** Foliage: drag sprigs from the pile onto the helmet net and webbing loops. */
+function Leaves({ step, done }: { step: Extract<BuildStep, { kind: "leaves" }>; done: (q: number) => void }) {
+  const svg = useRef<SVGSVGElement>(null);
+  const spots = [
+    { x: 176, y: 48 },
+    { x: 200, y: 42 },
+    { x: 224, y: 48 },
+    { x: 160, y: 100 },
+    { x: 240, y: 100 },
+    { x: 172, y: 150 },
+    { x: 228, y: 150 },
+    { x: 200, y: 120 },
+  ].slice(0, step.count);
+  const [stuck, setStuck] = useState<number[]>([]);
+  const [carry, setCarry] = useState<{ x: number; y: number } | null>(null);
+  const sprig = (x: number, y: number, k: number) => (
+    <g transform={`translate(${x} ${y}) rotate(${(k * 47) % 60 - 30})`}>
+      <path d="M0,10 L0,-12" stroke="#3a2a1a" strokeWidth="2" />
+      {[-8, -2, 4].map((dy, j) => (
+        <g key={j}>
+          <ellipse cx="-6" cy={dy} rx="7" ry="3" fill={["#3f5a26", "#556b2f", "#6b7a35"][j]} transform={`rotate(-30 -6 ${dy})`} />
+          <ellipse cx="6" cy={dy} rx="7" ry="3" fill={["#556b2f", "#6b7a35", "#3f5a26"][j]} transform={`rotate(30 6 ${dy})`} />
+        </g>
+      ))}
+    </g>
+  );
+  return (
+    <svg
+      ref={svg}
+      viewBox={`0 0 ${VW} ${VH}`}
+      className="ws-svg"
+      onPointerMove={(e) => carry && setCarry(svgPoint(svg.current, e))}
+      onPointerUp={(e) => {
+        if (!carry) return;
+        const p = svgPoint(svg.current, e);
+        const k = spots.findIndex((s, i) => !stuck.includes(i) && Math.hypot(s.x - p.x, s.y - p.y) < 22);
+        setCarry(null);
+        if (k < 0) return;
+        const next = [...stuck, k];
+        setStuck(next);
+        if (next.length >= spots.length) setTimeout(() => done(1), 350);
+      }}
+    >
+      <rect width={VW} height={VH} fill="#23231f" />
+      <Silhouette />
+      {spots.map((s, i) => (stuck.includes(i) ? <g key={i}>{sprig(s.x, s.y, i)}</g> : <circle key={i} cx={s.x} cy={s.y} r="9" fill="none" stroke="#d8b22a" strokeWidth="2" strokeDasharray="3 3" />))}
+      {/* The pile of cut foliage. */}
+      <g onPointerDown={(e) => setCarry(svgPoint(svg.current, e))} style={{ cursor: "grab" }}>
+        <ellipse cx="335" cy="200" rx="48" ry="22" fill="#2c3a1c" />
+        {Array.from({ length: 7 }, (_, k) => sprig(305 + k * 10, 192 + (k % 2) * 8, k))}
+      </g>
+      {carry && sprig(carry.x, carry.y, stuck.length)}
+      <text x={VW / 2} y={VH - 8} textAnchor="middle" className="ws-hint">
+        Drag sprigs from the pile onto the marked loops ({stuck.length}/{spots.length})
+      </text>
+      <Skip onSkip={() => done(stuck.length / spots.length)} enabled={stuck.length > 0} />
+    </svg>
+  );
+}
+
+/** Scrim net: pull each hessian strip down through its loop. */
+function ScrimNet({ step, done }: { step: Extract<BuildStep, { kind: "net" }>; done: (q: number) => void }) {
+  const svg = useRef<SVGSVGElement>(null);
+  const loops = Array.from({ length: step.count }, (_, i) => ({ x: 155 + (i * 90) / Math.max(1, step.count - 1), y: 96 + Math.sin(i) * 6 }));
+  const [pulled, setPulled] = useState<number[]>([]);
+  const [drag, setDrag] = useState<{ i: number; y: number } | null>(null);
+  return (
+    <svg
+      ref={svg}
+      viewBox={`0 0 ${VW} ${VH}`}
+      className="ws-svg"
+      onPointerMove={(e) => {
+        if (!drag) return;
+        const p = svgPoint(svg.current, e);
+        const y = Math.max(loops[drag.i].y - 40, Math.min(loops[drag.i].y + 70, p.y));
+        setDrag({ ...drag, y });
+        if (y >= loops[drag.i].y + 60) {
+          const next = [...pulled, drag.i];
+          setPulled(next);
+          setDrag(null);
+          if (next.length >= loops.length) setTimeout(() => done(1), 350);
+        }
+      }}
+      onPointerUp={() => setDrag(null)}
+    >
+      <rect width={VW} height={VH} fill="#23231f" />
+      <Silhouette />
+      {/* Net over the shoulders. */}
+      <path d="M140,90 q60,-20 120,0" fill="none" stroke="#2a2a20" strokeWidth="2" />
+      {Array.from({ length: 12 }, (_, k) => (
+        <line key={k} x1={140 + k * 10} y1="90" x2={140 + k * 10} y2="140" stroke="#2a2a20" strokeWidth="1" opacity="0.6" />
+      ))}
+      {loops.map((l, i) => {
+        const done = pulled.includes(i);
+        const y = done ? l.y + 60 : drag?.i === i ? drag.y : l.y - 30;
+        return (
+          <g key={i}>
+            <circle cx={l.x} cy={l.y} r="6" fill="none" stroke="#8a8c84" strokeWidth="2" />
+            <rect
+              x={l.x - 4}
+              y={Math.min(l.y, y) - 4}
+              width="8"
+              height={Math.abs(y - l.y) + 20}
+              fill={i % 2 ? "#7a6a45" : "#5a5236"}
+              onPointerDown={() => !done && setDrag({ i, y: l.y - 30 })}
+              style={{ cursor: done ? "default" : "ns-resize" }}
+            />
+          </g>
+        );
+      })}
+      <text x={VW / 2} y={VH - 8} textAnchor="middle" className="ws-hint">
+        Drag each strip down through its loop ({pulled.length}/{loops.length})
+      </text>
+      <Skip onSkip={() => done(pulled.length / loops.length)} enabled={pulled.length > 0} />
+    </svg>
+  );
+}
+
+function Skip({ onSkip, enabled }: { onSkip: () => void; enabled: boolean }) {
+  if (!enabled) return null;
+  return (
+    <text x={VW - 12} y="22" textAnchor="end" className="ws-hint ws-link" onPointerDown={onSkip}>
+      good enough →
+    </text>
   );
 }

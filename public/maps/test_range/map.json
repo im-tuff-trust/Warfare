@@ -1743,6 +1743,56 @@
    "h": 13
   }
  ],
+ "mountains": [
+  {
+   "x": -470,
+   "z": -320,
+   "r": 190,
+   "h": 95,
+   "seed": 3,
+   "label": "Hill 95"
+  },
+  {
+   "x": 430,
+   "z": -290,
+   "r": 210,
+   "h": 115,
+   "seed": 5,
+   "label": "Hill 115"
+  }
+ ],
+ "sniperNests": [
+  {
+   "x": -470,
+   "z": -320,
+   "yaw": -1.719,
+   "label": "Hill 95 — summit"
+  },
+  {
+   "x": -372,
+   "z": -298,
+   "yaw": -1.699,
+   "label": "Hill 95 — east ledge"
+  },
+  {
+   "x": 430,
+   "z": -290,
+   "yaw": 1.664,
+   "label": "Hill 115 — summit"
+  },
+  {
+   "x": 328,
+   "z": -268,
+   "yaw": 1.626,
+   "label": "Hill 115 — west ledge"
+  },
+  {
+   "x": -160,
+   "z": 10,
+   "yaw": -0.552,
+   "label": "Wood edge (low)"
+  }
+ ],
  "water": [
   {
    "x": -320,

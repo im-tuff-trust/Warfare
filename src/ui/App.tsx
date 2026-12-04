@@ -5,36 +5,85 @@ import { MainMenu } from "./menus/MainMenu";
 import { Hud } from "./hud/Hud";
 import { Hangar } from "./menus/Hangar";
 
-const CONTROLS: [string, string][] = [
-  ["WASD / Shift", "Move / sprint"],
-  ["Space", "Jump"],
-  ["C / Z", "Crouch / prone"],
-  ["RMB / LMB", "Aim / fire"],
-  ["R", "Reload"],
-  ["Mouse wheel", "Switch weapon"],
-  ["H", "Medkit"],
-  ["B", "Binoculars (Recon)"],
-  ["V", "1st / 3rd person"],
-  ["Tap Shift", "Shift lock on / off (3rd person)"],
-  ["Hold Q", "Order wheel (aim at a soldier to order only them)"],
-  ["F1–F5", "Take Cover · Hold · Fire · Follow · Rush"],
-  ["1–6 / hold Tab", "Switch soldier"],
-  ["E", "Enter tank / plane"],
-  ["Tank: W/S A/D · mouse", "Drive · aim turret"],
-  ["Tank: LMB", "Main gun"],
-  ["Tank: Space (or RMB)", "Coax MG (+ hull MG within ±25° of the hull front)"],
-  ["Tank: RMB with pintle MG", "Pintle MG where you look (hatch open)"],
-  ["Tank: R · G", "Rockets · smoke (Garage modules)"],
-  ["Tank: V", "Outside view while buttoned up"],
-  ["Tank: Shift (hold) · wheel", "Gunner sight · zoom"],
-  ["Tank: X · 1/2/3 · hold B", "Hatch · AP/HE/APCR · bail out"],
-  ["Tank: hold F", "Repair (spare parts) · extinguish fire"],
-  ["Plane: W/S · mouse · A/D", "Throttle · aim · rudder"],
-  ["Plane: LMB · RMB · Space · X", "Guns · rockets · bomb · smoke marker"],
-  ["Plane: G · F · hold C · hold B", "Gear · flaps · free-look · bail out"],
-  ["Plane: H on the pad", "Hangar refit"],
-  ["Esc", "Pause"],
+/** Pause-screen controls, grouped by what you're doing (one tab shows at a time). */
+const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] = [
+  {
+    id: "foot",
+    name: "On foot",
+    keys: [
+      ["WASD · Shift", "Move · sprint"],
+      ["Space", "Jump"],
+      ["C · double-tap C", "Crouch · prone (or Z)"],
+      ["RMB · LMB", "Aim · fire"],
+      ["R · wheel", "Reload · weapon"],
+      ["H · B", "Medkit · binoculars"],
+      ["V · tap Shift", "1st/3rd person · shift lock"],
+      ["E", "Enter tank / plane"],
+    ],
+  },
+  {
+    id: "squad",
+    name: "Squad",
+    keys: [
+      ["Hold Q", "Order wheel"],
+      ["F1–F5", "Cover · hold · fire · follow · rush"],
+      ["1–6 · hold Tab", "Switch soldier"],
+      ["Scope / B on enemy", "Mark target (sniper)"],
+    ],
+  },
+  {
+    id: "tank",
+    name: "Tank",
+    keys: [
+      ["W/S A/D · mouse", "Drive · turret"],
+      ["LMB · Space", "Main gun · coax"],
+      ["RMB", "Pintle MG (hatch open)"],
+      ["R · G", "Rockets · smoke"],
+      ["Shift · wheel", "Gunner sight · zoom"],
+      ["V", "Outside view"],
+      ["X · 1/2/3", "Hatch · AP/HE/APCR"],
+      ["Hold F · hold B", "Repair · bail out"],
+    ],
+  },
+  {
+    id: "plane",
+    name: "Plane",
+    keys: [
+      ["W/S · mouse · A/D", "Throttle · aim · rudder"],
+      ["LMB · RMB", "Guns · rockets"],
+      ["Space · X", "Bomb · smoke marker"],
+      ["G · F", "Gear · flaps"],
+      ["Hold C · hold B", "Free-look · bail out"],
+      ["H on the pad", "Hangar refit"],
+    ],
+  },
 ];
+
+function Controls() {
+  const mode = useGameStore((s) => s.hud.mode);
+  const [tab, setTab] = useState(mode === "tank" ? "tank" : mode === "plane" ? "plane" : "foot");
+  const g = CONTROL_GROUPS.find((x) => x.id === tab) ?? CONTROL_GROUPS[0];
+  return (
+    <div className="controls">
+      <div className="controls-tabs">
+        {CONTROL_GROUPS.map((x) => (
+          <button key={x.id} className={x.id === tab ? "on" : ""} onClick={() => setTab(x.id)}>
+            {x.name}
+          </button>
+        ))}
+      </div>
+      <div className="controls-grid">
+        {g.keys.map(([k, v]) => (
+          <div key={k} className="control">
+            <kbd>{k}</kbd>
+            <span>{v}</span>
+          </div>
+        ))}
+      </div>
+      <small className="controls-foot">Esc pauses</small>
+    </div>
+  );
+}
 
 export function App() {
   const screen = useGameStore((s) => s.screen);
@@ -119,16 +168,7 @@ export function App() {
                 Hangar — change plane or loadout
               </button>
             )}
-            <table>
-              <tbody>
-                {CONTROLS.map(([k, v]) => (
-                  <tr key={k}>
-                    <td>{k}</td>
-                    <td>{v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <Controls />
             <button className="secondary" onClick={quit}>
               Quit to menu
             </button>

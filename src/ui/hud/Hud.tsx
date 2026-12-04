@@ -126,6 +126,12 @@ export function Hud() {
     <div className="hud">
       {hud.suppression > 0.05 && <div className="suppression" style={{ opacity: Math.min(1, hud.suppression * 1.3) }} />}
       {hud.damageFlash > 0 && <div className="damage-flash" style={{ opacity: hud.damageFlash * 0.6 }} />}
+      {hud.marks.map((m, i) => (
+        <div key={i} className={`spot-mark ${m.by}`} style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}>
+          <span className="spot-diamond">{m.tank ? "▣" : "◆"}</span>
+          <small>{m.dist} m</small>
+        </div>
+      ))}
       {hud.mode === "plane" ? <PlaneHud /> : hud.mode === "tank" ? <TankHud /> : hud.scoped ? <div className="scope" /> : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
       {hud.nearTank && <div className="prompt">E — enter tank</div>}
       {hud.nearEnemyTank && <div className="prompt warn">E — force the hatch open (the crew will fight!)</div>}

@@ -41,6 +41,12 @@ const rand = ([a, b]: readonly number[]) => a + Math.random() * (b - a);
  * Utility-style state machine driving one AI squad member (README §9: friendly squad member).
  * Runs perception at BALANCE.ai.thinkHz and steering/aiming every tick.
  */
+/** Detection-range multiplier for a target (camouflaged, prone, still soldiers are harder to see). */
+export function concealmentOf(d: Damageable): number {
+  const f = (d as Damageable & { concealment?: () => number }).concealment;
+  return f ? f.call(d) : 1;
+}
+
 export class SoldierBrain {
   order: Order = { type: "follow", issuedAt: 0 };
   /** Wedge slot index for Follow. */
@@ -338,7 +344,7 @@ export class SoldierBrain {
     for (const d of ctx.world.allDamageables()) {
       if (d.team === s.team || !d.isAlive() || d.isVehicle || isMounted(d)) continue;
       const dist = d.centre(c).distanceTo(s.position);
-      if (dist > engageRange || dist >= bestD) continue;
+      if (dist > engageRange * concealmentOf(d) || dist >= bestD) continue;
       // Keep current target if still visible (prevents flicking).
       if (!this.visiblePoint(ctx, d)) continue;
       best = d;

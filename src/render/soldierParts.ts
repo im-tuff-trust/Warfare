@@ -368,7 +368,7 @@ export interface Outfit {
   kit: { piece: KitPiece; color: number }[];
 }
 
-type RoleKey = "regular" | "light" | "heavy" | "recon" | "crew" | "pilot";
+type RoleKey = "regular" | "light" | "heavy" | "recon" | "crew" | "pilot" | "sniper" | "spotter";
 
 /** Tank crew dress by nation: coveralls / wraps and soft headgear. */
 const CREW_LOOK: Record<NationId, { top: number; legs: number; headgear: Headgear; head: number }> = {
@@ -397,6 +397,8 @@ export function roleOutfit(role: string, nation: NationId): Outfit {
         ],
       };
     case "recon":
+    case "sniper":
+    case "spotter":
       return { ...base, camo: true, pack: false, kit: [{ piece: "binoculars", color: 0x1e1e1c }] };
     case "crew": {
       const c = CREW_LOOK[nation];

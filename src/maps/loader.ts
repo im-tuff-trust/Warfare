@@ -5,6 +5,7 @@ import { GROUPS, type World } from "../core/World";
 import type { Stance } from "../core/store";
 import type { AirstripData, TargetOrbit } from "../core/AirController";
 import { buildCamp, type CampData } from "./camp";
+import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
 
 export interface MapObject {
   type: "box";
@@ -51,6 +52,10 @@ export interface MapData {
   camps?: CampData[];
   /** AI infantry squads: each starts at its side's camp and holds this post. */
   npcs?: { team: 0 | 1; x: number; z: number; yaw: number; count: number }[];
+  /** Hills and mountains (trimesh terrain on the flat ground). */
+  mountains?: MountainData[];
+  /** Sniper team firing positions to choose from. */
+  sniperNests?: SniperNest[];
 }
 
 export interface VehicleSpawn {
@@ -178,6 +183,11 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
     RAPIER.ColliderDesc.cuboid(map.size / 2, 0.5, map.size / 2).setCollisionGroups(GROUPS.world),
     gBody,
   );
+
+  // Mountains, and the height query everything that needs ground height uses.
+  const mountains = map.mountains ?? [];
+  for (const m of mountains) buildMountain(world, m, quality);
+  world.terrainHeight = (x, z) => terrainHeight(mountains, x, z);
 
   // Trees: a trunk you collide with and a canopy you don't (instanced for the wood).
   const trees = map.trees ?? [];

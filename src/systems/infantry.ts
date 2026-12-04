@@ -108,6 +108,10 @@ export class Soldier implements Damageable {
   /** The vehicle this soldier is crewing, if any. */
   vehicle: Tank | Plane | null = null;
   chute: ChuteState = "none";
+  /** Self-applied camouflage (sniper prep): face paint, foliage, scrim net, each 0..1. */
+  camo = { face: 0, leaves: 0, net: 0 };
+  /** performance.now() of the last round fired (gives the position away). */
+  lastShotAt = -1e9;
   private jumpGrace = 0;
   /** performance.now() of the last jump (animation). */
   jumpedAt = -1e9;
@@ -224,7 +228,7 @@ export class Soldier implements Damageable {
   zoom(): number {
     if (this.usingBinoculars) return BALANCE.weapons.scopeZoom;
     if (!this.aiming) return 1;
-    if (this.scopeOnPrimary && this.weaponIndex === 0) return BALANCE.weapons.scopeZoom;
+    if (this.scopeOnPrimary && this.weaponIndex === 0) return (this.role.equipment.scope ?? 0) >= 2 ? BALANCE.weapons.sniperScopeZoom : BALANCE.weapons.scopeZoom;
     return this.weapon.def.aimZoom;
   }
 
@@ -435,6 +439,7 @@ export class Soldier implements Damageable {
     if (intent.reload && this.medkitTimer <= 0) startReload(w);
     const canFire = !this.sprinting && this.switchTimer <= 0 && this.medkitTimer <= 0 && !this.usingBinoculars;
     const shots = updateWeapon(w, dt, intent.trigger && canFire);
+    if (shots > 0) this.lastShotAt = performance.now();
     w.bloomDeg = Math.max(0, w.bloomDeg - BALANCE.weapons.spreadBloomRecoverPerSec * dt);
     for (let i = 0; i < shots; i++) this.fireOne(intent);
 
@@ -531,6 +536,27 @@ export class Soldier implements Damageable {
     } else if (fallSpeed > fatal * 0.6) {
       if (applyRawDamage(this.health, ((fallSpeed - fatal * 0.6) / (fatal * 0.4)) * 80)) this.die();
     }
+  }
+
+  /**
+   * How hard this soldier is to see: a multiplier on enemy detection range. Lying still in good
+   * camouflage is best; moving, standing up and firing give you away (README §10).
+   */
+  concealment(): number {
+    const C = BALANCE.camouflage;
+    let m = this.stance === "prone" ? C.proneMult : this.stance === "crouch" ? C.crouchMult : 1;
+    const c = this.camo;
+    m *= 1 - (c.face * C.faceWeight + c.leaves * C.leavesWeight + c.net * C.netWeight) * C.maxCut;
+    // Movement and muzzle flash undo it.
+    m += (1 - m) * Math.min(1, this.horizVel.length() / C.movingFullSpeed);
+    if (performance.now() - this.lastShotAt < C.shotRevealSec * 1000) m = Math.max(m, C.shotRevealMult);
+    return m;
+  }
+
+  /** Apply camouflage (and show it on the model). */
+  setCamo(c: { face: number; leaves: number; net: number }) {
+    this.camo = { ...c };
+    this.model.setCamo(c, this.nation.id);
   }
 
   /** Thrown clear of an aircraft with this velocity: free fall until the chute opens. */

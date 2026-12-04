@@ -69,6 +69,21 @@ for (let i = 0; i < 60; i++) {
   trees.push({ x: Math.round(-250 + Math.cos(a) * r * 1.4), z: Math.round(60 + Math.sin(a) * r), r: 3 + Math.round(rnd() * 3), h: 9 + Math.round(rnd() * 7) });
 }
 
+// Two hills on the flanks, overlooking the range: sniper country.
+const mountains = [
+  { x: -470, z: -320, r: 190, h: 95, seed: 3, label: "Hill 95" },
+  { x: 430, z: -290, r: 210, h: 115, seed: 5, label: "Hill 115" },
+];
+const face = (x, z, tx = 0, tz = -250) => Math.round(Math.atan2(-(tx - x), -(tz - z)) * 1000) / 1000;
+const nest = (x, z, label) => ({ x, z, yaw: face(x, z), label });
+const sniperNests = [
+  nest(-470, -320, "Hill 95 — summit"),
+  nest(-372, -298, "Hill 95 — east ledge"),
+  nest(430, -290, "Hill 115 — summit"),
+  nest(328, -268, "Hill 115 — west ledge"),
+  nest(-160, 10, "Wood edge (low)"),
+];
+
 const map = {
   id: "test_range",
   name: "Proving Ground",
@@ -100,6 +115,8 @@ const map = {
   // M9: a wood and a pond west of the range (paratroopers landing in them get hurt), and the
   // enemy positions where the player may not pick a drop zone.
   trees,
+  mountains,
+  sniperNests,
   water: [{ x: -320, z: -150, r: 45 }],
   noDrop: [
     { x: 0, z: -380, r: 220, label: "Enemy armour" },
