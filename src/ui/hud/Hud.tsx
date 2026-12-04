@@ -156,6 +156,7 @@ export function Hud() {
       ))}
       {hud.mode === "plane" ? <PlaneHud /> : hud.mode === "tank" ? <TankHud /> : hud.scoped ? (
         <div className="scope">
+          <ScopeReticle />
           <span className="scope-zoom">{hud.zoom.toFixed(1)}× · wheel / + − to zoom</span>
         </div>
       ) : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
@@ -236,5 +237,34 @@ export function Hud() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Sniper reticle: a fine cross through the centre, heavy posts from the rim (a "duplex" cross),
+ * mil-dots along each arm and a small aiming dot. Drawn in a 200-unit box filling the scope.
+ */
+function ScopeReticle() {
+  const dots = [-4, -3, -2, -1, 1, 2, 3, 4];
+  return (
+    <svg className="scope-reticle" viewBox="-100 -100 200 200">
+      <g stroke="#000" strokeLinecap="butt">
+        <line x1={-100} y1={0} x2={100} y2={0} strokeWidth={0.45} />
+        <line x1={0} y1={-100} x2={0} y2={100} strokeWidth={0.45} />
+        <line x1={-100} y1={0} x2={-45} y2={0} strokeWidth={2.4} />
+        <line x1={45} y1={0} x2={100} y2={0} strokeWidth={2.4} />
+        <line x1={0} y1={45} x2={0} y2={100} strokeWidth={2.4} />
+        <line x1={0} y1={-100} x2={0} y2={-45} strokeWidth={2.4} />
+      </g>
+      <g fill="#000">
+        {dots.map((d) => (
+          <circle key={`h${d}`} cx={d * 9} cy={0} r={0.9} />
+        ))}
+        {dots.map((d) => (
+          <circle key={`v${d}`} cx={0} cy={d * 9} r={0.9} />
+        ))}
+        <circle cx={0} cy={0} r={0.7} fill="#c62828" />
+      </g>
+    </svg>
   );
 }
