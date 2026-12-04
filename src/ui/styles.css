@@ -239,3 +239,4 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .module.item em { position: static; }
 .module.item b { padding-right: 0; }
 .hangar-overlay .garage { text-align: left; }
+.prompt.warn { color: #ffbf6a; }

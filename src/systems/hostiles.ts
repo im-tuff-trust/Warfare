@@ -1,0 +1,76 @@
+import * as THREE from "three";
+import { SoldierBrain, type SquadContext } from "../ai/squadAI";
+import type { CoverBox, CoverSpot } from "../ai/tactics";
+import type { World } from "../core/World";
+import type { Soldier } from "./infantry";
+
+interface Hostile {
+  soldier: Soldier;
+  brain: SoldierBrain;
+  /** What they came from (a tank whose hatch was forced), so a respawn can clear them. */
+  origin: object | null;
+  deadFor: number;
+}
+
+/**
+ * Enemy infantry driven by the same soldier brain as the player's squad (README §9), used for
+ * tank crews forced out of their tank and, later, AI paratroopers. They hold where they landed,
+ * take cover when suppressed and shoot at whatever enemy they can see.
+ */
+export class Hostiles {
+  private list: Hostile[] = [];
+  private claimedCover = new Map<Soldier, CoverSpot>();
+
+  constructor(
+    private world: World,
+    private cover: readonly CoverBox[],
+  ) {}
+
+  /** Add a soldier holding a point (default: where they stand). */
+  add(s: Soldier, origin: object | null = null, hold?: THREE.Vector3) {
+    const brain = new SoldierBrain(s);
+    this.list.push({ soldier: s, brain, origin, deadFor: 0 });
+    brain.setOrder({ type: "hold", point: (hold ?? s.position).clone(), issuedAt: this.world.time }, this.context(s));
+  }
+
+  /** Soldiers still alive from this origin. */
+  aliveFrom(origin: object): number {
+    return this.list.filter((h) => h.origin === origin && h.soldier.isAlive()).length;
+  }
+
+  all(): Soldier[] {
+    return this.list.map((h) => h.soldier);
+  }
+
+  private context(leader: Soldier): SquadContext {
+    return { world: this.world, leader, cover: this.cover, claimedCover: this.claimedCover, callout: () => {} };
+  }
+
+  update(dt: number, bodyLifeSec = 30) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const h = this.list[i];
+      const s = h.soldier;
+      if (!s.isAlive()) {
+        h.deadFor += dt;
+        // Bodies stay for a while (their weapons can be picked up), then go.
+        if (h.deadFor > bodyLifeSec) {
+          this.claimedCover.delete(s);
+          s.dispose();
+          this.list.splice(i, 1);
+        }
+        continue;
+      }
+      s.update(dt, h.brain.update(dt, this.context(s)));
+    }
+  }
+
+  /** Remove everyone from an origin (its tank respawned). */
+  clear(origin: object | null = null) {
+    this.list = this.list.filter((h) => {
+      if (origin !== null && h.origin !== origin) return true;
+      this.claimedCover.delete(h.soldier);
+      h.soldier.dispose();
+      return false;
+    });
+  }
+}

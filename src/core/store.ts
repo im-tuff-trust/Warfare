@@ -108,6 +108,8 @@ export interface HudState {
   chute: "none" | "freefall" | "open";
   /** Standing next to an enterable tank (show "E: enter"). */
   nearTank: boolean;
+  /** At a crewed enemy tank: E forces the hatch. */
+  nearEnemyTank: boolean;
 }
 
 export interface TankHud extends TankHudState {
@@ -287,6 +289,7 @@ const defaultHud: HudState = {
   nearPlane: false,
   chute: "none",
   nearTank: false,
+  nearEnemyTank: false,
 };
 
 interface GameStore {

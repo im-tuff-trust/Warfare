@@ -10,6 +10,7 @@ import { SquadMarkers } from "../render/markers";
 import { ViewModel } from "../render/models";
 import { Combat } from "../systems/combat";
 import { TargetDummy } from "../systems/dummies";
+import { Hostiles } from "../systems/hostiles";
 import { emptyIntent, Soldier, type SoldierIntent } from "../systems/infantry";
 import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
@@ -91,6 +92,8 @@ export class Game {
   private markers!: SquadMarkers;
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
+  /** Enemy infantry: tank crews forced out of their tanks, AI paratroopers. */
+  private hostiles!: Hostiles;
   private spawn = { pos: new THREE.Vector3(), yaw: 0 };
   private sun?: THREE.DirectionalLight;
   private running = false;
@@ -180,6 +183,7 @@ export class Game {
           ? [{ role: "pilot" as const, fireMode: "semi" as const }]
           : sel.squad;
     this.squad = new Squad(this.world, this.combat, sel.nation, loadouts, this.spawn, cover);
+    this.hostiles = new Hostiles(this.world, cover);
     this.squad.onCallout = (s, text) => this.callout(s, text);
     for (const m of this.squad.members) this.hookSoldier(m);
     this.rig.yaw = this.spawn.yaw;
@@ -431,7 +435,9 @@ export class Game {
     if (!tank && inp.pressedThisFrame("interact") && this.player.isAlive()) {
       const t = this.tanks.map((s) => s.tank).find((t) => t.canEnter(this.player));
       const pl = this.air.nearPlane(this.player);
+      const enemy = this.tanks.map((s) => s.tank).find((t) => t.canForceHatch(this.player));
       if (t) this.enterTank(t);
+      else if (enemy) this.forceHatch(enemy);
       else if (pl) {
         this.closeWheel(false);
         this.air.enter(this.player, pl);
@@ -471,6 +477,41 @@ export class Game {
   }
 
   /** Recoil / stats hooks for a squad member (new crew members get them too). */
+  /**
+   * The player forces an enemy tank's hatch: the crew climb out armed and fight (the first one
+   * carries the tank's MG).
+   * DESIGN-NOTE: the emptied tank can't be captured; it respawns as a fresh target once its
+   * crew are down.
+   */
+  private forceHatch(t: Tank) {
+    const mg = t.dismountableMg();
+    const crew = t.forceHatch();
+    const right = new THREE.Vector3(Math.cos(t.hullYaw), 0, -Math.sin(t.hullYaw));
+    const back = new THREE.Vector3(Math.sin(t.hullYaw), 0, Math.cos(t.hullYaw));
+    crew.forEach((c, i) => {
+      // Out on both sides and behind the hull, facing the intruder.
+      const side = i % 2 === 0 ? 1 : -1;
+      const pos = t.position
+        .clone()
+        .addScaledVector(right, side * (t.dims.hull[0] / 2 + 1.3))
+        .addScaledVector(back, (Math.floor(i / 2) - 0.5) * 1.8);
+      pos.y = 0;
+      const s = new Soldier(this.world, this.combat, {
+        nation: t.def.nation,
+        role: "crew",
+        fireMode: "semi",
+        team: t.team,
+        position: pos,
+        yaw: Math.atan2(-(this.player.position.x - pos.x), -(this.player.position.z - pos.z)),
+        label: `${t.nation.adjective} ${CREW_NAMES[c.role].toLowerCase()}`,
+      });
+      s.setHealthFraction(c.health);
+      if (i === 0 && mg) s.addCarriedWeapon(mg.def, mg.rounds);
+      this.hostiles.add(s, t);
+    });
+    useGameStore.getState().pushFeed(crew.length ? `Hatch forced — ${crew.length} crew climb out to fight!` : `Hatch forced — the ${t.def.name} is empty`);
+  }
+
   private hookSoldier(m: Soldier) {
     m.onFired = (s, recoil) => {
       if (s !== this.player) return;
@@ -844,6 +885,7 @@ export class Game {
       useGameStore.getState().pushFeed(bailed.chute === "freefall" ? "Bailed out — Space to open the parachute" : "Left the plane");
     }
     for (const d of this.dummies) d.update(dt);
+    this.hostiles.update(dt);
     this.spotting.update(dt, this.spotters());
     const idle = emptyTankIntent();
     for (const slot of this.tanks) {
@@ -851,14 +893,17 @@ export class Game {
       if (t !== this.playerTank) t.update(dt, idle);
       // A commander killed in the hatch: a crewman moves up, or the tank is left empty.
       if (t.occupant && !t.occupant.isAlive() && !(t === ptank && this.promoteCrew(t))) t.dismount();
-      if (!t.alive) {
+      // Knocked out, or an enemy tank emptied by a forced hatch whose crew are all down.
+      const emptied = t.team !== 0 && t.alive && t.abandoned && !t.occupant && this.hostiles.aliveFrom(t) === 0;
+      if (!t.alive || emptied) {
         if (slot.respawnIn <= 0) slot.respawnIn = BALANCE.tank.targetRespawnSec;
         slot.respawnIn -= dt;
         if (slot.respawnIn <= 0 && t.team !== 0) {
           slot.respawnIn = 0;
+          this.hostiles.clear(t);
           t.reset(slot.spawn.pos, slot.spawn.yaw);
         }
-      }
+      } else if (t.team !== 0) slot.respawnIn = 0;
     }
     this.combat.update(dt);
     this.world.step(dt);
@@ -957,6 +1002,7 @@ export class Game {
         damageFlash: this.damageFlash,
         mode: plane ? "plane" : tank ? "tank" : "infantry",
         nearTank: !tank && !plane && this.tanks.some((s) => s.tank.canEnter(p)),
+        nearEnemyTank: !tank && !plane && this.tanks.some((s) => s.tank.canForceHatch(p)),
         nearPlane: !tank && !plane && !!this.air.nearPlane(p),
         chute: p.chute,
       });

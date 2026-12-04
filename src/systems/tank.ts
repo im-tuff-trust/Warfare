@@ -359,6 +359,35 @@ export class Tank implements Damageable {
     return this.alive && !this.occupant && s.team === this.team && s.position.distanceTo(this.position) < BALANCE.tank.enterRangeM + this.dims.hull[2] / 2;
   }
 
+  /** An enemy soldier at a crewed tank can climb up and force the hatch open. */
+  canForceHatch(s: Soldier): boolean {
+    return (
+      this.alive &&
+      !this.abandoned &&
+      !this.occupant &&
+      s.team !== this.team &&
+      !allCrewOut(this.damage) &&
+      s.position.distanceTo(this.position) < BALANCE.tank.enterRangeM + this.dims.hull[2] / 2
+    );
+  }
+
+  /**
+   * The hatch is forced: every crewman still able to fight climbs out to take on the intruder.
+   * The tank is left abandoned. Returns the crew who got out.
+   */
+  forceHatch(): { role: CrewRole; health: number }[] {
+    const crew: { role: CrewRole; health: number }[] = [];
+    for (const c of this.damage.crew) {
+      if (!crewOut(c)) crew.push({ role: c.role, health: c.health / BALANCE.tankDamage.crewHealth });
+      c.absent = true;
+    }
+    this.abandoned = true;
+    this.hatchOpen = true;
+    this.speed = 0;
+    this.mods = this.computeMods();
+    return crew;
+  }
+
   /**
    * Put a soldier in the commander's seat. `promoted` means a crewman moved up after the
    * commander was killed: the hatch stays shut from then on.
