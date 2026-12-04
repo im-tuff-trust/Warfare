@@ -77,7 +77,8 @@ const dummies = [
 const map = {
   id: "test_range",
   name: "Proving Ground",
-  size: 1200,
+  // Big enough for the airstrip 2.4–2.9 km behind the range (README §5.3).
+  size: 7000,
   groundColor: "#5b6b3a",
   spawn: { pos: [0, 0, 8], yaw: 0 },
   objects,
@@ -90,6 +91,18 @@ const map = {
     { team: 1, index: 1, pos: [14, 0, -300], yaw: Math.PI / 2 },
     { team: 1, index: 0, pos: [-6, 0, -420], yaw: Math.PI },
     { team: 1, index: 4, pos: [18, 0, -500], yaw: Math.PI + 0.3 },
+  ],
+  // Runway heads north (-Z) toward the range; the service pad sits at its south end.
+  airstrip: {
+    runway: { x: 0, z: 2350, length: 900, width: 32, yaw: 0 },
+    pad: { x: 0, z: 2860, radius: 40 },
+    planeSpawn: { pos: [0, 0, 2860], yaw: 0 },
+    pilotSpawn: { pos: [6, 0, 2864], yaw: 0 },
+  },
+  // Enemy target planes circling over the range (M7).
+  targetPlanes: [
+    { centre: [0, 320, -500], radius: 450 },
+    { centre: [150, 520, -900], radius: 650 },
   ],
 };
 writeFileSync(new URL("../public/maps/test_range/map.json", import.meta.url), JSON.stringify(map, null, 1));

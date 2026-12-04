@@ -156,6 +156,41 @@ export const BALANCE = {
     coaxSpreadDeg: 0.6,
   },
 
+  /** Aircraft (README §5). */
+  air: {
+    gearHeightM: 1.9,
+    yawRateDeg: 25,
+    componentHealth: 100,
+    pilotHealth: 100,
+    /** Armour stops this fraction of damage from rounds that don't penetrate it. */
+    armorBlockFraction: 0.85,
+    engineLeakBelow: 0.6,
+    engineFireChance: 0.12,
+    fuelFireChance: 0.2,
+    fuelLeakPerSec: 0.004,
+    fireSec: 22,
+    fireEngineDps: 5,
+    gunConvergenceM: 350,
+    gunSpreadDeg: 0.35,
+    gunRangeM: 900,
+    hardLandingDamage: 35,
+    bellyLandingDamage: 30,
+    repairSec: 10,
+    repairPadRadiusM: 40,
+    bailHoldSec: 1.0,
+    chuteAutoOpenM: 150,
+    chuteFallSpeed: 5.5,
+    chuteSteerSpeed: 5,
+    freefallTerminal: 55,
+    /** Landing faster than this without a chute is fatal; half this hurts. */
+    fatalFallSpeed: 16,
+    camDist: 16,
+    camHeight: 4,
+    cameraFarM: 6000,
+    targetPlaneRespawnSec: 20,
+    payloadDragPerKg: 0.0004,
+  },
+
   /** Garage modules (README §4.2). */
   modules: {
     /** Top speed and acceleration scale with (base mass / loaded mass) ^ this. */

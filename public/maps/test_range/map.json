@@ -1,7 +1,7 @@
 {
  "id": "test_range",
  "name": "Proving Ground",
- "size": 1200,
+ "size": 7000,
  "groundColor": "#5b6b3a",
  "spawn": {
   "pos": [
@@ -1462,6 +1462,54 @@
     -500
    ],
    "yaw": 3.441592653589793
+  }
+ ],
+ "airstrip": {
+  "runway": {
+   "x": 0,
+   "z": 2350,
+   "length": 900,
+   "width": 32,
+   "yaw": 0
+  },
+  "pad": {
+   "x": 0,
+   "z": 2860,
+   "radius": 40
+  },
+  "planeSpawn": {
+   "pos": [
+    0,
+    0,
+    2860
+   ],
+   "yaw": 0
+  },
+  "pilotSpawn": {
+   "pos": [
+    6,
+    0,
+    2864
+   ],
+   "yaw": 0
+  }
+ },
+ "targetPlanes": [
+  {
+   "centre": [
+    0,
+    320,
+    -500
+   ],
+   "radius": 450
+  },
+  {
+   "centre": [
+    150,
+    520,
+    -900
+   ],
+   "radius": 650
   }
  ]
 }

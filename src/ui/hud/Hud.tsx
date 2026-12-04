@@ -1,6 +1,7 @@
 import { useGameStore } from "../../core/store";
 import { Minimap } from "./Minimap";
 import { TankHud } from "./TankHud";
+import { PlaneHud } from "./PlaneHud";
 
 function Crosshair({ spreadDeg, aiming }: { spreadDeg: number; aiming: boolean }) {
   // Convert spread cone angle to an approximate pixel gap at the current vertical FOV.
@@ -125,8 +126,11 @@ export function Hud() {
     <div className="hud">
       {hud.suppression > 0.05 && <div className="suppression" style={{ opacity: Math.min(1, hud.suppression * 1.3) }} />}
       {hud.damageFlash > 0 && <div className="damage-flash" style={{ opacity: hud.damageFlash * 0.6 }} />}
-      {hud.mode === "tank" ? <TankHud /> : hud.scoped ? <div className="scope" /> : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
+      {hud.mode === "plane" ? <PlaneHud /> : hud.mode === "tank" ? <TankHud /> : hud.scoped ? <div className="scope" /> : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
       {hud.nearTank && <div className="prompt">E — enter tank</div>}
+      {hud.nearPlane && <div className="prompt">E — enter plane</div>}
+      {hud.chute === "freefall" && <div className="prompt">SPACE — open parachute</div>}
+      {hud.chute === "open" && <div className="prompt">Parachute open — WASD to steer</div>}
       {lowHealth && hud.health > 0 && <div className="vignette" />}
       <HitMarkers />
       <Minimap />
@@ -143,7 +147,7 @@ export function Hud() {
       <div className="hud-bl">
         <Bar label="HP" value={hud.health} max={hud.maxHealth} color={lowHealth ? "#d84a3a" : "#7dbb5a"} />
         {hud.mode === "infantry" && <Bar label="ST" value={hud.stamina} max={100} color="#d8c25a" />}
-        <div className="status" style={{ display: hud.mode === "tank" ? "none" : undefined }}>
+        <div className="status" style={{ display: hud.mode !== "infantry" ? "none" : undefined }}>
           <span className="chip">{hud.stance.toUpperCase()}</span>
           <span className="chip">MEDKIT ×{hud.medkits}</span>
           {hud.legWounded && <span className="chip warn">LEG HIT</span>}

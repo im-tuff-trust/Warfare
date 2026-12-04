@@ -1,7 +1,7 @@
 import { NATIONS, type NationId, type NationWeaponSet } from "./nations";
 import type { FireMode } from "./weapons";
 
-export type RoleId = "recon" | "heavy" | "light" | "regular" | "crew";
+export type RoleId = "recon" | "heavy" | "light" | "regular" | "crew" | "pilot";
 
 /**
  * How a role picks a weapon from its nation's weapon set.
@@ -100,6 +100,19 @@ export const ROLES: Record<RoleId, SoldierRoleDef> = {
     suppressionMult: 1.0,
     // DESIGN-NOTE: every nation's data has a semi-auto rifle, so no crew falls back to a pistol.
     weapons: { semi: { primary: ["semiRifle"] }, auto: { primary: ["semiRifle"] } },
+    equipment: {},
+  },
+  pilot: {
+    id: "pilot",
+    name: "Pilot",
+    description: "Aircrew: only the nation's pistol (README §5.6).",
+    moveSpeedMult: 1.0,
+    sprintMult: 1.0,
+    staminaMult: 1.0,
+    health: 100,
+    spotRangeMult: 1.0,
+    suppressionMult: 1.0,
+    weapons: { semi: { primary: ["pistol"] }, auto: { primary: ["pistol"] } },
     equipment: {},
   },
 };

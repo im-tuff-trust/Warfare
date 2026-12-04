@@ -6,6 +6,7 @@ import { sanitizeLoadout } from "../systems/tankLoadout";
 import type { RoleId } from "../data/roles";
 import type { FireMode } from "../data/weapons";
 import type { TankHudState } from "../systems/tank";
+import type { PlaneHud } from "./AirController";
 
 /**
  * Shared state between React UI and the game loop.
@@ -99,7 +100,10 @@ export interface HudState {
   respawnIn: number;
   suppression: number;
   damageFlash: number;
-  mode: "infantry" | "tank";
+  mode: "infantry" | "tank" | "plane";
+  nearPlane: boolean;
+  /** Free fall / parachute after bailing out. */
+  chute: "none" | "freefall" | "open";
   /** Standing next to an enterable tank (show "E: enter"). */
   nearTank: boolean;
 }
@@ -120,7 +124,7 @@ export interface MinimapItem {
   /** -1..1 across the map disc, player-heading up. */
   x: number;
   y: number;
-  kind: "self" | "squad" | "tank" | "enemy" | "enemyTank";
+  kind: "self" | "squad" | "tank" | "enemy" | "enemyTank" | "enemyPlane";
 }
 
 export interface MinimapState {
@@ -248,6 +252,8 @@ const defaultHud: HudState = {
   suppression: 0,
   damageFlash: 0,
   mode: "infantry",
+  nearPlane: false,
+  chute: "none",
   nearTank: false,
 };
 
@@ -266,6 +272,8 @@ interface GameStore {
   setSquadHud: (s: SquadMemberHud[]) => void;
   tankHud: TankHud | null;
   setTankHud: (t: TankHud | null) => void;
+  planeHud: PlaneHud | null;
+  setPlaneHud: (p: PlaneHud | null) => void;
   shotResult: ShotResult | null;
   minimap: MinimapState | null;
   setMinimap: (m: MinimapState | null) => void;
@@ -295,8 +303,7 @@ function sanitizeSelection(s: Selection): Selection {
     return { role: v.role, fireMode: v.fireMode };
   });
   const nations = ["germany", "ussr", "uk", "france", "usa"];
-  // DESIGN-NOTE: aircraft arrive in M7; until then a saved "plane" choice falls back to infantry.
-  const deployAs: DeployAs = s.deployAs === "tank" ? "tank" : "infantry";
+  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" ? s.deployAs : "infantry";
   return { nation: nations.includes(s.nation) ? s.nation : "usa", deployAs, squad };
 }
 
@@ -332,6 +339,8 @@ export const useGameStore = create<GameStore>((set) => ({
   setSquadHud: (squadHud) => set({ squadHud }),
   tankHud: null,
   setTankHud: (tankHud) => set({ tankHud }),
+  planeHud: null,
+  setPlaneHud: (planeHud) => set({ planeHud }),
   shotResult: null,
   minimap: null,
   setMinimap: (minimap) => set({ minimap }),

@@ -22,6 +22,10 @@ import {
 } from "./damage";
 import { Hitboxes } from "./hitboxes";
 import type { Tank } from "./tank";
+import type { Plane } from "./plane";
+
+/** Free fall / parachute state after bailing out of an aircraft (README §5.6). */
+export type ChuteState = "none" | "freefall" | "open";
 import { cancelReload, createWeaponState, reloadProgress, startReload, updateWeapon, type WeaponState } from "./weaponState";
 
 /**
@@ -101,7 +105,8 @@ export class Soldier implements Damageable {
   /** Squad slot (1-based key) for display. */
   slot = 1;
   /** The vehicle this soldier is crewing, if any. */
-  vehicle: Tank | null = null;
+  vehicle: Tank | Plane | null = null;
+  chute: ChuteState = "none";
   /** Called for every round fired (camera recoil, view model kick, stats). */
   onFired?: (s: Soldier, recoilDeg: number) => void;
 
@@ -137,7 +142,7 @@ export class Soldier implements Damageable {
     const loadout = resolveLoadout(opts.nation, opts.role, opts.fireMode);
     this.weapons.push(createWeaponState(getWeapon(loadout.primary)));
     if (loadout.secondary) this.weapons.push(createWeaponState(getWeapon(loadout.secondary)));
-    this.weapons.push(createWeaponState(getWeapon(loadout.pistol)));
+    if (loadout.pistol !== loadout.primary) this.weapons.push(createWeaponState(getWeapon(loadout.pistol)));
 
     this.position.set(opts.position.x, opts.position.y, opts.position.z);
     this.yaw = opts.yaw ?? 0;
@@ -304,25 +309,42 @@ export class Soldier implements Damageable {
     const wish = new THREE.Vector3().addScaledVector(fwd, intent.moveZ).addScaledVector(right, intent.moveX);
     if (wish.lengthSq() > 1) wish.normalize();
     wish.multiplyScalar(speed);
-    if (this.grounded) this.horizVel.copy(wish);
+    const A = BALANCE.air;
+    const fallSpeed = -this.vy;
+    if (this.chute === "freefall") {
+      // Space opens the chute; it opens by itself low down (README §5.6).
+      if (intent.jump || this.position.y < A.chuteAutoOpenM) this.chute = "open";
+      this.horizVel.multiplyScalar(1 - Math.min(1, dt * 0.25));
+      this.vy = Math.max(-A.freefallTerminal, this.vy + BALANCE.physics.gravity * dt);
+    } else if (this.chute === "open") {
+      // Steer the canopy with WASD; drift settles to a gentle descent.
+      const steer = wish.clone().normalize().multiplyScalar(speed > 0 && wish.lengthSq() > 0 ? A.chuteSteerSpeed : 0);
+      this.horizVel.lerp(steer, Math.min(1, dt * 0.8));
+      this.vy += (-A.chuteFallSpeed - this.vy) * Math.min(1, dt * 1.5);
+    } else if (this.grounded) this.horizVel.copy(wish);
     else this.horizVel.lerp(wish, Math.min(1, I.airControl * dt * 4));
 
-    if (this.grounded) {
-      this.vy = -1;
-      if (intent.jump && this.stance === "stand") this.vy = I.jumpVelocity;
-    } else {
-      this.vy += BALANCE.physics.gravity * dt;
+    if (this.chute === "none") {
+      if (this.grounded) {
+        this.vy = -1;
+        if (intent.jump && this.stance === "stand") this.vy = I.jumpVelocity;
+      } else {
+        this.vy += BALANCE.physics.gravity * dt;
+      }
     }
 
     const desired = { x: this.horizVel.x * dt, y: this.vy * dt, z: this.horizVel.z * dt };
     this.controller.computeColliderMovement(this.collider, desired, undefined, GROUPS.moverQuery);
     const m = this.controller.computedMovement();
+    const wasAirborne = !this.grounded;
     this.grounded = this.controller.computedGrounded();
+    if (this.grounded && wasAirborne) this.land(fallSpeed);
     if (this.grounded && this.vy > 0 && desired.y > 0 && m.y < desired.y * 0.5) this.vy = 0; // bumped head
     this.position.set(this.position.x + m.x, this.position.y + m.y, this.position.z + m.z);
     if (this.position.y < -20) this.position.set(0, 2, 0); // fell out of the world
     this.body.setNextKinematicTranslation(this.position);
     this.hitboxes.follow(this.position, this.yaw);
+    this.model.setParachute(this.chute === "open");
 
     // ── Equipment ──
     this.usingBinoculars = intent.binoculars && (this.role.equipment.binoculars ?? 0) > 0 && !this.sprinting;
@@ -396,7 +418,27 @@ export class Soldier implements Damageable {
    * Enter or leave a vehicle. While mounted the soldier has no body, hitboxes or model of its own;
    * the vehicle positions it and owns any exposed-crew hitboxes.
    */
-  setVehicle(v: Tank | null, exitAt?: THREE.Vector3Like, yaw?: number) {
+  /** Touching down: the chute packs away; a hard fall hurts or kills. */
+  private land(fallSpeed: number) {
+    this.chute = "none";
+    this.model.setParachute(false);
+    const fatal = BALANCE.air.fatalFallSpeed;
+    if (fallSpeed > fatal) {
+      if (applyRawDamage(this.health, 1e6)) this.die();
+    } else if (fallSpeed > fatal * 0.6) {
+      if (applyRawDamage(this.health, ((fallSpeed - fatal * 0.6) / (fatal * 0.4)) * 80)) this.die();
+    }
+  }
+
+  /** Thrown clear of an aircraft with this velocity: free fall until the chute opens. */
+  launch(vel: THREE.Vector3) {
+    this.chute = "freefall";
+    this.vy = vel.y;
+    this.horizVel.set(vel.x, 0, vel.z);
+    this.grounded = false;
+  }
+
+  setVehicle(v: Tank | Plane | null, exitAt?: THREE.Vector3Like, yaw?: number) {
     this.vehicle = v;
     const on = v === null;
     this.collider.setEnabled(on && this.health.alive);
@@ -432,6 +474,8 @@ export class Soldier implements Damageable {
     this.stamina = BALANCE.infantry.staminaMax;
     this.suppression = 0;
     this.vehicle = null;
+    this.chute = "none";
+    this.model.setParachute(false);
     this.model.setVisible(true);
     this.position.set(pos.x, pos.y, pos.z);
     this.body.setTranslation(this.position, true);

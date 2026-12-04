@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { GROUPS, type World } from "../core/World";
 import type { Stance } from "../core/store";
+import type { AirstripData, TargetOrbit } from "../core/AirController";
 
 export interface MapObject {
   type: "box";
@@ -36,6 +37,8 @@ export interface MapData {
   objects: MapObject[];
   dummies: DummySpawn[];
   vehicles?: VehicleSpawn[];
+  airstrip?: AirstripData;
+  targetPlanes?: TargetOrbit[];
 }
 
 export interface VehicleSpawn {
@@ -112,7 +115,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
 
   // Sky
   const sky = new Sky();
-  sky.scale.setScalar(5000);
+  sky.scale.setScalar(9000);
   const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(50), THREE.MathUtils.degToRad(200));
   const u = sky.material.uniforms;
   u["turbidity"].value = 8;
@@ -121,7 +124,8 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   u["mieDirectionalG"].value = 0.8;
   u["sunPosition"].value.copy(sun);
   scene.add(sky);
-  scene.fog = new THREE.Fog(0x9fb0bd, 250, 1600);
+  // DESIGN-NOTE: fog pushed out for aircraft (M7); the ground war still fades past ~1 km.
+  scene.fog = new THREE.Fog(0x9fb0bd, 400, 3200);
 
   // Lights
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x4a4630, 2.0));

@@ -76,6 +76,29 @@ export class SoldierModel {
     this.root.visible = v;
   }
 
+  private canopy: THREE.Group | null = null;
+
+  /** Parachute canopy and lines above the soldier (bail-out, paratroopers). */
+  setParachute(open: boolean) {
+    if (open && !this.canopy) {
+      const g = new THREE.Group();
+      const silk = new THREE.MeshStandardMaterial({ color: 0xd9d3bd, roughness: 0.9, side: THREE.DoubleSide });
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.6), silk);
+      dome.position.y = 5.2;
+      dome.scale.y = 0.55;
+      g.add(dome);
+      const line = new THREE.LineBasicMaterial({ color: 0x3a3630 });
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(Math.cos(a) * 2.6, 5.4, Math.sin(a) * 2.6)]);
+        g.add(new THREE.Line(geo, line));
+      }
+      this.canopy = g;
+      this.root.add(g);
+    }
+    if (this.canopy) this.canopy.visible = open;
+  }
+
   /** Fallen pose for dead soldiers. */
   setDead(dead: boolean) {
     this.root.rotation.x = dead ? -Math.PI / 2 : 0;

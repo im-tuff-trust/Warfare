@@ -4,11 +4,12 @@ import { getWeapon } from "../../data/weapons";
 import { DEFAULT_SQUAD, useGameStore, type SquadSlotSelection } from "../../core/store";
 import { NationMark } from "./NationMark";
 import { Garage } from "./Garage";
+import { defaultPlane } from "../../data/planes";
 
 const DEPLOY_OPTIONS = [
   { id: "infantry", name: "Infantry squad", sub: "Commander + 5 soldiers on foot", icon: "⚔" },
   { id: "tank", name: "Tank", sub: "Command a tank from the Garage", icon: "▣" },
-  { id: "plane", name: "Aircraft", sub: "Coming in Milestone 7", icon: "✈", disabled: true },
+  { id: "plane", name: "Aircraft", sub: "Start on foot at the airstrip", icon: "✈" },
 ] as const;
 
 function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) {
@@ -45,6 +46,29 @@ function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) 
       </td>
       <td className="weapons">{weapons.join(" + ")}</td>
     </tr>
+  );
+}
+
+/** M7: the nation's first fighter with its standard payload (the Hangar arrives in M8). */
+function PlaneInfo() {
+  const nation = useGameStore((s) => s.selection.nation);
+  const p = defaultPlane(nation);
+  const payload = p.defaultPayload.map((it) => (it.kind === "bomb" ? `${it.count}× ${it.kg} kg bomb` : `${it.count}× ${it.rocket.name}`)).join(", ");
+  return (
+    <div className="plane-info">
+      <h3>
+        {p.name} <small>{p.role}</small>
+      </h3>
+      <p>
+        {p.topSpeedKmh} km/h · stall {p.stallKmh} km/h · {p.guns.map((g) => `${g.count}× ${g.gun.name}`).join(" + ")}
+        {payload && ` · ${payload}`}
+      </p>
+      <p className="hint">
+        You start on foot at the airstrip, 2.5 km behind the range: walk to the plane and press E. W/S throttle, mouse to aim,
+        A/D rudder, LMB guns, RMB rockets, Space bomb, G gear, F flaps, hold C free-look, hold B bail out (Space opens the chute).
+        Land and stop on the yellow pad to repair, rearm and refuel. Mouse-aim or direct controls in Settings below.
+      </p>
+    </div>
   );
 }
 
@@ -89,7 +113,6 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
             <button
               key={o.id}
               className={`card ${selection.deployAs === o.id ? "selected" : ""}`}
-              disabled={"disabled" in o && o.disabled}
               onClick={() => updateSelection({ deployAs: o.id })}
             >
               <span className="icon">{o.icon}</span>
@@ -104,6 +127,13 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
         <section>
           <h2>Garage</h2>
           <Garage />
+        </section>
+      )}
+
+      {selection.deployAs === "plane" && (
+        <section>
+          <h2>Aircraft</h2>
+          <PlaneInfo />
         </section>
       )}
 
@@ -152,6 +182,13 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
         <label>
           <input type="checkbox" checked={settings.invertY} onChange={(e) => updateSettings({ invertY: e.target.checked })} />
           Invert Y
+        </label>
+        <label>
+          Flight controls
+          <select value={settings.flightControls} onChange={(e) => updateSettings({ flightControls: e.target.value as "mouse" | "direct" })}>
+            <option value="mouse">Mouse aim</option>
+            <option value="direct">Direct</option>
+          </select>
         </label>
         <label>
           Graphics

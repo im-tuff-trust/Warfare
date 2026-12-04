@@ -87,14 +87,20 @@ export interface Damageable {
   aimPoint?(out: THREE.Vector3): THREE.Vector3;
   /** Armoured targets: resolve a projectile hitting an armour part. */
   applyArmorHit?(hit: ArmorHit): ArmorResult;
+  /** Aircraft: a round hitting a component. Returns true if it destroyed the aircraft. */
+  applyComponentHit?(component: string, damage: number, attackerId: number, penetrationMm: number): boolean;
+  /** Aircraft are not ground targets for infantry AI. */
+  readonly isAircraft?: boolean;
 }
 
 export interface HitboxRef {
   owner: Damageable;
   /** Infantry body zone, or… */
   zone?: HitZone;
-  /** …an armour part of a vehicle. */
+  /** …an armour part of a vehicle, or… */
   part?: ArmorPart;
+  /** …an aircraft component. */
+  component?: string;
 }
 
 export interface RayHit {

@@ -13,6 +13,9 @@ import { TargetDummy } from "../systems/dummies";
 import { emptyIntent, Soldier, type SoldierIntent } from "../systems/infantry";
 import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
+import { Plane } from "../systems/plane";
+import { defaultPlane } from "../data/planes";
+import { AirController } from "./AirController";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
 import { CREW_NAMES, getTank, tanksOf, type CrewRole, type ShellKind } from "../data/tanks";
 import { ballisticDropAngle } from "../systems/ballistics";
@@ -69,7 +72,8 @@ interface OpenWheel {
  */
 export class Game {
   private renderer!: THREE.WebGLRenderer;
-  private camera = new THREE.PerspectiveCamera(BALANCE.camera.fovDeg, 1, 0.05, 4000);
+  private camera = new THREE.PerspectiveCamera(BALANCE.camera.fovDeg, 1, 0.05, 12000);
+  private air!: AirController;
   private world!: World;
   private input!: Input;
   private rig = new InfantryCameraRig(this.camera);
@@ -116,7 +120,14 @@ export class Game {
 
   /** The tank the controlled soldier is commanding, if any. */
   private get playerTank(): Tank | null {
-    return this.player.vehicle;
+    const v = this.player.vehicle;
+    return v instanceof Tank ? v : null;
+  }
+
+  /** The plane the controlled soldier is flying, if any. */
+  private get playerPlane(): Plane | null {
+    const v = this.player.vehicle;
+    return v instanceof Plane ? v : null;
   }
 
   async start() {
@@ -156,8 +167,19 @@ export class Game {
     const sel = store.selection;
     this.spawn.pos.set(...map.spawn.pos);
     this.spawn.yaw = map.spawn.yaw;
+    // Aircraft: the pilot starts on foot at the airstrip, next to the plane (README §5.3).
+    const flying = sel.deployAs === "plane" && !!map.airstrip;
+    if (flying) {
+      this.spawn.pos.set(...map.airstrip!.pilotSpawn.pos);
+      this.spawn.yaw = map.airstrip!.pilotSpawn.yaw;
+    }
     // Deploying as a tank: just the commander, who starts in the hatch (the crew are part of the tank).
-    const loadouts = sel.deployAs === "tank" ? [{ role: "crew" as const, fireMode: "semi" as const }] : sel.squad;
+    const loadouts =
+      sel.deployAs === "tank"
+        ? [{ role: "crew" as const, fireMode: "semi" as const }]
+        : flying
+          ? [{ role: "pilot" as const, fireMode: "semi" as const }]
+          : sel.squad;
     this.squad = new Squad(this.world, this.combat, sel.nation, loadouts, this.spawn, cover);
     this.squad.onCallout = (s, text) => this.callout(s, text);
     for (const m of this.squad.members) this.hookSoldier(m);
@@ -202,6 +224,26 @@ export class Game {
     }
 
     if (sel.deployAs === "tank") this.deployInTank();
+
+    // Aircraft: the player's plane on the airstrip pad, enemy target planes over the range.
+    this.air = new AirController(this.world, this.combat, this.effects, this.camera, map.airstrip);
+    if (map.airstrip) this.air.addPlayerPlane(defaultPlane(sel.nation));
+    this.air.addTargets(enemy.id, map.targetPlanes ?? []);
+    this.air.onEvent = (pl, text) => {
+      if (pl === this.playerPlane) useGameStore.getState().pushFeed(`${pl.def.name}: ${text}`);
+    };
+    this.air.onShotDown = (pl, attackerId, cause) => {
+      const st = useGameStore.getState();
+      if (pl.team === 0) {
+        st.pushFeed(`${pl.def.name} ${cause === "crashed" ? "crashed" : "destroyed"}`);
+        return;
+      }
+      const mine = attackerId === this.player.id || attackerId === this.playerPlane?.id || attackerId === this.playerTank?.id;
+      if (!mine) return;
+      this.stats.kills++;
+      this.stats.squadKills++;
+      st.pushFeed(`${pl.def.name} shot down`);
+    };
 
     this.combat.onArmorHit((e) => {
       const mine = this.playerTank && e.attackerId === this.playerTank.id;
@@ -256,6 +298,7 @@ export class Game {
     });
 
     this.input = new Input(this.renderer.domElement);
+    this.air.setInput(this.input);
     this.input.onPointerLockChange = (locked) => {
       const st = useGameStore.getState();
       st.setPointerLocked(locked);
@@ -325,7 +368,9 @@ export class Game {
     const { dx, dy } = this.input.consumeMouseDelta();
     if (!paused) {
       if (this.wheel) this.moveWheel(dx, dy);
-      else if (this.playerTank) {
+      else if (this.playerPlane) {
+        this.air.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY, store.settings.flightControls);
+      } else if (this.playerTank) {
         this.tankRig.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY);
       } else if (this.player.isAlive()) {
         this.rig.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY, this.player.zoom());
@@ -356,7 +401,20 @@ export class Game {
   private handleCommandInput() {
     const inp = this.input;
     const tank = this.playerTank;
+    if (this.playerPlane) return;
     if (!tank && inp.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
+    // Enter a friendly tank or plane (works for a lone pilot too).
+    if (!tank && inp.pressedThisFrame("interact") && this.player.isAlive()) {
+      const t = this.tanks.map((s) => s.tank).find((t) => t.canEnter(this.player));
+      const pl = this.air.nearPlane(this.player);
+      if (t) this.enterTank(t);
+      else if (pl) {
+        this.closeWheel(false);
+        this.air.enter(this.player, pl);
+        useGameStore.getState().pushFeed(`Flying the ${pl.def.name} — W throttle up, pull up past ${pl.def.stallKmh + 20} km/h`);
+        return;
+      }
+    }
     if (this.squad.aliveCount() === 0) return;
 
     if (tank) {
@@ -366,11 +424,6 @@ export class Game {
       SOLDIER_KEYS.forEach((key, i) => {
         if (inp.pressedThisFrame(key)) this.switchTo(i);
       });
-      // Enter a friendly tank.
-      if (inp.pressedThisFrame("interact") && this.player.isAlive()) {
-        const t = this.tanks.map((s) => s.tank).find((t) => t.canEnter(this.player));
-        if (t) this.enterTank(t);
-      }
     }
 
     // Order hotkeys F1–F5 (aim at a squad member to order only them).
@@ -733,7 +786,7 @@ export class Game {
           this.bailHeld = 0;
           this.bailOut(ptank);
         }
-      } else if (this.player.isAlive()) {
+      } else if (this.player.isAlive() && !this.playerPlane) {
         this.player.update(dt, this.buildIntent());
       }
       this.squad.updateAI(dt);
@@ -749,11 +802,19 @@ export class Game {
         for (const s of this.tanks) if (s.tank.team === 0) s.tank.reset(s.spawn.pos, s.spawn.yaw);
         this.squad.respawn(this.spawn);
         if (useGameStore.getState().selection.deployAs === "tank") this.deployInTank();
+        if (useGameStore.getState().selection.deployAs === "plane") this.air.resetPlayerPlane();
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
         this.lastHealth = this.player.health.health;
         useGameStore.getState().pushFeed("Squad redeployed");
       }
+    }
+    const bailed = this.air.tick(dt, this.player, useGameStore.getState().settings.flightControls);
+    if (bailed) {
+      this.rig.yaw = bailed.yaw;
+      this.rig.pitch = -0.3;
+      this.rig.thirdPerson = true;
+      useGameStore.getState().pushFeed(bailed.chute === "freefall" ? "Bailed out — Space to open the parachute" : "Left the plane");
     }
     for (const d of this.dummies) d.update(dt);
     this.spotting.update(dt, this.spotters());
@@ -777,7 +838,7 @@ export class Game {
     this.input.endTick();
     // Commander killed inside: a crewman takes over before the squad picks someone else.
     const vehicle = this.player.vehicle;
-    if (vehicle && !this.player.isAlive() && !this.redeploying) this.promoteCrew(vehicle);
+    if (vehicle instanceof Tank && !this.player.isAlive() && !this.redeploying) this.promoteCrew(vehicle);
 
     if (!this.redeploying) {
       const prev = this.player;
@@ -808,8 +869,14 @@ export class Game {
   private render(dt: number) {
     const p = this.player;
     const tank = this.playerTank;
+    const plane = this.playerPlane;
+    const scheme = useGameStore.getState().settings.flightControls;
     this.camera.updateMatrixWorld();
-    if (tank) {
+    if (plane) {
+      this.air.updateCamera(dt, plane, scheme);
+      this.camera.updateMatrixWorld();
+      this.gunScreen = null;
+    } else if (tank) {
       const cupola = tank.model.cupola.getWorldPosition(new THREE.Vector3());
       this.tankRig.update(dt, {
         cupola,
@@ -825,11 +892,13 @@ export class Game {
       this.rig.setZoom(p.zoom());
       const eye = p.eye(new THREE.Vector3());
       if (!p.isAlive()) eye.y = p.position.y + 0.4;
+      const pull = p.chute === "open" ? 6 : p.chute === "freefall" ? 3 : 0;
+      this.rig.extraBack += (pull - this.rig.extraBack) * Math.min(1, dt * 3);
       this.rig.update(dt, eye, this.world);
       this.gunScreen = null;
     }
 
-    const firstPerson = !tank && !this.rig.thirdPerson;
+    const firstPerson = !tank && !plane && !this.rig.thirdPerson;
     for (const m of this.squad.members) if (!m.vehicle) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
     this.viewModel.root.visible = firstPerson && p.isAlive() && !p.isScoped();
     this.viewModel.setWeaponClass(p.weapon.def.class);
@@ -859,8 +928,10 @@ export class Game {
         fps: this.fps,
         respawnIn: this.redeploying ? Math.max(0.01, this.respawnIn) : 0,
         damageFlash: this.damageFlash,
-        mode: tank ? "tank" : "infantry",
-        nearTank: !tank && this.tanks.some((s) => s.tank.canEnter(p)),
+        mode: plane ? "plane" : tank ? "tank" : "infantry",
+        nearTank: !tank && !plane && this.tanks.some((s) => s.tank.canEnter(p)),
+        nearPlane: !tank && !plane && !!this.air.nearPlane(p),
+        chute: p.chute,
       });
       store.setTankHud(
         tank
@@ -876,6 +947,7 @@ export class Game {
             }
           : null,
       );
+      store.setPlaneHud(plane ? this.air.hud(plane, scheme) : null);
       store.setSquadHud(this.squadHud());
       store.setMinimap(this.minimap());
     }
@@ -909,6 +981,8 @@ export class Game {
       if (!m.isAlive() || m.vehicle) continue;
       out.push({ eye: m.eye(new THREE.Vector3()), rangeMult: m.role.spotRangeMult });
     }
+    const pl = this.playerPlane;
+    if (pl && pl.alive) out.push({ eye: pl.state.pos.clone(), rangeMult: 3 });
     for (const { tank } of this.tanks) {
       if (tank.team !== 0 || !tank.alive || !tank.occupant) continue;
       // Buttoned up, the commander sees far less (README §4.3).
@@ -920,10 +994,11 @@ export class Game {
 
   private minimap(): MinimapState {
     const tank = this.playerTank;
-    const R = Math.round(BALANCE.spotting.minimapRadiusM * (tank ? tank.spec.minimapRangeMult : 1));
+    const R = Math.round(BALANCE.spotting.minimapRadiusM * (tank ? tank.spec.minimapRangeMult : this.playerPlane ? 5 : 1));
     if (tank && !tank.mods.minimap) return { offline: true, radiusM: R, items: [] };
     const p = this.player;
-    const yaw = tank ? this.tankRig.yaw : this.rig.yaw;
+    const camDir = this.camera.getWorldDirection(new THREE.Vector3());
+    const yaw = this.playerPlane ? Math.atan2(-camDir.x, -camDir.z) : tank ? this.tankRig.yaw : this.rig.yaw;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     const items: MinimapItem[] = [];
@@ -945,7 +1020,7 @@ export class Game {
     for (const { tank: t } of this.tanks) if (t.team === 0 && t.alive && t !== tank) add(t.position, "tank");
     for (const m of this.squad.members) if (m.isAlive() && m !== p && !m.vehicle) add(m.position, "squad");
     const c = new THREE.Vector3();
-    for (const d of this.spotting.spotted()) add(d.centre(c), d.isVehicle ? "enemyTank" : "enemy");
+    for (const d of this.spotting.spotted()) add(d.centre(c), d.isAircraft ? "enemyPlane" : d.isVehicle ? "enemyTank" : "enemy");
     items.push({ x: 0, y: 0, kind: "self" });
     return { offline: false, radiusM: R, items };
   }

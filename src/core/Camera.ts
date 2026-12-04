@@ -15,6 +15,8 @@ export class InfantryCameraRig {
   recoilPitch = 0;
   recoilYaw = 0;
   thirdPerson = true;
+  /** Extra pull-back (m) — e.g. under a parachute so the canopy is in view. */
+  extraBack = 0;
   private targetFov: number = BALANCE.camera.fovDeg;
   private tmp = new THREE.Vector3();
   private tmpDir = new THREE.Vector3();
@@ -73,11 +75,12 @@ export class InfantryCameraRig {
       const desired = new THREE.Vector3()
         .copy(eye)
         .addScaledVector(right, o.right)
-        .add(new THREE.Vector3(0, o.up, 0));
+        .add(new THREE.Vector3(0, o.up + this.extraBack * 0.35, 0));
       // Pull the camera back along -forward, stopping short of walls.
       const back = fwd.clone().negate();
-      const hit = world.raycast(desired, back, o.back, GROUPS.cameraQuery);
-      const dist = hit ? Math.max(0.3, hit.distance - 0.2) : o.back;
+      const want = o.back + this.extraBack;
+      const hit = world.raycast(desired, back, want, GROUPS.cameraQuery);
+      const dist = hit ? Math.max(0.3, hit.distance - 0.2) : want;
       cam.position.copy(desired).addScaledVector(back, dist);
     }
     cam.lookAt(this.tmp.copy(cam.position).add(fwd));

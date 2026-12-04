@@ -56,6 +56,7 @@ export class Combat {
   private projectiles: Projectile[] = [];
   private rocketGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.5, 8).rotateX(Math.PI / 2);
   private rocketMat = new THREE.MeshStandardMaterial({ color: 0x3f4a2a });
+  private bombGeo = new THREE.CapsuleGeometry(0.16, 0.7, 4, 8).rotateX(Math.PI / 2);
   private shellGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6).rotateX(Math.PI / 2);
   private shellMat = new THREE.MeshBasicMaterial({ color: 0xffe0a0 });
   private listeners: HitListener[] = [];
@@ -120,7 +121,14 @@ export class Combat {
     this.suppressAlong(shooter, weapon, origin, end, hit?.hitbox?.owner);
     if (!hit) return;
     const ref = hit.hitbox;
-    if (ref?.zone) {
+    if (ref?.component && ref.owner.applyComponentHit) {
+      const target = ref.owner;
+      this.effects.spark(hit.point, hit.normal);
+      if (!this.canDamage(shooter, target)) return;
+      const dmg = damageAtDistance(weapon.damage, hit.distance, weapon.effectiveRangeM) * damageMult;
+      const killed = target.applyComponentHit!(ref.component, dmg, shooter.id, weapon.penetrationMm ?? 0);
+      this.emit({ attackerId: shooter.id, target, result: { zone: "torso", damage: dmg, killed, headshot: false }, distance: hit.distance, weaponName: weapon.name });
+    } else if (ref?.zone) {
       const target = ref.owner;
       this.effects.impact(hit.point, hit.normal, true);
       if (!this.canDamage(shooter, target)) return;
@@ -163,6 +171,27 @@ export class Combat {
       splashRadiusM: r.splashRadiusM,
       splashDamage: r.damage * 0.7,
       suppression: 1.5,
+    });
+  }
+
+  /** Release a bomb with the aircraft's velocity. */
+  dropBomb(shooter: Damageable, b: { name: string; splashRadiusM: number; damage: number; penetrationMm: number }, pos: THREE.Vector3, vel: THREE.Vector3) {
+    this.launch({
+      pos: pos.clone(),
+      start: pos.clone(),
+      vel: vel.clone(),
+      life: 60,
+      gravityMult: 1,
+      shooter,
+      mesh: new THREE.Mesh(this.bombGeo, this.rocketMat),
+      name: b.name,
+      damage: b.damage,
+      penetrationMm: b.penetrationMm,
+      heat: true,
+      extraLossPer100m: 0,
+      splashRadiusM: b.splashRadiusM,
+      splashDamage: b.damage,
+      suppression: 3,
     });
   }
 
@@ -271,7 +300,13 @@ export class Combat {
     const at = hit ? hit.point : p.pos;
     const ref = hit?.hitbox;
     let directTarget: Damageable | undefined;
-    if (hit && ref?.part) {
+    if (hit && ref?.component && ref.owner.applyComponentHit) {
+      directTarget = ref.owner;
+      if (this.canDamage(p.shooter, ref.owner)) {
+        const killed = ref.owner.applyComponentHit(ref.component, p.damage * 2, p.shooter.id, p.penetrationMm);
+        this.emit({ attackerId: p.shooter.id, target: ref.owner, result: { zone: "torso", damage: p.damage, killed, headshot: false }, distance: at.distanceTo(p.start), weaponName: p.name });
+      }
+    } else if (hit && ref?.part) {
       directTarget = ref.owner;
       if (this.canDamage(p.shooter, ref.owner)) {
         this.armorImpact(hit, dir, p.shooter, p.name, p.penetrationMm, p.heat, p.extraLossPer100m, p.damage, p.start, p.splashRadiusM);

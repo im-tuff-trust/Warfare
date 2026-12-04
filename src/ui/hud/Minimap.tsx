@@ -14,6 +14,8 @@ function Marker({ m }: { m: MinimapItem }) {
       return <rect x={x - 4.5} y={y - 4.5} width="9" height="9" fill="#7dd6ff" stroke="#111" strokeWidth="1" />;
     case "enemy":
       return <circle cx={x} cy={y} r="3.5" fill="#ff5a3a" stroke="#111" strokeWidth="1" />;
+    case "enemyPlane":
+      return <path d={`M ${x} ${y - 6} L ${x + 6} ${y + 4} L ${x - 6} ${y + 4} Z`} fill="#ff5a3a" stroke="#111" strokeWidth="1" />;
     case "enemyTank":
       return <rect x={x - 5} y={y - 5} width="10" height="10" fill="#ff5a3a" stroke="#111" strokeWidth="1" transform={`rotate(45 ${x} ${y})`} />;
   }
