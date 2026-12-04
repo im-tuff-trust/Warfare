@@ -129,9 +129,19 @@ export class World {
   /** Ground height at (x, z): 0 on the flat, more on hills (set by the map loader). */
   terrainHeight: (x: number, z: number) => number = () => 0;
   /** Landing hazards for paratroopers (README §6.1). */
-  hazards: { trees: { x: number; z: number; r: number; h: number }[]; water: { x: number; z: number; r: number }[] } = { trees: [], water: [] };
+  hazards: {
+    trees: { x: number; z: number; r: number; h: number }[];
+    water: { x: number; z: number; r: number }[];
+    waterDepth?: (x: number, z: number) => number;
+  } = { trees: [], water: [] };
+
+  /** Water depth at (x, z) (rivers, ponds; 0 on land, bridges). Set by the map loader. */
+  waterDepth: (x: number, z: number) => number = () => 0;
+  /** Is (x, z) inside a bush? Set by the map loader. */
+  inBush: (x: number, z: number) => boolean = () => false;
 
   hazardAt(x: number, z: number): "tree" | "water" | null {
+    if (this.waterDepth(x, z) > 0.8) return "water";
     for (const w of this.hazards.water) if (Math.hypot(x - w.x, z - w.z) < w.r) return "water";
     for (const t of this.hazards.trees) if (Math.hypot(x - t.x, z - t.z) < t.r * 0.8) return "tree";
     return null;

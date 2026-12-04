@@ -49,11 +49,7 @@ box(28, -380, 1.2, 2.4, 9, "#6e6a4f", { cover: true });
 // Low earth ramp to test driving over obstacles.
 box(-40, -35, 10, 0.35, 6, "#6b6a4a");
 
-// Perimeter berms.
-box(0, 160, 360, 3, 4, "#6e6a4f");
-box(0, -560, 360, 3, 4, "#6e6a4f");
-box(-180, -200, 4, 3, 720, "#6e6a4f");
-box(180, -200, 4, 3, 720, "#6e6a4f");
+// (No perimeter berms: the battlefield runs on into forest and farmland.)
 
 // M10: the range dummies are gone; real squads hold the field (see `npcs`). The list stays for
 // maps that want static targets.
@@ -83,6 +79,84 @@ const sniperNests = [
   nest(328, -268, "Hill 115 — west ledge"),
   nest(-160, 10, "Wood edge (low)"),
 ];
+
+// Rivers: one across the field between the lines (bridge on the lane, fords either side), a
+// tributary from the north-west past Hill 95 and one from the east.
+const rivers = [
+  {
+    name: "Ourthe",
+    width: 22,
+    depth: 2.4,
+    points: [[-2600, -120], [-1400, -60], [-760, -90], [-560, -110], [-320, -150], [-150, -184], [0, -188], [150, -180], [300, -112], [480, -60], [700, -40], [1400, 0], [2600, 60]],
+  },
+  { name: "Aisne brook", width: 14, depth: 1.8, points: [[-1000, -2600], [-900, -1500], [-780, -800], [-720, -420], [-700, -200], [-760, -90]] },
+  { name: "Mill stream", width: 16, depth: 2.0, points: [[2400, 1800], [1400, 1200], [900, 700], [700, 200], [700, -40]] },
+];
+const crossings = [
+  { x: 0, z: -188, r: 9, kind: "bridge", yaw: 0 },
+  { x: 150, z: -180, r: 14, kind: "ford" },
+  { x: -200, z: -176, r: 12, kind: "ford" },
+  { x: -720, z: -420, r: 12, kind: "ford" },
+  { x: 900, z: 700, r: 8, kind: "bridge", yaw: 0.9 },
+];
+// Densified river polylines for keeping trees out of the water.
+const riverPts = rivers.flatMap((r) => {
+  const out = [];
+  for (let i = 0; i + 1 < r.points.length; i++) {
+    const [ax, az] = r.points[i];
+    const [bx, bz] = r.points[i + 1];
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 15);
+    for (let k = 0; k < n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, r.width / 2]);
+  }
+  return out;
+});
+const nearRiver = (x, z, m) => riverPts.some(([px, pz, h]) => Math.abs(px - x) < h + m && Math.abs(pz - z) < h + m && Math.hypot(px - x, pz - z) < h + m);
+
+// Forests and bushes everywhere except the open lane, the camps, the airstrip, the hills
+// (they have their own pines) and the water. Value noise decides where the woods are thick.
+const hash = (x, z) => {
+  const h = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+  return h - Math.floor(h);
+};
+const noise = (x, z) => {
+  const xi = Math.floor(x), zi = Math.floor(z);
+  const xf = x - xi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = hash(xi, zi), b = hash(xi + 1, zi), c = hash(xi, zi + 1), d = hash(xi + 1, zi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+};
+const woodiness = (x, z) => noise(x / 420, z / 420) * 0.65 + noise(x / 120 + 50, z / 120) * 0.35;
+const blocked = (x, z, m) =>
+  (Math.abs(x) < 75 && z > -580 && z < 180) || // the lane, the range and both camps
+  Math.hypot(x, z - 60) < 110 ||
+  Math.hypot(x, z + 500) < 120 ||
+  (Math.abs(x) < 160 && z > 1750 && z < 3000) || // airstrip
+  Math.hypot(x + 470, z + 320) < 200 ||
+  Math.hypot(x - 430, z + 290) < 220 ||
+  Math.hypot(x - 60, z - 120) < 90 || // drop zones
+  Math.hypot(x + 120, z - 220) < 90 ||
+  Math.hypot(x + 320, z + 150) < 55 ||
+  nearRiver(x, z, m);
+const bushes = [];
+for (let i = 0; i < 26000 && trees.length < 4200; i++) {
+  const x = Math.round((rnd() - 0.5) * 5200);
+  const z = Math.round(-2700 + rnd() * 4700);
+  const w = woodiness(x, z);
+  if (w < 0.55 || rnd() > (w - 0.5) * 2.2) continue;
+  if (blocked(x, z, 6)) continue;
+  trees.push({ x, z, r: 3 + Math.round(rnd() * 3), h: 9 + Math.round(rnd() * 9), k: w > 0.68 && rnd() < 0.6 ? 1 : 0 });
+}
+for (let i = 0; i < 30000 && bushes.length < 7000; i++) {
+  const x = Math.round((rnd() - 0.5) * 5200);
+  const z = Math.round(-2700 + rnd() * 4700);
+  const w = woodiness(x, z);
+  // Thickest at wood edges and along hedges, but some everywhere (even near the lane).
+  if (rnd() > 0.25 + Math.max(0, 0.6 - Math.abs(w - 0.55) * 3)) continue;
+  const lane = Math.abs(x) < 75 && z > -580 && z < 180;
+  if (lane ? Math.abs(x) < 25 || rnd() < 0.7 : blocked(x, z, 2)) continue;
+  if (nearRiver(x, z, 1)) continue;
+  bushes.push([x, z, Math.round((0.8 + rnd() * 1.4) * 10) / 10]);
+}
 
 const map = {
   id: "test_range",
@@ -118,6 +192,9 @@ const map = {
   mountains,
   sniperNests,
   water: [{ x: -320, z: -150, r: 45 }],
+  rivers,
+  crossings,
+  bushes,
   noDrop: [
     { x: 0, z: -380, r: 220, label: "Enemy armour" },
   ],

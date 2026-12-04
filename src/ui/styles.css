@@ -316,3 +316,4 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .control kbd { flex: 0 0 auto; min-width: 74px; font-family: inherit; font-size: 11px; color: #d8c25a; background: rgba(255,255,255,0.05); border: 1px solid #4a4532; border-radius: 3px; padding: 0 5px; white-space: nowrap; }
 .control span { color: #cfc9ad; }
 .controls-foot { display: block; margin-top: 6px; color: #77735f; font-size: 11px; text-align: center; }
+.chip.water { border-color: #7ab8d8; color: #bfe0f0; }

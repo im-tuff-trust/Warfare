@@ -389,6 +389,29 @@ export const BALANCE = {
     /** Double-tap C within this to drop prone. */
     doubleTapSec: 0.35,
   },
+  /** Rivers and ponds. */
+  water: {
+    /** Above this depth (m) you're swimming: no weapons, slow, tiring. */
+    swimDepthM: 1.3,
+    /** Wading slows you down to this fraction by this depth (and stops you sprinting). */
+    wadeDepthM: 1.0,
+    wadeSpeedMult: 0.45,
+    swimSpeed: 1.4,
+    /** Stamina drain while swimming; at zero you go under. */
+    swimStaminaPerSec: 7,
+    /** How deep the swimmer's body sits (m below the surface line). */
+    swimSinkM: 1.3,
+    /** Lying or crouching in water deeper than this puts your head under. */
+    proneHeadM: 0.25,
+    crouchHeadM: 0.85,
+    breathSec: 12,
+    breathRegenPerSec: 3,
+    drownDps: 18,
+    /** Tanks: ford up to this depth at a crawl; deeper they barely move. */
+    tankFordM: 1.1,
+    tankFordSpeedMult: 0.55,
+    tankDeepSpeedMult: 0.15,
+  },
   /** Concealment (sniper camouflage): multipliers on enemy detection range. */
   camouflage: {
     proneMult: 0.65,
@@ -404,6 +427,9 @@ export const BALANCE = {
     shotRevealMult: 0.9,
     /** Face paint coverage that counts as a full job. */
     faceGoal: 0.7,
+    /** Detection multiplier inside a bush: standing / crouched or prone. */
+    bushStandMult: 0.85,
+    bushLowMult: 0.55,
   },
   spotting: {
     intervalSec: 0.5,

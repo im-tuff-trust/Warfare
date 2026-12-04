@@ -6,6 +6,7 @@ import type { Stance } from "../core/store";
 import type { RoleId } from "../data/roles";
 import type { AirstripData, TargetOrbit } from "../core/AirController";
 import { buildCamp, type CampData } from "./camp";
+import { WaterMap, type CrossingData, type RiverData } from "./water";
 import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
 
 export interface MapObject {
@@ -43,7 +44,12 @@ export interface MapData {
   airstrip?: AirstripData;
   targetPlanes?: TargetOrbit[];
   /** Trees (paratroopers landing in a canopy get hurt — README §6.1). */
-  trees?: { x: number; z: number; r: number; h: number }[];
+  /** k: 0 = broadleaf (round crown), 1 = conifer. */
+  trees?: { x: number; z: number; r: number; h: number; k?: number }[];
+  /** Bushes: [x, z, radius]. Walk-through; lying in one hides you better. */
+  bushes?: [number, number, number][];
+  rivers?: RiverData[];
+  crossings?: CrossingData[];
   water?: { x: number; z: number; r: number }[];
   /** Enemy objectives: no player drop zone inside these. */
   noDrop?: { x: number; z: number; r: number; label: string }[];
@@ -190,24 +196,140 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   for (const m of mountains) buildMountain(world, m, quality);
   world.terrainHeight = (x, z) => terrainHeight(mountains, x, z);
 
-  // Trees: a trunk you collide with and a canopy you don't (instanced for the wood).
+  // Trees: a trunk you collide with and a crown you don't. Instanced per 500 m tile so tiles
+  // out of view are culled (there are thousands of trees and bushes).
   const trees = map.trees ?? [];
-  if (trees.length) {
-    const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 1, 6).translate(0, 0.5, 0);
-    const crownGeo = new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0);
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 1 }), trees.length);
-    const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0x2f4a24, roughness: 1 }), trees.length);
+  const TILE = 500;
+  const tiles = <T,>(items: readonly T[], at: (t: T) => [number, number]) => {
+    const out = new Map<string, T[]>();
+    for (const it of items) {
+      const [x, z] = at(it);
+      const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+      (out.get(k) ?? out.set(k, []).get(k)!).push(it);
+    }
+    return [...out.values()];
+  };
+  const instanced = <T,>(geo: THREE.BufferGeometry, mat: THREE.Material, items: readonly T[], set: (m: THREE.Matrix4, c: THREE.Color, t: T) => void, shadow: boolean) => {
+    const mesh = new THREE.InstancedMesh(geo, mat, items.length);
     const m = new THREE.Matrix4();
-    trees.forEach((t, i) => {
-      trunks.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, 0, t.z), new THREE.Quaternion(), new THREE.Vector3(1, t.h * 0.45, 1)));
-      crowns.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, t.h * 0.3, t.z), new THREE.Quaternion(), new THREE.Vector3(t.r, t.h * 0.75, t.r)));
-      const body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.h * 0.25, t.z));
-      world.physics.createCollider(RAPIER.ColliderDesc.cylinder(t.h * 0.25, 0.35).setCollisionGroups(GROUPS.world), body);
+    const c = new THREE.Color();
+    items.forEach((t, i) => {
+      c.set(0xffffff);
+      set(m, c, t);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, c);
     });
-    trunks.castShadow = crowns.castShadow = true;
-    crowns.receiveShadow = true;
-    scene.add(trunks, crowns);
+    mesh.computeBoundingSphere();
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  };
+  const UPY = new THREE.Vector3(0, 1, 0);
+  const qa = new THREE.Quaternion();
+  const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 1, 5).translate(0, 0.5, 0);
+  const coniferGeo = new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
+  const broadGeo = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.85, 1).translate(0, 0.5, 0);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 1 });
+  const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+  const shadows = quality !== "low";
+  for (const tile of tiles(trees, (t) => [t.x, t.z])) {
+    instanced(trunkGeo, trunkMat, tile, (m, _c, t) => m.compose(new THREE.Vector3(t.x, 0, t.z), qa.identity(), new THREE.Vector3(1, t.h * (t.k === 1 ? 0.45 : 0.55), 1)), false);
+    const con = tile.filter((t) => t.k === 1);
+    const brd = tile.filter((t) => t.k !== 1);
+    if (con.length)
+      instanced(coniferGeo, crownMat, con, (m, c, t) => {
+        m.compose(new THREE.Vector3(t.x, t.h * 0.3, t.z), qa.identity(), new THREE.Vector3(t.r, t.h * 0.75, t.r));
+        c.setHSL(0.28 + ((t.x * 7 + t.z) & 7) / 300, 0.35, 0.16 + ((t.x + t.z * 3) & 7) / 250);
+      }, shadows);
+    if (brd.length)
+      instanced(broadGeo, crownMat, brd, (m, c, t) => {
+        const r = t.r * 1.1;
+        m.compose(new THREE.Vector3(t.x, t.h * 0.45, t.z), qa.setFromAxisAngle(UPY, t.x), new THREE.Vector3(r, t.h * 0.55, r));
+        c.setHSL(0.22 + ((t.x * 3 + t.z) & 7) / 200, 0.4, 0.19 + ((t.x * 5 + t.z) & 7) / 160);
+      }, shadows);
   }
+  for (const t of trees) {
+    const body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.h * 0.25, t.z));
+    world.physics.createCollider(RAPIER.ColliderDesc.cylinder(t.h * 0.25, 0.35).setCollisionGroups(GROUPS.world), body);
+  }
+
+  // Bushes: no collider, but they hide you (World.inBush).
+  const bushes = map.bushes ?? [];
+  if (bushes.length) {
+    const geo = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.7, 1).translate(0, 0.4, 0);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+    for (const tile of tiles(bushes, (b) => [b[0], b[1]]))
+      instanced(geo, mat, tile, (m, c, [x, z, r]) => {
+        m.compose(new THREE.Vector3(x, 0, z), qa.setFromAxisAngle(UPY, x * 0.37 + z), new THREE.Vector3(r, r * (0.8 + (Math.abs(x + z) % 5) / 10), r * 0.9));
+        c.setHSL(0.2 + (Math.abs(x * 3 + z) % 11) / 220, 0.38, 0.17 + (Math.abs(x + z * 7) % 9) / 120);
+      }, quality === "high");
+    // Grid of bushes for the hide check.
+    const grid = new Map<string, [number, number, number][]>();
+    for (const b of bushes) {
+      const k = `${Math.floor(b[0] / 10)},${Math.floor(b[1] / 10)}`;
+      (grid.get(k) ?? grid.set(k, []).get(k)!).push(b);
+    }
+    world.inBush = (x, z) => {
+      const cx = Math.floor(x / 10);
+      const cz = Math.floor(z / 10);
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++) for (const [bx, bz, r] of grid.get(`${cx + i},${cz + j}`) ?? []) if ((x - bx) ** 2 + (z - bz) ** 2 < r * r) return true;
+      return false;
+    };
+  }
+
+  // Rivers: water ribbon over muddy banks; bridges get a plank deck.
+  const waterMap = new WaterMap(map.rivers ?? [], map.water ?? [], map.crossings ?? []);
+  world.waterDepth = (x, z) => waterMap.depth(x, z);
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x3b5a60, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -2 });
+  const bankMat = new THREE.MeshStandardMaterial({ color: 0x5a4c34, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+  for (const { river, pts } of waterMap.samples) {
+    for (const [mat, half, y] of [
+      [bankMat, river.width / 2 + 3, 0.02],
+      [waterMat, river.width / 2, 0.06],
+    ] as const) {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      pts.forEach((p, i) => {
+        const prev = pts[Math.max(0, i - 1)];
+        const next = pts[Math.min(pts.length - 1, i + 1)];
+        const dx = next.x - prev.x;
+        const dz = next.y - prev.y;
+        const l = Math.hypot(dx, dz) || 1;
+        const nx = -dz / l;
+        const nz = dx / l;
+        pos.push(p.x + nx * half, y, p.y + nz * half, p.x - nx * half, y, p.y - nz * half);
+        if (i > 0) idx.push((i - 1) * 2, i * 2, (i - 1) * 2 + 1, (i - 1) * 2 + 1, i * 2, i * 2 + 1);
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.material.side = THREE.DoubleSide;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
+  }
+  const plank = new THREE.MeshStandardMaterial({ color: 0x6b5233, roughness: 0.95 });
+  for (const c of map.crossings ?? []) {
+    if (c.kind !== "bridge") continue;
+    const g = new THREE.Group();
+    g.position.set(c.x, 0, c.z);
+    g.rotation.y = c.yaw ?? 0;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(c.r * 1.3, 0.12, c.r * 3.4), plank);
+    deck.position.y = 0.08;
+    deck.receiveShadow = true;
+    g.add(deck);
+    for (const sx of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.9, c.r * 3.4), plank);
+      rail.position.set(sx * c.r * 0.65, 0.5, 0);
+      rail.castShadow = true;
+      g.add(rail);
+    }
+    scene.add(g);
+  }
+
   for (const w of map.water ?? []) {
     const pond = new THREE.Mesh(
       new THREE.CircleGeometry(w.r, 40),
@@ -220,6 +342,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   world.hazards = {
     trees: trees.map((t) => ({ x: t.x, z: t.z, r: t.r, h: t.h })),
     water: (map.water ?? []).map((w) => ({ ...w })),
+    waterDepth: (x: number, z: number) => waterMap.depth(x, z),
   };
 
   // Objects

@@ -108,6 +108,9 @@ export interface HudState {
   scoped: boolean;
   thirdPerson: boolean;
   shiftLock: boolean;
+  /** Breath left (0..1) when it's being used up, else null; and whether you're in water. */
+  breath: number | null;
+  water: "wade" | "swim" | null;
   /** Sniper-team target marks on screen (fractions of the viewport), with range. */
   marks: { x: number; y: number; dist: number; by: "spotter" | "you"; tank: boolean }[];
   spreadDeg: number;
@@ -308,6 +311,8 @@ const defaultHud: HudState = {
   scoped: false,
   thirdPerson: true,
   shiftLock: true,
+  breath: null,
+  water: null,
   marks: [],
   spreadDeg: 0,
   medkits: 1,

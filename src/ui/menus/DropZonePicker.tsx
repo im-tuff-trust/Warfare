@@ -11,6 +11,7 @@ interface PickerMap {
   vehicles?: { team: number; pos: [number, number, number] }[];
   trees?: { x: number; z: number; r: number }[];
   water?: { x: number; z: number; r: number }[];
+  rivers?: { points: [number, number][]; width: number }[];
   noDrop?: { x: number; z: number; r: number; label: string }[];
   airstrip?: { pad: { x: number; z: number } };
 }
@@ -68,6 +69,20 @@ export function DropZonePicker() {
       g.fill();
     };
     for (const w of map.water ?? []) disc(w.x, w.z, w.r, "#3d6a7a");
+    // Rivers.
+    g.strokeStyle = "#3d6a7a";
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    for (const r of map.rivers ?? []) {
+      g.lineWidth = Math.max(2, (r.width / VIEW_M) * PX);
+      g.beginPath();
+      r.points.forEach(([x, z], i) => {
+        const p = toPx(x, z);
+        if (i === 0) g.moveTo(p.x, p.y);
+        else g.lineTo(p.x, p.y);
+      });
+      g.stroke();
+    }
     for (const t of map.trees ?? []) disc(t.x, t.z, t.r, "#24391c");
     g.fillStyle = "#8a826c";
     for (const o of map.objects) {

@@ -110,6 +110,13 @@ export class Soldier implements Damageable {
   chute: ChuteState = "none";
   /** Self-applied camouflage (sniper prep): face paint, foliage, scrim net, each 0..1. */
   camo = { face: 0, leaves: 0, net: 0 };
+  /** Water at the soldier's feet (m), and whether he's out of his depth and swimming. */
+  waterDepth = 0;
+  swimming = false;
+  /** Seconds of breath left (drowning when it runs out). */
+  breath: number = BALANCE.water.breathSec;
+  /** How far the model and hitboxes sit below the position (in water). */
+  private sink = 0;
   /** performance.now() of the last round fired (gives the position away). */
   lastShotAt = -1e9;
   private jumpGrace = 0;
@@ -221,7 +228,7 @@ export class Soldier implements Damageable {
   }
 
   eye(out: THREE.Vector3): THREE.Vector3 {
-    return out.set(this.position.x, this.position.y + this.height - BALANCE.infantry.eyeOffsetFromTop, this.position.z);
+    return out.set(this.position.x, this.position.y + this.height - BALANCE.infantry.eyeOffsetFromTop - this.sink, this.position.z);
   }
 
   /** Current aim zoom factor for the camera. */
@@ -325,7 +332,23 @@ export class Soldier implements Damageable {
     if (intent.toggleCrouch) this.setStance(this.stance === "crouch" ? "stand" : "crouch");
     if (intent.toggleProne) this.setStance(this.stance === "prone" ? "stand" : "prone");
 
-    const canSprint = intent.sprint && intent.moveZ > 0.1 && this.stamina > I.staminaMinToSprint && !intent.aim && this.medkitTimer <= 0;
+    // ── Water: wading slows you; out of your depth you swim (no weapons) and can drown ──
+    const Wt = BALANCE.water;
+    const onLow = this.chute === "none" && !this.vehicle && this.position.y < 0.6;
+    this.waterDepth = onLow ? Math.max(0, this.world.waterDepth(this.position.x, this.position.z) - this.position.y) : 0;
+    this.swimming = this.waterDepth >= Wt.swimDepthM;
+    if (this.swimming && this.stance !== "stand") this.setStance("stand");
+    if (this.swimming) this.stamina = Math.max(0, this.stamina - (Wt.swimStaminaPerSec / this.role.staminaMult) * dt);
+    // Head under: swimming with no strength left, or lying / crouching in deep enough water.
+    const under =
+      (this.swimming && this.stamina <= 0) || (this.stance === "prone" && this.waterDepth > Wt.proneHeadM) || (this.stance === "crouch" && this.waterDepth > Wt.crouchHeadM);
+    if (under) this.breath = Math.max(0, this.breath - dt);
+    else this.breath = Math.min(Wt.breathSec, this.breath + dt * Wt.breathRegenPerSec);
+    if (this.breath <= 0 && this.isAlive()) this.applyExplosion(Wt.drownDps * dt);
+    const sinkTo = this.swimming ? Wt.swimSinkM + (this.stamina <= 0 ? 0.35 : 0) : Math.min(this.waterDepth, Wt.swimDepthM) * 0.9;
+    this.sink += (sinkTo - this.sink) * Math.min(1, dt * 4);
+
+    const canSprint = intent.sprint && intent.moveZ > 0.1 && this.stamina > I.staminaMinToSprint && !intent.aim && this.medkitTimer <= 0 && this.waterDepth < Wt.wadeDepthM;
     if (canSprint && this.stance !== "stand") this.setStance("stand");
     this.sprinting = canSprint && this.grounded;
 
@@ -350,6 +373,8 @@ export class Soldier implements Damageable {
     speed *= this.role.moveSpeedMult * speedMultiplierFromWounds(this.health);
     if (this.aiming) speed *= I.aimMoveMult;
     if (this.medkitTimer > 0) speed *= 0.4;
+    if (this.swimming) speed = Wt.swimSpeed * this.role.moveSpeedMult;
+    else if (this.waterDepth > 0.05) speed *= 1 - (1 - Wt.wadeSpeedMult) * Math.min(1, this.waterDepth / Wt.wadeDepthM);
 
     const fwd = this.tmpA.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = this.tmpB.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -406,12 +431,12 @@ export class Soldier implements Damageable {
     if (this.position.y < -20) this.position.set(0, 2, 0); // fell out of the world
     this.depenetrate(fallSpeed);
     this.body.setNextKinematicTranslation(this.position);
-    this.hitboxes.follow(this.position, this.yaw);
+    this.hitboxes.follow(this.sink > 0.01 ? this.tmpA.copy(this.position).setY(this.position.y - this.sink) : this.position, this.yaw);
     this.model.setParachute(this.chute === "open");
 
     // ── Equipment ──
     this.usingBinoculars = intent.binoculars && (this.role.equipment.binoculars ?? 0) > 0 && !this.sprinting;
-    this.aiming = intent.aim && !this.sprinting && this.switchTimer <= 0 && !this.usingBinoculars;
+    this.aiming = intent.aim && !this.sprinting && this.switchTimer <= 0 && !this.usingBinoculars && !this.swimming;
 
     if (intent.medkit && this.medkits > 0 && this.medkitTimer <= 0 && this.health.health < this.health.maxHealth) {
       this.medkitTimer = I.medkitUseSec;
@@ -437,7 +462,7 @@ export class Soldier implements Damageable {
 
     const w = this.weapon;
     if (intent.reload && this.medkitTimer <= 0) startReload(w);
-    const canFire = !this.sprinting && this.switchTimer <= 0 && this.medkitTimer <= 0 && !this.usingBinoculars;
+    const canFire = !this.sprinting && this.switchTimer <= 0 && this.medkitTimer <= 0 && !this.usingBinoculars && !this.swimming;
     const shots = updateWeapon(w, dt, intent.trigger && canFire);
     if (shots > 0) this.lastShotAt = performance.now();
     w.bloomDeg = Math.max(0, w.bloomDeg - BALANCE.weapons.spreadBloomRecoverPerSec * dt);
@@ -445,6 +470,7 @@ export class Soldier implements Damageable {
 
     // ── Visuals ──
     this.model.root.position.copy(this.position);
+    this.model.root.position.y -= this.sink;
     this.model.root.rotation.y = this.yaw;
     this.model.setAimPitch(this.pitch);
     const an = this.model.anim;
@@ -545,6 +571,8 @@ export class Soldier implements Damageable {
   concealment(): number {
     const C = BALANCE.camouflage;
     let m = this.stance === "prone" ? C.proneMult : this.stance === "crouch" ? C.crouchMult : 1;
+    // In a bush (lying or crouched in it hides you best).
+    if (this.world.inBush(this.position.x, this.position.z)) m *= this.stance === "stand" ? C.bushStandMult : C.bushLowMult;
     const c = this.camo;
     m *= 1 - (c.face * C.faceWeight + c.leaves * C.leavesWeight + c.net * C.netWeight) * C.maxCut;
     // Movement and muzzle flash undo it.
@@ -602,6 +630,8 @@ export class Soldier implements Damageable {
     this.weaponIndex = 0;
     this.medkits = this.role.equipment.medkit ?? 0;
     this.stamina = BALANCE.infantry.staminaMax;
+    this.breath = BALANCE.water.breathSec;
+    this.sink = 0;
     this.suppression = 0;
     this.vehicle = null;
     this.chute = "none";
@@ -660,6 +690,8 @@ export class Soldier implements Damageable {
       health: this.health.health,
       maxHealth: this.health.maxHealth,
       stamina: this.stamina,
+      breath: this.breath < BALANCE.water.breathSec - 0.05 ? this.breath / BALANCE.water.breathSec : null,
+      water: this.swimming ? "swim" : this.waterDepth > 0.3 ? "wade" : null,
       weaponName: w.def.name,
       fireMode: w.def.fireMode,
       mag: w.mag,

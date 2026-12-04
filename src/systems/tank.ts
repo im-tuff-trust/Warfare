@@ -926,7 +926,11 @@ export class Tank implements Damageable {
 
   private updateDrive(dt: number, intent: TankIntent) {
     const T = BALANCE.tank;
-    const top = (this.def.topSpeedKmh / 3.6) * this.mods.speedMult;
+    // Rivers: ford at a crawl, deep water barely at all.
+    const W = BALANCE.water;
+    const depth = this.position.y < 0.6 ? this.world.waterDepth(this.position.x, this.position.z) : 0;
+    const waterMult = depth <= 0.2 ? 1 : depth <= W.tankFordM ? W.tankFordSpeedMult : W.tankDeepSpeedMult;
+    const top = (this.def.topSpeedKmh / 3.6) * this.mods.speedMult * waterMult;
     const throttle = this.mods.immobile ? 0 : intent.throttle;
     const target = throttle >= 0 ? throttle * top : throttle * top * T.reverseSpeedFraction;
     const accel = (top / T.accelSec) * this.spec.accelMult;

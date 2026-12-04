@@ -171,12 +171,14 @@ export function Hud() {
       <div className="hud-bl">
         <Bar label="HP" value={hud.health} max={hud.maxHealth} color={lowHealth ? "#d84a3a" : "#7dbb5a"} />
         {hud.mode === "infantry" && <Bar label="ST" value={hud.stamina} max={100} color="#d8c25a" />}
+        {hud.mode === "infantry" && hud.breath !== null && <Bar label="O₂" value={hud.breath * 100} max={100} color={hud.breath < 0.3 ? "#e0765a" : "#7ab8d8"} />}
         <div className="status" style={{ display: hud.mode !== "infantry" ? "none" : undefined }}>
           <span className="chip">{hud.stance.toUpperCase()}</span>
           <span className="chip">MEDKIT ×{hud.medkits}</span>
           {hud.legWounded && <span className="chip warn">LEG HIT</span>}
           {hud.armWounded && <span className="chip warn">ARM HIT</span>}
           <span className="chip">{hud.thirdPerson ? "3RD PERSON" : "1ST PERSON"}</span>
+          {hud.water && <span className="chip water">{hud.water === "swim" ? "SWIMMING" : "WADING"}</span>}
           {hud.thirdPerson && <span className={`chip${hud.shiftLock ? " on" : ""}`}>{hud.shiftLock ? "SHIFT LOCK" : "FREE CAM"}</span>}
         </div>
         {hud.medkitProgress > 0 && (
