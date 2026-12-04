@@ -6,6 +6,7 @@ import type { Stance } from "../core/store";
 import type { RoleId } from "../data/roles";
 import type { AirstripData, TargetOrbit } from "../core/AirController";
 import { buildCamp, type CampData } from "./camp";
+import { TownBuilder, type TownData } from "./town";
 import { WaterMap, type CrossingData, type RiverData } from "./water";
 import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
 
@@ -59,6 +60,8 @@ export interface MapData {
   enemyDrops?: { from: [number, number]; dz: [number, number] }[];
   /** Each side's field camp: where its dead come back. */
   camps?: CampData[];
+  /** A town of enterable buildings (README §8). */
+  town?: TownData;
   /** AI infantry squads: each starts at its side's camp and holds this post. */
   npcs?: { team: 0 | 1; x: number; z: number; yaw: number; count: number; role?: RoleId }[];
   /** Hills and mountains (trimesh terrain on the flat ground). */
@@ -370,5 +373,15 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
     }
   }
   for (const c of map.camps ?? []) cover.push(...buildCamp(world, c, labelSprite));
+  if (map.town) {
+    const town = new TownBuilder(map.town).build();
+    town.addTo(world);
+    cover.push(...town.cover);
+    if (map.town.name) {
+      const s = labelSprite(map.town.name);
+      s.position.set(map.town.x, 14, map.town.z + (map.town.halfLength ?? 115) + 4);
+      scene.add(s);
+    }
+  }
   return cover;
 }

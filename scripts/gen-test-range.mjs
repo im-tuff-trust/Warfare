@@ -44,8 +44,7 @@ for (let x = -90; x <= 90; x += 6) if (Math.abs(x) > 26) box(x, -140, 6, 2.2, 1.
 
 // Tank gunnery lane beyond the hedgerow (M4): distance posts and some hard cover.
 for (const d of [200, 300, 400, 500]) box(-34, -d, 0.4, 3, 0.4, "#d8d2c0", { label: `${d} m` });
-box(-20, -265, 8, 2.2, 1.2, "#6e6a4f", { cover: true });
-box(28, -380, 1.2, 2.4, 9, "#6e6a4f", { cover: true });
+// (The old hard cover here is now the town of Villers-la-Croix: see `town`.)
 // Low earth ramp to test driving over obstacles.
 box(-40, -35, 10, 0.35, 6, "#6b6a4a");
 
@@ -128,6 +127,7 @@ const noise = (x, z) => {
 const woodiness = (x, z) => noise(x / 420, z / 420) * 0.65 + noise(x / 120 + 50, z / 120) * 0.35;
 const blocked = (x, z, m) =>
   (Math.abs(x) < 75 && z > -580 && z < 180) || // the lane, the range and both camps
+  (Math.abs(x) < 150 && z > -470 && z < -200) || // the town
   Math.hypot(x, z - 60) < 110 ||
   Math.hypot(x, z + 500) < 120 ||
   (Math.abs(x) < 160 && z > 1750 && z < 3000) || // airstrip
@@ -174,8 +174,8 @@ const map = {
     { team: 0, pos: [-4, 0, 105], yaw: 0 },
     { team: 0, ai: true, index: 1, pos: [4, 0, 105], yaw: 0, post: [22, -75], postYaw: 0 },
     // Enemy armour faces the friendly side (yaw PI points the front at +Z).
-    { team: 1, index: 3, pos: [-4, 0, -545], yaw: Math.PI, post: [-12, -230], postYaw: Math.PI - 0.55 },
-    { team: 1, index: 1, pos: [4, 0, -545], yaw: Math.PI, post: [14, -300], postYaw: Math.PI / 2 },
+    { team: 1, index: 3, pos: [-4, 0, -545], yaw: Math.PI, post: [-4, -228], postYaw: Math.PI },
+    { team: 1, index: 1, pos: [4, 0, -545], yaw: Math.PI, post: [6, -318], postYaw: Math.PI / 2 },
     { team: 1, index: 0, pos: [-4, 0, -531], yaw: Math.PI, post: [-6, -420], postYaw: Math.PI },
     { team: 1, index: 4, pos: [4, 0, -531], yaw: Math.PI, post: [60, -465], postYaw: Math.PI + 0.3 },
   ],
@@ -199,6 +199,8 @@ const map = {
     { x: 0, z: -380, r: 220, label: "Enemy armour" },
   ],
   // Field camps (README §10): soldiers and crews who die come back here and move up again.
+  // The town in the middle of the battlefield, just north of the bridge (README §8).
+  town: { x: 0, z: -330, seed: 11, name: "Villers-la-Croix", halfLength: 115, halfWidth: 125 },
   camps: [
     { team: 0, x: 0, z: 60, yaw: 0, label: "Friendly camp" },
     { team: 1, x: 0, z: -500, yaw: Math.PI, label: "Enemy camp", route: [[0, -150], [0, -128]] },
@@ -213,7 +215,7 @@ const map = {
     { team: 1, x: -14, z: -150, yaw: Math.PI, count: 4 },
     { team: 1, x: 32, z: -150, yaw: Math.PI, count: 4 },
     { team: 1, x: 0, z: -205, yaw: Math.PI, count: 3 },
-    { team: 1, x: -22, z: -268, yaw: Math.PI, count: 2 },
+    { team: 1, x: -5, z: -262, yaw: Math.PI, count: 2 },
     { team: 1, x: 34, z: -378, yaw: Math.PI, count: 2 },
     // Friendly: the ruins and mid-field cover.
     { team: 0, x: -40, z: -70, yaw: 0, count: 3 },
