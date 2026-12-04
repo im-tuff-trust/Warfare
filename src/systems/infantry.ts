@@ -249,6 +249,16 @@ export class Soldier implements Damageable {
     this.scopeZoomMult = Math.max(lo, Math.min(hi, this.scopeZoomMult * (dir < 0 ? k : 1 / k)));
   }
 
+  /** Scope glint source: the lens position and the way it points (see render/glint.ts). */
+  glass(pos: THREE.Vector3, dir: THREE.Vector3): "scope" | "binos" | "carried" | null {
+    if (!this.isAlive() || this.vehicle) return null;
+    const scopeOut = this.scopeOnPrimary && this.weaponIndex === 0;
+    if (!scopeOut && !this.usingBinoculars) return null;
+    dir.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    this.eye(pos).addScaledVector(dir, 0.35);
+    return this.usingBinoculars ? "binos" : this.aiming ? "scope" : "carried";
+  }
+
   isScoped(): boolean {
     return this.usingBinoculars || (this.aiming && this.scopeOnPrimary && this.weaponIndex === 0);
   }
@@ -588,6 +598,8 @@ export class Soldier implements Damageable {
     // Movement and muzzle flash undo it.
     m += (1 - m) * Math.min(1, this.horizVel.length() / C.movingFullSpeed);
     if (performance.now() - this.lastShotAt < C.shotRevealSec * 1000) m = Math.max(m, C.shotRevealMult);
+    // Glass up: the sun flashes off the lens.
+    if (this.isScoped()) m = Math.max(m, C.glassRevealMult);
     return m;
   }
 

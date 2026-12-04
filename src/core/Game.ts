@@ -12,6 +12,7 @@ import { emptyHeliIntent, type HeliIntent } from "../systems/helicopter";
 import { TankBrain } from "../ai/tankAI";
 import { Effects } from "../render/effects";
 import { SquadMarkers } from "../render/markers";
+import { Glints, type GlintSource } from "../render/glint";
 import { SoldierModel, ViewModel } from "../render/models";
 import { Combat } from "../systems/combat";
 import { TargetDummy } from "../systems/dummies";
@@ -116,6 +117,8 @@ export class Game {
   private effects!: Effects;
   private combat!: Combat;
   private markers!: SquadMarkers;
+  /** Scope / binocular sun glints (created once the map has its sun). */
+  private glints: Glints | null = null;
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
   /** Enemy infantry: squads from their camp, tank crews forced out of their tanks, AI paratroopers. */
@@ -449,7 +452,12 @@ export class Game {
     if (p && p !== before && !silent) st.pushFeed(`Refitted: ${p.def.name}`);
   }
 
+  private *glintSources(): Iterable<GlintSource> {
+    for (const d of this.world.allDamageables()) if (d instanceof Soldier) yield d;
+  }
+
   dispose() {
+    this.glints?.dispose();
     this.running = false;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener("resize", this.onResize);
@@ -690,7 +698,7 @@ export class Game {
           new Soldier(this.world, this.combat, {
             nation,
             role,
-            fireMode: i % 2 === 0 ? "auto" : "semi",
+            fireMode: sniper || i % 2 === 1 ? "semi" : "auto",
             team: g.team,
             position: at,
             yaw: camp?.yaw ?? g.yaw,
@@ -1473,6 +1481,8 @@ export class Game {
     const commander = this.squad.commander >= 0 ? this.squad.members[this.squad.commander] : null;
     this.markers.syncTags(this.squad.members, p, commander);
     this.markers.update(dt);
+    this.glints ??= new Glints(this.world.scene);
+    this.glints.update(dt, this.camera, this.glintSources(), this.player);
 
     if (this.sun) {
       // Keep the shadow frustum centred on the player.

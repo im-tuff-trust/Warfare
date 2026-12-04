@@ -384,6 +384,11 @@ export const BALANCE = {
 
   /** Sniper team (deploy option). */
   sniper: {
+    /** Scope glint: visible inside this cone around where the glass points, out to this range. */
+    glintConeDeg: 9,
+    glintMaxM: 1400,
+    /** Sprite size (screen fraction) at full strength. */
+    glintSize: 0.16,
     /** Marks stay on screen this long. */
     markSec: 25,
     /** Spotter: how far he can pick targets out with binoculars, and how often he calls one. */
@@ -456,6 +461,8 @@ export const BALANCE = {
     movingFullSpeed: 4,
     shotRevealSec: 3,
     shotRevealMult: 0.9,
+    /** Looking through a scope or binoculars: the glint gives you away (concealment floor). */
+    glassRevealMult: 0.45,
     /** Face paint coverage that counts as a full job. */
     faceGoal: 0.7,
     /** Detection multiplier inside a bush: standing / crouched or prone. */
