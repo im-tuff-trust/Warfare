@@ -39,6 +39,13 @@ export interface MapData {
   vehicles?: VehicleSpawn[];
   airstrip?: AirstripData;
   targetPlanes?: TargetOrbit[];
+  /** Trees (paratroopers landing in a canopy get hurt — README §6.1). */
+  trees?: { x: number; z: number; r: number; h: number }[];
+  water?: { x: number; z: number; r: number }[];
+  /** Enemy objectives: no player drop zone inside these. */
+  noDrop?: { x: number; z: number; r: number; label: string }[];
+  /** AI paratrooper flights: where they come from and where they jump. */
+  enemyDrops?: { from: [number, number]; dz: [number, number] }[];
 }
 
 export interface VehicleSpawn {
@@ -161,6 +168,38 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
     RAPIER.ColliderDesc.cuboid(map.size / 2, 0.5, map.size / 2).setCollisionGroups(GROUPS.world),
     gBody,
   );
+
+  // Trees: a trunk you collide with and a canopy you don't (instanced for the wood).
+  const trees = map.trees ?? [];
+  if (trees.length) {
+    const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 1, 6).translate(0, 0.5, 0);
+    const crownGeo = new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0);
+    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 1 }), trees.length);
+    const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0x2f4a24, roughness: 1 }), trees.length);
+    const m = new THREE.Matrix4();
+    trees.forEach((t, i) => {
+      trunks.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, 0, t.z), new THREE.Quaternion(), new THREE.Vector3(1, t.h * 0.45, 1)));
+      crowns.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, t.h * 0.3, t.z), new THREE.Quaternion(), new THREE.Vector3(t.r, t.h * 0.75, t.r)));
+      const body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.h * 0.25, t.z));
+      world.physics.createCollider(RAPIER.ColliderDesc.cylinder(t.h * 0.25, 0.35).setCollisionGroups(GROUPS.world), body);
+    });
+    trunks.castShadow = crowns.castShadow = true;
+    crowns.receiveShadow = true;
+    scene.add(trunks, crowns);
+  }
+  for (const w of map.water ?? []) {
+    const pond = new THREE.Mesh(
+      new THREE.CircleGeometry(w.r, 40),
+      new THREE.MeshStandardMaterial({ color: 0x3d5a66, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.9 }),
+    );
+    pond.rotation.x = -Math.PI / 2;
+    pond.position.set(w.x, 0.04, w.z);
+    scene.add(pond);
+  }
+  world.hazards = {
+    trees: trees.map((t) => ({ x: t.x, z: t.z, r: t.r, h: t.h })),
+    water: (map.water ?? []).map((w) => ({ ...w })),
+  };
 
   // Objects
   const materials = new Map<string, THREE.Material>();

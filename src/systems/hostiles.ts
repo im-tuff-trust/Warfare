@@ -26,11 +26,11 @@ export class Hostiles {
     private cover: readonly CoverBox[],
   ) {}
 
-  /** Add a soldier holding a point (default: where they stand). */
-  add(s: Soldier, origin: object | null = null, hold?: THREE.Vector3) {
+  /** Add a soldier holding a point (default: where they stand) or rushing to it. */
+  add(s: Soldier, origin: object | null = null, point?: THREE.Vector3, type: "hold" | "rush" = "hold") {
     const brain = new SoldierBrain(s);
     this.list.push({ soldier: s, brain, origin, deadFor: 0 });
-    brain.setOrder({ type: "hold", point: (hold ?? s.position).clone(), issuedAt: this.world.time }, this.context(s));
+    brain.setOrder({ type, point: (point ?? s.position).clone(), issuedAt: this.world.time }, this.context(s));
   }
 
   /** Soldiers still alive from this origin. */

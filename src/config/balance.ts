@@ -191,6 +191,28 @@ export const BALANCE = {
     payloadDragPerKg: 0.0004,
   },
 
+  /** Paratroopers (README §6). */
+  para: {
+    jumpAltitudeM: 200,
+    /** The transport starts this far before the drop zone. */
+    approachM: 1600,
+    /** Green light while within this distance of the drop zone (along the track). */
+    greenLightM: 260,
+    /** Squad members follow the player out at this interval. */
+    jumpIntervalSec: 0.45,
+    staticLineSec: 1.4,
+    /** Random sideways push on each jumper (m/s): the squad scatters. */
+    scatterMps: 6,
+    treeLandingDamage: 45,
+    waterLandingDamage: 75,
+    /** A drop zone must be at least this far inside the map edge. */
+    edgeMarginM: 300,
+    /** AI airborne assaults: first after this long, then every min–max seconds. */
+    enemyFirstSec: 75,
+    enemyIntervalSec: [240, 360] as const,
+    enemySquadSize: 6,
+  },
+
   /** Hangar items (README §5.2): fixed weight lowers performance by (mass / loaded mass) ^ exponent. */
   planeItems: {
     speedExponent: 0.5,

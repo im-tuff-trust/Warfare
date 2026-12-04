@@ -210,7 +210,7 @@ export class AirController {
    */
   tick(dt: number, player: Soldier, scheme: "mouse" | "direct"): Soldier | null {
     let bailed: Soldier | null = null;
-    const mine = player.vehicle instanceof Plane ? player.vehicle : null;
+    const mine = player.vehicle instanceof Plane && player.vehicle.occupant === player ? player.vehicle : null;
     if (mine) {
       mine.update(dt, this.buildIntent(mine, scheme));
       if (scheme === "direct") {

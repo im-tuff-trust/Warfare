@@ -126,6 +126,14 @@ export class World {
   private hitboxes = new Map<number, HitboxRef>();
   private damageables = new Set<Damageable>();
   time = 0;
+  /** Landing hazards for paratroopers (README §6.1). */
+  hazards: { trees: { x: number; z: number; r: number; h: number }[]; water: { x: number; z: number; r: number }[] } = { trees: [], water: [] };
+
+  hazardAt(x: number, z: number): "tree" | "water" | null {
+    for (const w of this.hazards.water) if (Math.hypot(x - w.x, z - w.z) < w.r) return "water";
+    for (const t of this.hazards.trees) if (Math.hypot(x - t.x, z - t.z) < t.r * 0.8) return "tree";
+    return null;
+  }
 
   constructor() {
     this.physics = new RAPIER.World({ x: 0, y: BALANCE.physics.gravity, z: 0 });

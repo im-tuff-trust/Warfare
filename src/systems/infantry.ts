@@ -107,6 +107,10 @@ export class Soldier implements Damageable {
   /** The vehicle this soldier is crewing, if any. */
   vehicle: Tank | Plane | null = null;
   chute: ChuteState = "none";
+  /** Static line: seconds until the chute opens by itself (paratroopers). */
+  private staticLine = 0;
+  /** Touched down under a chute, with what it landed in. */
+  onChuteLanding?: (s: Soldier, hazard: "tree" | "water" | null) => void;
   /** Called for every round fired (camera recoil, view model kick, stats). */
   onFired?: (s: Soldier, recoilDeg: number) => void;
 
@@ -313,7 +317,8 @@ export class Soldier implements Damageable {
     const fallSpeed = -this.vy;
     if (this.chute === "freefall") {
       // Space opens the chute; it opens by itself low down (README §5.6).
-      if (intent.jump || this.position.y < A.chuteAutoOpenM) this.chute = "open";
+      if (this.staticLine > 0) this.staticLine -= dt;
+      if (intent.jump || this.position.y < A.chuteAutoOpenM || (this.staticLine < 0 && this.staticLine > -1)) this.chute = "open";
       this.horizVel.multiplyScalar(1 - Math.min(1, dt * 0.25));
       this.vy = Math.max(-A.freefallTerminal, this.vy + BALANCE.physics.gravity * dt);
     } else if (this.chute === "open") {
@@ -420,8 +425,18 @@ export class Soldier implements Damageable {
    */
   /** Touching down: the chute packs away; a hard fall hurts or kills. */
   private land(fallSpeed: number) {
+    const chuted = this.chute !== "none";
     this.chute = "none";
+    this.staticLine = 0;
     this.model.setParachute(false);
+    if (chuted) {
+      // Landing in trees or water hurts (README §6.1).
+      const hazard = this.world.hazardAt(this.position.x, this.position.z);
+      const P = BALANCE.para;
+      const dmg = hazard === "tree" ? P.treeLandingDamage : hazard === "water" ? P.waterLandingDamage : 0;
+      if (dmg > 0 && applyRawDamage(this.health, dmg)) this.die();
+      this.onChuteLanding?.(this, hazard);
+    }
     const fatal = BALANCE.air.fatalFallSpeed;
     if (fallSpeed > fatal) {
       if (applyRawDamage(this.health, 1e6)) this.die();
@@ -431,8 +446,9 @@ export class Soldier implements Damageable {
   }
 
   /** Thrown clear of an aircraft with this velocity: free fall until the chute opens. */
-  launch(vel: THREE.Vector3) {
+  launch(vel: THREE.Vector3, staticLineSec = 0) {
     this.chute = "freefall";
+    this.staticLine = staticLineSec;
     this.vy = vel.y;
     this.horizVel.set(vel.x, 0, vel.z);
     this.grounded = false;

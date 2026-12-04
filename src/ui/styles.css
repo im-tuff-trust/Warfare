@@ -240,3 +240,14 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .module.item b { padding-right: 0; }
 .hangar-overlay .garage { text-align: left; }
 .prompt.warn { color: #ffbf6a; }
+
+/* M9 paratroopers */
+.jump-light { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; background: rgba(0,0,0,0.55); padding: 8px 16px; border: 1px solid #3d3a2e; }
+.jump-light i { width: 22px; height: 22px; border-radius: 50%; background: #c0392b; box-shadow: 0 0 12px #c0392b; }
+.jump-light.green i { background: #3fd25a; box-shadow: 0 0 14px #3fd25a; }
+.jump-light b { display: block; letter-spacing: 1px; }
+.jump-light small { color: #a59d86; }
+.dz-picker { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.dz-picker canvas { border: 1px solid #3d3a2e; cursor: crosshair; background: #3e4a2a; }
+.dz-picker .dz-info { max-width: 360px; }
+.dz-picker .bad { color: #e07a5f; }

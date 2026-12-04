@@ -16,6 +16,12 @@ import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
 import { Plane } from "../systems/plane";
 import { AirController } from "./AirController";
+import { ParaController, type DropRun } from "./ParaController";
+import { checkDropZone, compassDirection } from "../systems/dropZone";
+import { planesOf, type PlaneDef } from "../data/planes";
+import type { NationId } from "../data/nations";
+import type { MapData } from "../maps/loader";
+import type { RoleId } from "../data/roles";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
 import { CREW_NAMES, getTank, tanksOf, type CrewRole, type ShellKind } from "../data/tanks";
 import { ballisticDropAngle } from "../systems/ballistics";
@@ -74,6 +80,11 @@ export class Game {
   private renderer!: THREE.WebGLRenderer;
   private camera = new THREE.PerspectiveCamera(BALANCE.camera.fovDeg, 1, 0.05, 12000);
   private air!: AirController;
+  private para!: ParaController;
+  private mapData!: MapData;
+  private enemyNation: NationId = "germany";
+  /** Seconds until the next enemy airborne assault. */
+  private enemyDropIn = 0;
   private world!: World;
   private input!: Input;
   private rig = new InfantryCameraRig(this.camera);
@@ -126,10 +137,15 @@ export class Game {
     return v instanceof Tank ? v : null;
   }
 
-  /** The plane the controlled soldier is flying, if any. */
+  /** The plane the controlled soldier is flying, if any (not a transport they ride in). */
   private get playerPlane(): Plane | null {
     const v = this.player.vehicle;
-    return v instanceof Plane ? v : null;
+    return v instanceof Plane && v.occupant === this.player ? v : null;
+  }
+
+  /** The transport flight the controlled soldier is riding to the drop zone, if any. */
+  private get playerRun(): DropRun | undefined {
+    return this.player.vehicle instanceof Plane && !this.playerPlane ? this.para.runOf(this.player) : undefined;
   }
 
   async start() {
@@ -156,6 +172,7 @@ export class Game {
     this.camera.add(this.viewModel.root);
 
     const map = await fetchMap("test_range");
+    this.mapData = map;
     const coverPoints = buildMap(this.world, map, quality);
     const cover: CoverBox[] = coverPoints.map((c) => ({
       x: c.position.x,
@@ -191,6 +208,7 @@ export class Game {
 
     // Dummies wear an enemy nation's colours (first nation that isn't the player's).
     const enemy = NATIONS[NATION_IDS.find((n) => n !== sel.nation) ?? "germany"];
+    this.enemyNation = enemy.id;
     for (const d of map.dummies) this.dummies.push(new TargetDummy(this.world, enemy, d, this.combat));
 
     // Vehicles: the player's tank at the depot and enemy target tanks down range.
@@ -238,6 +256,21 @@ export class Game {
     this.air.onEvent = (pl, text) => {
       if (pl === this.playerPlane) useGameStore.getState().pushFeed(`${pl.def.name}: ${text}`);
     };
+    // Paratroopers (README §6): the player's transport flight and enemy airborne assaults.
+    this.para = new ParaController(this.world, this.combat, this.effects);
+    this.para.onShotDown = (pl, by, cause) => this.air.onShotDown?.(pl, by, cause);
+    this.para.onJump = (run, s) => this.onParaJump(run, s);
+    this.para.onRidersLost = (run, riders) => {
+      for (const s of riders) {
+        s.setVehicle(null, run.plane.state.pos.clone().setY(Math.max(1, run.plane.state.pos.y)), 0);
+        s.applyHit("head", 1e6);
+        if (run.team !== 0) s.dispose();
+      }
+      if (run.team === 0) useGameStore.getState().pushFeed(`Transport shot down — ${riders.length} men lost with it`);
+    };
+    this.enemyDropIn = BALANCE.para.enemyFirstSec;
+    if (sel.deployAs === "para") this.boardTransport();
+
     this.air.onShotDown = (pl, attackerId, cause) => {
       const st = useGameStore.getState();
       if (pl.team === 0) {
@@ -421,6 +454,14 @@ export class Game {
   private handleCommandInput() {
     const inp = this.input;
     const tank = this.playerTank;
+    // Riding to the drop zone: Space jumps on the green light; nothing else to do in there.
+    const run = this.playerRun;
+    if (run) {
+      if (inp.pressedThisFrame("jump") && !this.para.requestJump(run) && !run.jumping) {
+        useGameStore.getState().pushFeed("Red light — wait for the green light over the drop zone");
+      }
+      return;
+    }
     const plane = this.playerPlane;
     if (plane) {
       // Stopped on the service pad: H opens the Hangar to change plane or loadout.
@@ -510,6 +551,77 @@ export class Game {
       this.hostiles.add(s, t);
     });
     useGameStore.getState().pushFeed(crew.length ? `Hatch forced — ${crew.length} crew climb out to fight!` : `Hatch forced — the ${t.def.name} is empty`);
+  }
+
+  /** The nation's transport (AI-flown, README §5.1). */
+  private transportOf(nation: NationId): PlaneDef {
+    return planesOf(nation).find((p) => p.role === "transport") ?? planesOf(nation)[0];
+  }
+
+  /**
+   * Paratrooper spawn (README §6.1): the squad boards a transport that flies in from the
+   * airstrip side to the chosen drop zone.
+   */
+  private boardTransport() {
+    const st = useGameStore.getState();
+    const P = BALANCE.para;
+    let [x, z] = st.selection.dropZone;
+    const check = checkDropZone(this.mapData, x, z, P.edgeMarginM);
+    if (!check.ok) {
+      st.pushFeed(`Drop zone refused (${check.reason}) — using the default`);
+      [x, z] = [160, 40];
+    }
+    const dz = new THREE.Vector3(x, 0, z);
+    const pad = this.mapData.airstrip?.pad;
+    const from = pad ? { x: pad.x, y: pad.z } : { x, y: z + 3000 };
+    const riders = [this.player, ...this.squad.members.filter((m) => m !== this.player && m.isAlive())];
+    const def = this.transportOf(st.selection.nation);
+    this.para.start(def, 0, riders, from, dz, true);
+    this.rig.thirdPerson = true;
+    this.rig.yaw = Math.atan2(-(x - from.x), -(z - from.y));
+    this.rig.pitch = -0.15;
+    st.pushFeed(`Aboard the ${def.name} — wait for the green light, then Space to jump`);
+  }
+
+  private onParaJump(run: DropRun, s: Soldier) {
+    if (run.team !== 0) {
+      // Enemy paratroopers push on toward the friendly start line once down.
+      this.hostiles.add(s, run, new THREE.Vector3(...this.mapData.spawn.pos), "rush");
+      return;
+    }
+    if (s === this.player) {
+      this.rig.yaw = s.yaw;
+      this.rig.pitch = -0.4;
+      useGameStore.getState().pushFeed("GO! — steer with WASD; the squad follows you out");
+    }
+  }
+
+  /** AI airborne assaults (README §6.2): an enemy transport drops a squad behind the lines. */
+  private updateEnemyDrops(dt: number) {
+    const drops = this.mapData.enemyDrops;
+    if (!drops?.length) return;
+    this.enemyDropIn -= dt;
+    if (this.enemyDropIn > 0) return;
+    const [lo, hi] = BALANCE.para.enemyIntervalSec;
+    this.enemyDropIn = lo + Math.random() * (hi - lo);
+    const d = drops[Math.floor(Math.random() * drops.length)];
+    const roles: RoleId[] = ["regular", "light", "heavy", "regular", "recon", "light"];
+    const riders: Soldier[] = [];
+    for (let i = 0; i < BALANCE.para.enemySquadSize; i++) {
+      const s = new Soldier(this.world, this.combat, {
+        nation: this.enemyNation,
+        role: roles[i % roles.length],
+        fireMode: i % 2 === 0 ? "auto" : "semi",
+        team: 1,
+        position: { x: d.from[0], y: 200, z: d.from[1] },
+        label: `${NATIONS[this.enemyNation].adjective} paratrooper`,
+      });
+      riders.push(s);
+    }
+    const dz = new THREE.Vector3(d.dz[0], 0, d.dz[1]);
+    this.para.start(this.transportOf(this.enemyNation), 1, riders, { x: d.from[0], y: d.from[1] }, dz, false);
+    const p = this.player.position;
+    useGameStore.getState().pushFeed(`Enemy paratroopers sighted to the ${compassDirection(p.x, p.z, d.from[0], d.from[1])}!`);
   }
 
   private hookSoldier(m: Soldier) {
@@ -851,7 +963,7 @@ export class Game {
           this.bailHeld = 0;
           this.bailOut(ptank);
         }
-      } else if (this.player.isAlive() && !this.playerPlane) {
+      } else if (this.player.isAlive() && !this.player.vehicle) {
         this.player.update(dt, this.buildIntent());
       }
       this.squad.updateAI(dt);
@@ -871,6 +983,7 @@ export class Game {
           this.air.resetPlayerPlane();
           this.applyHangarRefit(true);
         }
+        if (useGameStore.getState().selection.deployAs === "para") this.boardTransport();
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
         this.lastHealth = this.player.health.health;
@@ -885,6 +998,8 @@ export class Game {
       useGameStore.getState().pushFeed(bailed.chute === "freefall" ? "Bailed out — Space to open the parachute" : "Left the plane");
     }
     for (const d of this.dummies) d.update(dt);
+    this.para.tick(dt);
+    this.updateEnemyDrops(dt);
     this.hostiles.update(dt);
     this.spotting.update(dt, this.spotters());
     const idle = emptyTankIntent();
@@ -964,7 +1079,9 @@ export class Game {
       this.rig.setZoom(p.zoom());
       const eye = p.eye(new THREE.Vector3());
       if (!p.isAlive()) eye.y = p.position.y + 0.4;
-      const pull = p.chute === "open" ? 6 : p.chute === "freefall" ? 3 : 0;
+      const riding = !!this.playerRun;
+      if (riding) this.rig.thirdPerson = true;
+      const pull = riding ? 26 : p.chute === "open" ? 6 : p.chute === "freefall" ? 3 : 0;
       this.rig.extraBack += (pull - this.rig.extraBack) * Math.min(1, dt * 3);
       this.rig.update(dt, eye, this.world);
       this.gunScreen = null;
@@ -1003,6 +1120,7 @@ export class Game {
         mode: plane ? "plane" : tank ? "tank" : "infantry",
         nearTank: !tank && !plane && this.tanks.some((s) => s.tank.canEnter(p)),
         nearEnemyTank: !tank && !plane && this.tanks.some((s) => s.tank.canForceHatch(p)),
+        para: this.playerRun ? this.para.hud(this.playerRun) : null,
         nearPlane: !tank && !plane && !!this.air.nearPlane(p),
         chute: p.chute,
       });

@@ -5,11 +5,13 @@ import { DEFAULT_SQUAD, useGameStore, type SquadSlotSelection } from "../../core
 import { NationMark } from "./NationMark";
 import { Garage } from "./Garage";
 import { Hangar } from "./Hangar";
+import { DropZonePicker } from "./DropZonePicker";
 
 const DEPLOY_OPTIONS = [
   { id: "infantry", name: "Infantry squad", sub: "Commander + 5 soldiers on foot", icon: "⚔" },
   { id: "tank", name: "Tank", sub: "Command a tank from the Garage", icon: "▣" },
   { id: "plane", name: "Aircraft", sub: "Start on foot at the airstrip", icon: "✈" },
+  { id: "para", name: "Paratroopers", sub: "Squad jumps from a transport", icon: "☂" },
 ] as const;
 
 function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) {
@@ -70,7 +72,7 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
     <div className="menu" style={{ ["--accent" as string]: nation.themeColor }}>
       <header className="menu-header">
         <h1>Combined Arms '44</h1>
-        <p className="subtitle">Proving Ground · Milestone 8: Hangar &amp; aircraft</p>
+        <p className="subtitle">Proving Ground · Milestone 9: Paratroopers</p>
       </header>
 
       <section>
@@ -125,7 +127,14 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
         </section>
       )}
 
-      {selection.deployAs === "infantry" && (
+      {selection.deployAs === "para" && (
+        <section>
+          <h2>Drop zone</h2>
+          <DropZonePicker />
+        </section>
+      )}
+
+      {(selection.deployAs === "infantry" || selection.deployAs === "para") && (
       <section>
         <h2>
           Squad loadout

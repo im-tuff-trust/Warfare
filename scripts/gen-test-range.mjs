@@ -74,6 +74,16 @@ const dummies = [
   { pos: [38, 0, -36], yaw: -0.5, stance: "crouch" },
 ];
 
+// A wood west of the range: deterministic scatter.
+const trees = [];
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+for (let i = 0; i < 60; i++) {
+  const a = rnd() * Math.PI * 2;
+  const r = Math.sqrt(rnd()) * 110;
+  trees.push({ x: Math.round(-250 + Math.cos(a) * r * 1.4), z: Math.round(60 + Math.sin(a) * r), r: 3 + Math.round(rnd() * 3), h: 9 + Math.round(rnd() * 7) });
+}
+
 const map = {
   id: "test_range",
   name: "Proving Ground",
@@ -99,6 +109,16 @@ const map = {
     planeSpawn: { pos: [0, 0, 2860], yaw: 0 },
     pilotSpawn: { pos: [6, 0, 2864], yaw: 0 },
   },
+  // M9: a wood and a pond west of the range (paratroopers landing in them get hurt), and the
+  // enemy positions where the player may not pick a drop zone.
+  trees,
+  water: [{ x: -320, z: -150, r: 45 }],
+  noDrop: [
+    { x: 0, z: -380, r: 220, label: "Enemy armour" },
+    { x: 0, z: -80, r: 60, label: "Firing range" },
+  ],
+  // Enemy paratroopers fly in from the north and drop behind the friendly line (M9).
+  enemyDrops: [{ from: [0, -3000], dz: [60, 120] }, { from: [-2500, -2000], dz: [-120, 220] }],
   // Enemy target planes circling over the range (M7).
   targetPlanes: [
     { centre: [0, 320, -500], radius: 450 },

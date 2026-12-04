@@ -130,6 +130,23 @@ export function Hud() {
       {hud.nearTank && <div className="prompt">E — enter tank</div>}
       {hud.nearEnemyTank && <div className="prompt warn">E — force the hatch open (the crew will fight!)</div>}
       {hud.nearPlane && <div className="prompt">E — enter plane</div>}
+      {hud.para && (
+        <div className={`jump-light ${hud.para.light}`}>
+          <i />
+          <div>
+            {hud.para.jumping ? (
+              <b>GO! GO! GO!</b>
+            ) : hud.para.light === "green" ? (
+              <b>GREEN LIGHT — SPACE to jump</b>
+            ) : hud.para.alongM < 0 ? (
+              <b>Red light — drop zone in {(-hud.para.alongM / 1000).toFixed(1)} km</b>
+            ) : (
+              <b>Past the drop zone</b>
+            )}
+            <small>{hud.para.aboard} aboard · the squad jumps after you</small>
+          </div>
+        </div>
+      )}
       {hud.chute === "freefall" && <div className="prompt">SPACE — open parachute</div>}
       {hud.chute === "open" && <div className="prompt">Parachute open — WASD to steer</div>}
       {lowHealth && hud.health > 0 && <div className="vignette" />}

@@ -9,6 +9,7 @@ import type { RoleId } from "../data/roles";
 import type { FireMode } from "../data/weapons";
 import type { TankHudState } from "../systems/tank";
 import type { PlaneHud } from "./AirController";
+import type { ParaHud } from "./ParaController";
 
 /**
  * Shared state between React UI and the game loop.
@@ -32,7 +33,10 @@ export interface SquadSlotSelection {
   fireMode: FireMode;
 }
 
-export type DeployAs = "infantry" | "tank" | "plane";
+export type DeployAs = "infantry" | "tank" | "plane" | "para";
+
+/** Default paratrooper drop zone: open fields east of the start line. */
+export const DEFAULT_DROP_ZONE: [number, number] = [160, 40];
 
 export interface Selection {
   nation: NationId;
@@ -40,6 +44,8 @@ export interface Selection {
   deployAs: DeployAs;
   /** Commander first, then up to SQUAD_MAX_MEMBERS soldiers. */
   squad: SquadSlotSelection[];
+  /** Paratrooper drop zone (x, z) — checked against the map when deploying. */
+  dropZone: [number, number];
 }
 
 export interface SquadMemberHud {
@@ -110,6 +116,8 @@ export interface HudState {
   nearTank: boolean;
   /** At a crewed enemy tank: E forces the hatch. */
   nearEnemyTank: boolean;
+  /** Riding a transport to the drop zone. */
+  para: ParaHud | null;
 }
 
 export interface TankHud extends TankHudState {
@@ -256,7 +264,7 @@ export const DEFAULT_SQUAD: SquadSlotSelection[] = [
   { role: "heavy", fireMode: "semi" },
 ];
 
-const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD };
+const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE };
 
 const defaultHud: HudState = {
   health: 100,
@@ -290,6 +298,7 @@ const defaultHud: HudState = {
   chute: "none",
   nearTank: false,
   nearEnemyTank: false,
+  para: null,
 };
 
 interface GameStore {
@@ -344,8 +353,9 @@ function sanitizeSelection(s: Selection): Selection {
     return { role: v.role, fireMode: v.fireMode };
   });
   const nations = ["germany", "ussr", "uk", "france", "usa"];
-  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" ? s.deployAs : "infantry";
-  return { nation: nations.includes(s.nation) ? s.nation : "usa", deployAs, squad };
+  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" || s.deployAs === "para" ? s.deployAs : "infantry";
+  const dz = Array.isArray(s.dropZone) && s.dropZone.length === 2 && s.dropZone.every((v) => Number.isFinite(v)) ? s.dropZone : DEFAULT_DROP_ZONE;
+  return { nation: nations.includes(s.nation) ? s.nation : "usa", deployAs, squad, dropZone: [dz[0], dz[1]] };
 }
 
 let nextId = 1;
