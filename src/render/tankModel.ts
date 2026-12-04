@@ -307,7 +307,7 @@ function hexa(b: { hw: number; zf: number; zb: number; y: number }, t: { hw: num
     [B[3], B[0], T[0], T[3]], // left
   ];
   const pos: number[] = [];
-  for (const [a, bq, c, d] of quads) pos.push(...a, ...bq, ...c, ...a, ...c, ...d);
+  for (const [a, bq, c, d] of quads) pos.push(...a, ...c, ...bq, ...a, ...d, ...c);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   return boxUV(g);
