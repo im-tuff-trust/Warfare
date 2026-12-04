@@ -14,7 +14,6 @@ import { emptyIntent, Soldier, type SoldierIntent } from "../systems/infantry";
 import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
 import { Plane } from "../systems/plane";
-import { defaultPlane } from "../data/planes";
 import { AirController } from "./AirController";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
 import { CREW_NAMES, getTank, tanksOf, type CrewRole, type ShellKind } from "../data/tanks";
@@ -22,7 +21,7 @@ import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
-import { garageChoice, useGameStore, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
+import { garageChoice, hangarChoice, useGameStore, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
@@ -227,7 +226,10 @@ export class Game {
 
     // Aircraft: the player's plane on the airstrip pad, enemy target planes over the range.
     this.air = new AirController(this.world, this.combat, this.effects, this.camera, map.airstrip);
-    if (map.airstrip) this.air.addPlayerPlane(defaultPlane(sel.nation));
+    if (map.airstrip) {
+      const choice = hangarChoice(useGameStore.getState().hangar, sel.nation);
+      this.air.addPlayerPlane(choice.plane, choice.items);
+    }
     this.air.addTargets(enemy.id, map.targetPlanes ?? []);
     this.air.onEvent = (pl, text) => {
       if (pl === this.playerPlane) useGameStore.getState().pushFeed(`${pl.def.name}: ${text}`);
@@ -319,6 +321,20 @@ export class Game {
     this.input?.requestLock();
   }
 
+  /** Whether the Hangar can refit the player's plane right now (stopped on the pad). */
+  canRefit(): boolean {
+    return this.air.playerOnPad();
+  }
+
+  /** Swap the player's plane for the Hangar's current choice (on the pad only). */
+  applyHangarRefit(silent = false) {
+    const st = useGameStore.getState();
+    const { plane, items } = hangarChoice(st.hangar, st.selection.nation);
+    const before = this.air.playerPlaneSlot()?.plane;
+    const p = this.air.refitPlayerPlane(plane, items);
+    if (p && p !== before && !silent) st.pushFeed(`Refitted: ${p.def.name}`);
+  }
+
   dispose() {
     this.running = false;
     cancelAnimationFrame(this.rafId);
@@ -401,7 +417,15 @@ export class Game {
   private handleCommandInput() {
     const inp = this.input;
     const tank = this.playerTank;
-    if (this.playerPlane) return;
+    const plane = this.playerPlane;
+    if (plane) {
+      // Stopped on the service pad: H opens the Hangar to change plane or loadout.
+      if (inp.pressedThisFrame("medkit") && this.air.playerOnPad()) {
+        useGameStore.getState().setHangarOpen(true);
+        document.exitPointerLock();
+      }
+      return;
+    }
     if (!tank && inp.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
     // Enter a friendly tank or plane (works for a lone pilot too).
     if (!tank && inp.pressedThisFrame("interact") && this.player.isAlive()) {
@@ -802,7 +826,10 @@ export class Game {
         for (const s of this.tanks) if (s.tank.team === 0) s.tank.reset(s.spawn.pos, s.spawn.yaw);
         this.squad.respawn(this.spawn);
         if (useGameStore.getState().selection.deployAs === "tank") this.deployInTank();
-        if (useGameStore.getState().selection.deployAs === "plane") this.air.resetPlayerPlane();
+        if (useGameStore.getState().selection.deployAs === "plane") {
+          this.air.resetPlayerPlane();
+          this.applyHangarRefit(true);
+        }
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
         this.lastHealth = this.player.health.health;

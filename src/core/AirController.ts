@@ -34,6 +34,8 @@ export interface PlaneHud extends PlaneHudState {
   /** Normalised screen positions of the aim point and where the guns point. */
   aimScreen: { x: number; y: number } | null;
   noseScreen: { x: number; y: number } | null;
+  /** Gyro gunsight: where to aim to hit the nearest enemy plane ahead. */
+  leadScreen: { x: number; y: number } | null;
   /** Bearing to the home airstrip relative to the camera heading, degrees (0 = ahead). */
   homeBearingDeg: number;
   homeDistM: number;
@@ -82,11 +84,41 @@ export class AirController {
   }
 
   /** The player's plane at the airstrip pad. */
-  addPlayerPlane(def: PlaneDef) {
+  addPlayerPlane(def: PlaneDef, items: readonly string[]) {
     const a = this.airstrip;
     if (!a) return;
     const pos = new THREE.Vector3(...a.planeSpawn.pos);
-    this.add(new Plane(this.world, this.combat, this.effects, def, 0, pos, a.planeSpawn.yaw), { pos, yaw: a.planeSpawn.yaw }, false);
+    this.add(new Plane(this.world, this.combat, this.effects, def, 0, pos, a.planeSpawn.yaw, items), { pos, yaw: a.planeSpawn.yaw }, false);
+  }
+
+  /** Whether the player's plane is stopped on the service pad (the Hangar can refit it). */
+  playerOnPad(): boolean {
+    const p = this.playerPlaneSlot()?.plane;
+    return !!p && p.alive && this.onPad(p);
+  }
+
+  /**
+   * Hangar refit on the pad (README §5.3 "optionally change loadout"): swap in a new airframe
+   * or loadout where the old one stands, fully serviced, with the pilot still aboard.
+   */
+  refitPlayerPlane(def: PlaneDef, items: readonly string[]): Plane | null {
+    const slot = this.playerPlaneSlot();
+    if (!slot || !this.playerOnPad()) return null;
+    const old = slot.plane;
+    const same = old.baseDef.id === def.id && old.items.join(",") === items.join(",");
+    if (same) return old;
+    const pilot = old.occupant;
+    old.occupant = null;
+    const pos = old.state.pos.clone();
+    const yaw = attitude(old.state.quat).heading;
+    old.dispose();
+    const plane = new Plane(this.world, this.combat, this.effects, def, 0, pos, yaw, items);
+    plane.onDestroyed = (p, by, cause) => this.onShotDown?.(p, by, cause);
+    plane.onEvent = (p, t) => this.onEvent?.(p, t);
+    slot.plane = plane;
+    if (pilot) plane.mount(pilot);
+    this.serviceT = 0;
+    return plane;
   }
 
   /** Enemy target planes circling over the range. */
@@ -166,6 +198,7 @@ export class AirController {
     i.fireGuns = inp.mouseDown(0) || inp.mousePressed(0);
     i.fireRockets = inp.mouseDown(2);
     i.dropBomb = inp.wasPressed("jump");
+    i.dropMarker = inp.wasPressed("hatch");
     i.toggleGear = inp.wasPressed("grenade");
     i.toggleFlaps = inp.wasPressed("repair");
     return i;
@@ -282,6 +315,29 @@ export class AirController {
     return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
   }
 
+  /** Lead for the nearest enemy plane within the sight's cone and range. */
+  private leadPoint(p: Plane): { x: number; y: number } | null {
+    const fwd = forwardOf(p.state.quat);
+    const muzzle = (p.def.guns[0]?.gun.muzzleVelocity ?? 800) + p.state.speed;
+    let best: Plane | null = null;
+    let bestD: number = BALANCE.air.gunRangeM;
+    for (const s of this.slots) {
+      const t = s.plane;
+      if (t === p || t.team === p.team || !t.alive) continue;
+      const to = t.state.pos.clone().sub(p.state.pos);
+      const d = to.length();
+      if (d < bestD && to.normalize().dot(fwd) > Math.cos((35 * Math.PI) / 180)) {
+        best = t;
+        bestD = d;
+      }
+    }
+    if (!best) return null;
+    // Two passes: time of flight to the predicted point.
+    const aim = best.state.pos.clone();
+    for (let i = 0; i < 2; i++) aim.copy(best.state.pos).addScaledVector(best.velocity, aim.distanceTo(p.state.pos) / muzzle);
+    return this.project(aim);
+  }
+
   hud(p: Plane, scheme: "mouse" | "direct"): PlaneHud {
     const st = p.state;
     const a = this.airstrip;
@@ -301,6 +357,7 @@ export class AirController {
       ...p.hud(),
       aimScreen: scheme === "mouse" ? this.project(aim) : null,
       noseScreen: this.project(nose),
+      leadScreen: p.spec.gunsight ? this.leadPoint(p) : null,
       homeBearingDeg: -bearing,
       homeDistM: dist,
       service: this.serviceT / BALANCE.air.repairSec,

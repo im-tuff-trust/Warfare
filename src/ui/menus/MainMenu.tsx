@@ -4,7 +4,7 @@ import { getWeapon } from "../../data/weapons";
 import { DEFAULT_SQUAD, useGameStore, type SquadSlotSelection } from "../../core/store";
 import { NationMark } from "./NationMark";
 import { Garage } from "./Garage";
-import { defaultPlane } from "../../data/planes";
+import { Hangar } from "./Hangar";
 
 const DEPLOY_OPTIONS = [
   { id: "infantry", name: "Infantry squad", sub: "Commander + 5 soldiers on foot", icon: "⚔" },
@@ -49,26 +49,13 @@ function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) 
   );
 }
 
-/** M7: the nation's first fighter with its standard payload (the Hangar arrives in M8). */
-function PlaneInfo() {
-  const nation = useGameStore((s) => s.selection.nation);
-  const p = defaultPlane(nation);
-  const payload = p.defaultPayload.map((it) => (it.kind === "bomb" ? `${it.count}× ${it.kg} kg bomb` : `${it.count}× ${it.rocket.name}`)).join(", ");
+function FlightHelp() {
   return (
-    <div className="plane-info">
-      <h3>
-        {p.name} <small>{p.role}</small>
-      </h3>
-      <p>
-        {p.topSpeedKmh} km/h · stall {p.stallKmh} km/h · {p.guns.map((g) => `${g.count}× ${g.gun.name}`).join(" + ")}
-        {payload && ` · ${payload}`}
-      </p>
-      <p className="hint">
-        You start on foot at the airstrip, 2.5 km behind the range: walk to the plane and press E. W/S throttle, mouse to aim,
-        A/D rudder, LMB guns, RMB rockets, Space bomb, G gear, F flaps, hold C free-look, hold B bail out (Space opens the chute).
-        Land and stop on the yellow pad to repair, rearm and refuel. Mouse-aim or direct controls in Settings below.
-      </p>
-    </div>
+    <p className="hint">
+      You start on foot at the airstrip, 2.5 km behind the range: walk to the plane and press E. W/S throttle, mouse to aim, A/D
+      rudder, LMB guns, RMB rockets, Space bomb, X smoke marker, G gear, F flaps, hold C free-look, hold B bail out (Space opens
+      the chute). Land and stop on the yellow pad to repair, rearm and refuel — press H there to refit in the Hangar.
+    </p>
   );
 }
 
@@ -83,7 +70,7 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
     <div className="menu" style={{ ["--accent" as string]: nation.themeColor }}>
       <header className="menu-header">
         <h1>Combined Arms '44</h1>
-        <p className="subtitle">Proving Ground · Milestone 6: Tank garage</p>
+        <p className="subtitle">Proving Ground · Milestone 8: Hangar &amp; aircraft</p>
       </header>
 
       <section>
@@ -132,8 +119,9 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
 
       {selection.deployAs === "plane" && (
         <section>
-          <h2>Aircraft</h2>
-          <PlaneInfo />
+          <h2>Hangar</h2>
+          <Hangar />
+          <FlightHelp />
         </section>
       )}
 

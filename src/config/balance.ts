@@ -191,6 +191,14 @@ export const BALANCE = {
     payloadDragPerKg: 0.0004,
   },
 
+  /** Hangar items (README §5.2): fixed weight lowers performance by (mass / loaded mass) ^ exponent. */
+  planeItems: {
+    speedExponent: 0.5,
+    climbExponent: 1.6,
+    turnExponent: 0.9,
+    smokeMarkerSec: 45,
+  },
+
   /** Garage modules (README §4.2). */
   modules: {
     /** Top speed and acceleration scale with (base mass / loaded mass) ^ this. */

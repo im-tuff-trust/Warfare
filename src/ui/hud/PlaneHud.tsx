@@ -31,6 +31,7 @@ export function PlaneHud() {
       {pilotHurt > 0.05 && <div className="pilot-blur" style={{ opacity: Math.min(0.85, pilotHurt) }} />}
       {/* Mouse-aim circle (where you want to fly) and the gun cross (where the nose points). */}
       {p.aimScreen && <div className="air-aim" style={{ left: `${p.aimScreen.x * 100}%`, top: `${p.aimScreen.y * 100}%` }} />}
+      {p.leadScreen && <div className="air-lead" style={{ left: `${p.leadScreen.x * 100}%`, top: `${p.leadScreen.y * 100}%` }} />}
       {p.noseScreen && <div className="air-nose" style={{ left: `${p.noseScreen.x * 100}%`, top: `${p.noseScreen.y * 100}%` }}>+</div>}
       {p.stall && <div className="air-warn">STALL</div>}
       {p.lost && <div className="air-warn lost">PLANE LOST — HOLD B TO BAIL OUT</div>}
@@ -45,7 +46,7 @@ export function PlaneHud() {
       <div className="home-label">AIRSTRIP {(p.homeDistM / 1000).toFixed(1)} km</div>
       {p.onPad && (
         <div className="service">
-          Servicing: repair · rearm · refuel
+          Servicing: repair · rearm · refuel · <b>H</b> Hangar refit
           <div className="track"><div className="fill" style={{ width: `${p.service * 100}%` }} /></div>
         </div>
       )}
@@ -77,6 +78,7 @@ export function PlaneHud() {
             <div className="dim">
               {p.rockets > 0 && `RMB rockets ×${p.rockets} · `}
               {p.bombs.length > 0 ? `Space bombs ${p.bombs.map((b) => `${b}kg`).join(" ")}` : p.rockets === 0 ? "No payload" : ""}
+              {p.markers > 0 && ` · X smoke ×${p.markers}`}
             </div>
           </div>
         </div>

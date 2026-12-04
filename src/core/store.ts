@@ -3,6 +3,8 @@ import type { NationId } from "../data/nations";
 import { defaultTank, findTank, type TankDef } from "../data/tanks";
 import { DEFAULT_MODULES } from "../data/tankModules";
 import { sanitizeLoadout } from "../systems/tankLoadout";
+import { defaultPlane, findPlane, type PlaneDef } from "../data/planes";
+import { sanitizePlaneLoadout } from "../systems/planeLoadout";
 import type { RoleId } from "../data/roles";
 import type { FireMode } from "../data/weapons";
 import type { TankHudState } from "../systems/tank";
@@ -180,6 +182,36 @@ function sanitizeGarage(g: GarageState): GarageState {
   return out;
 }
 
+const HANGAR_KEY = "ca44.hangar.v1";
+
+/** Hangar (README §5.2): which plane each nation flies and saved hardpoint loadouts per plane. */
+export interface HangarState {
+  selected: Partial<Record<NationId, string>>;
+  loadouts: Record<string, string[]>;
+}
+
+function sanitizeHangar(h: HangarState): HangarState {
+  const out: HangarState = { selected: {}, loadouts: {} };
+  if (h && typeof h === "object") {
+    for (const [nation, id] of Object.entries(h.selected ?? {})) {
+      const def = typeof id === "string" ? findPlane(id) : undefined;
+      if (def && def.nation === nation && def.playable) out.selected[nation as NationId] = id as string;
+    }
+    for (const [id, items] of Object.entries(h.loadouts ?? {})) {
+      const def = findPlane(id);
+      if (def && def.playable && Array.isArray(items)) out.loadouts[id] = sanitizePlaneLoadout(items, def);
+    }
+  }
+  return out;
+}
+
+/** The plane and hardpoint items a nation deploys with. */
+export function hangarChoice(h: HangarState, nation: NationId): { plane: PlaneDef; items: string[] } {
+  const id = h.selected[nation];
+  const plane = (id && findPlane(id)) || defaultPlane(nation);
+  return { plane, items: h.loadouts[plane.id] ?? [...plane.defaultItems] };
+}
+
 /** The tank and modules a nation deploys with. */
 export function garageChoice(g: GarageState, nation: NationId): { tank: TankDef; modules: string[] } {
   const id = g.selected[nation];
@@ -282,12 +314,18 @@ interface GameStore {
   pushCallout: (speaker: string, text: string) => void;
   setScreen: (s: Screen) => void;
   setPaused: (p: boolean) => void;
+  /** In-game Hangar refit overlay (plane stopped on the service pad). */
+  hangarOpen: boolean;
+  setHangarOpen: (open: boolean) => void;
   setPointerLocked: (p: boolean) => void;
   updateSettings: (s: Partial<Settings>) => void;
   updateSelection: (s: Partial<Selection>) => void;
   garage: GarageState;
   selectTank: (nation: NationId, tankId: string) => void;
   setLoadout: (tankId: string, modules: string[]) => void;
+  hangar: HangarState;
+  selectPlane: (nation: NationId, planeId: string) => void;
+  setPlaneLoadout: (planeId: string, items: string[]) => void;
   setHud: (h: Partial<HudState>) => void;
   pushHitMarker: (m: Omit<HitMarker, "id">) => void;
   pushFeed: (text: string) => void;
@@ -330,6 +368,21 @@ export const useGameStore = create<GameStore>((set) => ({
       save(GARAGE_KEY, garage);
       return { garage };
     }),
+  hangar: sanitizeHangar(load(HANGAR_KEY, { selected: {}, loadouts: {} })),
+  selectPlane: (nation, planeId) =>
+    set((st) => {
+      const hangar = { ...st.hangar, selected: { ...st.hangar.selected, [nation]: planeId } };
+      save(HANGAR_KEY, hangar);
+      return { hangar };
+    }),
+  setPlaneLoadout: (planeId, items) =>
+    set((st) => {
+      const def = findPlane(planeId);
+      if (!def) return {};
+      const hangar = { ...st.hangar, loadouts: { ...st.hangar.loadouts, [planeId]: sanitizePlaneLoadout(items, def) } };
+      save(HANGAR_KEY, hangar);
+      return { hangar };
+    }),
   hud: defaultHud,
   hitMarkers: [],
   feed: [],
@@ -357,6 +410,8 @@ export const useGameStore = create<GameStore>((set) => ({
   },
   setScreen: (screen) => set({ screen }),
   setPaused: (paused) => set({ paused }),
+  hangarOpen: false,
+  setHangarOpen: (hangarOpen) => set({ hangarOpen }),
   setPointerLocked: (pointerLocked) => set({ pointerLocked }),
   updateSettings: (s) =>
     set((st) => {

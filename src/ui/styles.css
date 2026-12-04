@@ -219,3 +219,23 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .service { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); width: 260px; text-align: center; }
 .pilot-blur { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 30%, rgba(140,0,0,0.85) 100%); backdrop-filter: blur(1.5px); }
 .plane-info h3 small { color: #a59d86; font-weight: normal; text-transform: capitalize; }
+
+/* M8 Hangar */
+.module.item { display: flex; padding: 0; cursor: default; }
+.module.item .item-main { flex: 1; text-align: left; padding: 6px 8px; background: none; border: 0; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; font: inherit; }
+.module.item .item-main:disabled { opacity: 0.4; cursor: not-allowed; }
+.module.item .count { color: #ffd36a; }
+.module.item .steppers { display: flex; flex-direction: column; border-left: 1px solid #3d3a2e; }
+.module.item .steppers button { flex: 1; width: 28px; background: rgba(0,0,0,0.3); border: 0; color: inherit; cursor: pointer; font-size: 15px; }
+.module.item .steppers button:disabled { opacity: 0.3; cursor: not-allowed; }
+.pips { display: inline-flex; gap: 3px; margin: 0 6px; vertical-align: middle; }
+.pips i { width: 12px; height: 12px; border: 1px solid #a89f74; display: inline-block; }
+.pips i.on { background: #d8b44a; }
+.hangar-overlay { overflow-y: auto; align-items: flex-start; }
+.pause-box.wide { width: min(1100px, 94vw); max-height: none; margin: 3vh 0; }
+.pause-box .row { display: flex; gap: 8px; margin-top: 10px; }
+.garage.compact .garage-preview { height: 220px; }
+.air-lead { position: absolute; width: 16px; height: 16px; transform: translate(-50%, -50%) rotate(45deg); border: 2px solid #7fe08a; box-shadow: 0 0 3px #000; pointer-events: none; }
+.module.item em { position: static; }
+.module.item b { padding-right: 0; }
+.hangar-overlay .garage { text-align: left; }

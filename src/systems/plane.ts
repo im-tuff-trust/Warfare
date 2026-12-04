@@ -2,13 +2,14 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { BALANCE } from "../config/balance";
 import { NATIONS, type NationDef } from "../data/nations";
-import { bombStats, payloadWeightKg, type GunGroup, type PayloadItem, type PlaneDef, type RocketDef } from "../data/planes";
+import { bombStats, payloadWeightKg, type GunGroup, type PlaneDef, type RocketDef } from "../data/planes";
 import type { WeaponDef } from "../data/weapons";
 import { GROUPS, newEntityId, type Damageable, type World } from "../core/World";
 import type { Effects } from "../render/effects";
 import { PlaneModel } from "../render/planeModel";
 import { randomInCone } from "./ballistics";
 import type { Combat } from "./combat";
+import { applyPlaneItems, type PlaneLoadoutSpec } from "./planeLoadout";
 import {
   attitude,
   createFlightState,
@@ -41,12 +42,14 @@ export interface PlaneIntent extends FlightControls {
   fireRockets: boolean;
   /** Pressed this tick. */
   dropBomb: boolean;
+  /** Pressed this tick: drop a smoke marker. */
+  dropMarker: boolean;
   toggleGear: boolean;
   toggleFlaps: boolean;
 }
 
 export function emptyPlaneIntent(): PlaneIntent {
-  return { pitch: 0, roll: 0, yaw: 0, throttle: 0, fireGuns: false, fireRockets: false, dropBomb: false, toggleGear: false, toggleFlaps: false };
+  return { pitch: 0, roll: 0, yaw: 0, throttle: 0, fireGuns: false, fireRockets: false, dropBomb: false, dropMarker: false, toggleGear: false, toggleFlaps: false };
 }
 
 interface GunState {
@@ -74,6 +77,8 @@ export interface PlaneHudState {
   guns: { name: string; ammo: number }[];
   rockets: number;
   bombs: number[];
+  markers: number;
+  gunsight: boolean;
   components: { id: PlaneComponent; name: string; health: number }[];
   pilotHealth: number;
 }
@@ -102,6 +107,10 @@ export class Plane implements Damageable {
   guns: GunState[] = [];
   rockets: RocketDef[] = [];
   bombs: number[] = [];
+  markers = 0;
+  /** Effective plane: the base airframe with its Hangar items fitted. */
+  readonly def: PlaneDef;
+  readonly spec: PlaneLoadoutSpec;
   /** Fired when it's destroyed (crash, explosion). */
   onDestroyed?: (p: Plane, attackerId: number, cause: string) => void;
   onEvent?: (p: Plane, text: string) => void;
@@ -121,13 +130,15 @@ export class Plane implements Damageable {
     private world: World,
     private combat: Combat,
     private effects: Effects,
-    readonly def: PlaneDef,
+    readonly baseDef: PlaneDef,
     readonly team: number,
     pos: THREE.Vector3Like,
     yaw: number,
-    readonly payload: readonly PayloadItem[] = def.defaultPayload,
+    readonly items: readonly string[] = baseDef.defaultItems,
     airborne = false,
   ) {
+    this.spec = applyPlaneItems(baseDef, items, BALANCE.planeItems);
+    const def = (this.def = this.spec.def);
     this.nation = NATIONS[def.nation];
     this.label = def.name;
     const A = BALANCE.air;
@@ -148,7 +159,7 @@ export class Plane implements Damageable {
     this.rearm();
     this.mods = this.computeMods();
 
-    this.model = new PlaneModel(def, this.nation);
+    this.model = new PlaneModel(def, this.nation, this.spec.visuals);
     world.scene.add(this.model.root);
     this.syncPayloadModel();
 
@@ -212,7 +223,8 @@ export class Plane implements Damageable {
     }));
     this.rockets = [];
     this.bombs = [];
-    for (const it of this.payload) {
+    this.markers = this.spec.smokeMarkers;
+    for (const it of this.spec.payload) {
       if (it.kind === "rocket") for (let i = 0; i < it.count; i++) this.rockets.push(it.rocket);
       else for (let i = 0; i < it.count; i++) this.bombs.push(it.kg);
     }
@@ -267,7 +279,8 @@ export class Plane implements Damageable {
     if (!(c in this.health)) return;
     this.lastAttacker = attackerId;
     // Armour protects the pilot and engine from rounds that don't get through it.
-    if ((c === "pilot" || c === "engine") && penetrationMm < this.def.armorMm) dmg *= 1 - A.armorBlockFraction;
+    const armour = c === "pilot" ? this.spec.pilotArmorMm : c === "engine" ? this.spec.engineArmorMm : 0;
+    if (armour > 0 && penetrationMm < armour) dmg *= 1 - A.armorBlockFraction;
     const before = this.health[c];
     if (before <= 0) return;
     this.health[c] = Math.max(0, before - dmg);
@@ -482,6 +495,11 @@ export class Plane implements Damageable {
       this.updatePayloadWeight();
       this.syncPayloadModel();
     }
+    if (intent.dropMarker && this.markers > 0 && !st.onGround) {
+      this.markers--;
+      const origin = this.model.root.localToWorld(new THREE.Vector3(0, -1.6, 0));
+      this.combat.dropMarker(this, origin, this.velocity, BALANCE.planeItems.smokeMarkerSec);
+    }
     if (intent.dropBomb && this.bombs.length > 0 && !st.onGround) {
       const kg = this.bombs.shift()!;
       const origin = this.model.root.localToWorld(new THREE.Vector3(0, -1.6, -this.def.lengthM * 0.1));
@@ -519,6 +537,14 @@ export class Plane implements Damageable {
     this.rearm();
     this.syncPayloadModel();
     this.mods = this.computeMods();
+  }
+
+  /** Remove from the world for good (refit swaps the airframe). */
+  dispose() {
+    for (let i = 0; i < this.body.numColliders(); i++) this.world.unregisterHitbox(this.body.collider(i));
+    this.world.physics.removeRigidBody(this.body);
+    this.world.removeDamageable(this);
+    this.world.scene.remove(this.model.root);
   }
 
   /** Back to the spawn as new (respawn / redeploy). */
@@ -570,6 +596,8 @@ export class Plane implements Damageable {
       guns: this.guns.map((g) => ({ name: `${g.group.count}× ${g.group.gun.name}`, ammo: g.ammo })),
       rockets: this.rockets.length,
       bombs: [...this.bombs],
+      markers: this.markers,
+      gunsight: this.spec.gunsight,
       components: (Object.keys(this.health) as PlaneComponent[]).map((id) => ({
         id,
         name: PLANE_COMPONENT_NAMES[id],

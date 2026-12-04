@@ -3,6 +3,7 @@ import { useGameStore } from "../core/store";
 import type { Game } from "../core/Game";
 import { MainMenu } from "./menus/MainMenu";
 import { Hud } from "./hud/Hud";
+import { Hangar } from "./menus/Hangar";
 
 const CONTROLS: [string, string][] = [
   ["WASD / Shift", "Move / sprint"],
@@ -17,7 +18,7 @@ const CONTROLS: [string, string][] = [
   ["Hold Q", "Order wheel (aim at a soldier to order only them)"],
   ["F1–F5", "Take Cover · Hold · Fire · Follow · Rush"],
   ["1–6 / hold Tab", "Switch soldier"],
-  ["E", "Enter tank"],
+  ["E", "Enter tank / plane"],
   ["Tank: W/S A/D · mouse", "Drive · aim turret"],
   ["Tank: LMB", "Main gun"],
   ["Tank: Space (or RMB)", "Coax MG (+ hull MG within ±25° of the hull front)"],
@@ -27,12 +28,18 @@ const CONTROLS: [string, string][] = [
   ["Tank: Shift (hold) · wheel", "Gunner sight · zoom"],
   ["Tank: X · 1/2/3 · hold B", "Hatch · AP/HE/APCR · bail out"],
   ["Tank: hold F", "Repair (spare parts) · extinguish fire"],
+  ["Plane: W/S · mouse · A/D", "Throttle · aim · rudder"],
+  ["Plane: LMB · RMB · Space · X", "Guns · rockets · bomb · smoke marker"],
+  ["Plane: G · F · hold C · hold B", "Gear · flaps · free-look · bail out"],
+  ["Plane: H on the pad", "Hangar refit"],
   ["Esc", "Pause"],
 ];
 
 export function App() {
   const screen = useGameStore((s) => s.screen);
   const paused = useGameStore((s) => s.paused);
+  const hangarOpen = useGameStore((s) => s.hangarOpen);
+  const onPad = useGameStore((s) => s.hud.mode === "plane" && !!s.planeHud?.onPad);
   const gameRef = useRef<Game | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,13 +77,47 @@ export function App() {
   return (
     <>
       <Hud />
-      {paused && (
+      {paused && hangarOpen && (
+        <div className="pause hangar-overlay">
+          <div className="pause-box wide" onClick={(e) => e.stopPropagation()}>
+            <h2>Hangar — refit on the pad</h2>
+            <Hangar compact />
+            <div className="row">
+              <button
+                className="deploy"
+                onClick={() => {
+                  gameRef.current?.applyHangarRefit();
+                  useGameStore.getState().setHangarOpen(false);
+                  gameRef.current?.requestPointerLock();
+                }}
+              >
+                Apply &amp; fly
+              </button>
+              <button
+                className="secondary"
+                onClick={() => {
+                  useGameStore.getState().setHangarOpen(false);
+                  gameRef.current?.requestPointerLock();
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {paused && !hangarOpen && (
         <div className="pause" onClick={() => gameRef.current?.requestPointerLock()}>
           <div className="pause-box" onClick={(e) => e.stopPropagation()}>
             <h2>Proving Ground</h2>
             <button className="deploy" onClick={() => gameRef.current?.requestPointerLock()}>
               Click to play
             </button>
+            {onPad && (
+              <button className="secondary" onClick={() => useGameStore.getState().setHangarOpen(true)}>
+                Hangar — change plane or loadout
+              </button>
+            )}
             <table>
               <tbody>
                 {CONTROLS.map(([k, v]) => (

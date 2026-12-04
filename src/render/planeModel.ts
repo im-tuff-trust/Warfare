@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { NationDef } from "../data/nations";
 import type { PlaneDef } from "../data/planes";
+import type { PlaneLoadoutSpec } from "../systems/planeLoadout";
 
 /** Canvas roundel / cross / star for wings and fuselage (military markings only, README §7). */
 function markTexture(nation: NationDef): THREE.Texture {
@@ -71,6 +72,7 @@ export class PlaneModel {
   constructor(
     readonly def: PlaneDef,
     nation: NationDef,
+    visuals: PlaneLoadoutSpec["visuals"] = { pods: [], dropTank: false },
   ) {
     const L = def.lengthM;
     const S = def.wingspanM;
@@ -135,6 +137,20 @@ export class PlaneModel {
     add(this.gear, new THREE.CylinderGeometry(0.14, 0.14, 0.12, 10).rotateZ(Math.PI / 2), dark, 0, -fw * 0.2 - 0.25, L / 2 - 0.4);
     this.root.add(this.gear);
     this.root.add(this.payload);
+
+    // Fixed Hangar items: gun pods / cannon gondolas under the wings, a drop tank on the belly.
+    visuals.pods.forEach((kind, i) => {
+      const r = kind === "hmg" ? 0.12 : kind === "cannon" ? 0.16 : 0.22;
+      const len = kind === "at" ? L * 0.42 : L * 0.28;
+      for (const side of [-1, 1]) {
+        const x = side * S * (0.2 + i * 0.07);
+        add(this.root, new THREE.CylinderGeometry(r, r * 1.2, len, 8).rotateX(Math.PI / 2), dark, x, -fw * 0.3 - 0.3, wingZ - len * 0.2);
+        add(this.root, new THREE.CylinderGeometry(r * 0.35, r * 0.35, len * 0.5, 6).rotateX(Math.PI / 2), dark, x, -fw * 0.3 - 0.3, wingZ - len * 0.7);
+      }
+    });
+    if (visuals.dropTank) {
+      add(this.root, new THREE.CapsuleGeometry(0.32, L * 0.22, 4, 10).rotateX(Math.PI / 2), this.paint, 0, -fw * 0.6 - 0.35, -L * 0.02);
+    }
   }
 
   private makeProp(mat: THREE.Material, d: number): THREE.Object3D {

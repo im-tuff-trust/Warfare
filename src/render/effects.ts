@@ -164,9 +164,10 @@ export class Effects {
   }
 
   /** Thick smoke screen (tank smoke dischargers): a cluster of slow puffs that fade at the end. */
-  smokeCloud(at: THREE.Vector3, radius: number, durationSec: number) {
+  smokeCloud(at: THREE.Vector3, radius: number, durationSec: number, color = 0xd8d6d0) {
     for (let i = 0; i < 9; i++) {
       const s = this.take("smoke") as THREE.Mesh;
+      (s.material as THREE.MeshLambertMaterial).color.set(color);
       const a = (i / 9) * Math.PI * 2;
       const r = i === 0 ? 0 : radius * (0.35 + Math.random() * 0.4);
       s.position.copy(at).add(new THREE.Vector3(Math.cos(a) * r, radius * (0.3 + Math.random() * 0.35), Math.sin(a) * r));

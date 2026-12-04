@@ -46,6 +46,8 @@ interface Projectile {
   splashRadiusM: number;
   splashDamage: number;
   suppression: number;
+  /** Smoke marker canister: no damage, coloured smoke where it lands (seconds). */
+  markerSec?: number;
 }
 
 /**
@@ -195,6 +197,28 @@ export class Combat {
     });
   }
 
+  /** Drop a smoke-marker canister (aircraft utility item). */
+  dropMarker(shooter: Damageable, pos: THREE.Vector3, vel: THREE.Vector3, durationSec: number) {
+    this.launch({
+      pos: pos.clone(),
+      start: pos.clone(),
+      vel: vel.clone(),
+      life: 60,
+      gravityMult: 1,
+      shooter,
+      mesh: new THREE.Mesh(this.rocketGeo, this.rocketMat),
+      name: "Smoke marker",
+      damage: 0,
+      penetrationMm: 0,
+      heat: false,
+      extraLossPer100m: 0,
+      splashRadiusM: 0,
+      splashDamage: 0,
+      suppression: 0,
+      markerSec: durationSec,
+    });
+  }
+
   /** Fire a tank main-gun shell. */
   fireShell(shooter: Damageable, shell: ShellStats, gunName: string, muzzle: THREE.Vector3, dir: THREE.Vector3, caliberMm: number) {
     this.effects.muzzleBlast(muzzle, dir, caliberMm);
@@ -298,6 +322,10 @@ export class Combat {
 
   private impact(p: Projectile, hit: RayHit | null, dir: THREE.Vector3) {
     const at = hit ? hit.point : p.pos;
+    if (p.markerSec) {
+      this.effects.smokeCloud(at.clone().setY(Math.max(0, at.y)), 4, p.markerSec, 0xd9762b);
+      return;
+    }
     const ref = hit?.hitbox;
     let directTarget: Damageable | undefined;
     if (hit && ref?.component && ref.owner.applyComponentHit) {
