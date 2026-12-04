@@ -3,6 +3,7 @@ import type { NationId } from "../data/nations";
 import { defaultTank, findTank, type TankDef } from "../data/tanks";
 import { DEFAULT_MODULES } from "../data/tankModules";
 import { sanitizeLoadout } from "../systems/tankLoadout";
+import { sanitizePaint, type TankPaint } from "../data/paint";
 import { defaultPlane, findPlane, type PlaneDef } from "../data/planes";
 import { sanitizePlaneLoadout } from "../systems/planeLoadout";
 import type { RoleId } from "../data/roles";
@@ -193,6 +194,18 @@ function sanitizeGarage(g: GarageState): GarageState {
   return out;
 }
 
+const PAINT_KEY = "ca44.paint.v1";
+
+/** Garage paint shop: saved paint jobs per tank id. */
+function sanitizePaints(p: Record<string, unknown>): Record<string, TankPaint> {
+  const out: Record<string, TankPaint> = {};
+  for (const [id, v] of Object.entries(p ?? {})) {
+    const clean = findTank(id) ? sanitizePaint(v) : null;
+    if (clean) out[id] = clean;
+  }
+  return out;
+}
+
 const HANGAR_KEY = "ca44.hangar.v1";
 
 /** Hangar (README §5.2): which plane each nation flies and saved hardpoint loadouts per plane. */
@@ -337,6 +350,9 @@ interface GameStore {
   garage: GarageState;
   selectTank: (nation: NationId, tankId: string) => void;
   setLoadout: (tankId: string, modules: string[]) => void;
+  paints: Record<string, TankPaint>;
+  /** Save (or, with null, strip back to the factory finish) a tank's paint job. */
+  setPaint: (tankId: string, paint: TankPaint | null) => void;
   hangar: HangarState;
   selectPlane: (nation: NationId, planeId: string) => void;
   setPlaneLoadout: (planeId: string, items: string[]) => void;
@@ -382,6 +398,15 @@ export const useGameStore = create<GameStore>((set) => ({
       const garage = { ...st.garage, loadouts: { ...st.garage.loadouts, [tankId]: sanitizeLoadout(modules, def) } };
       save(GARAGE_KEY, garage);
       return { garage };
+    }),
+  paints: sanitizePaints(load(PAINT_KEY, {})),
+  setPaint: (tankId, paint) =>
+    set((st) => {
+      const paints = { ...st.paints };
+      if (paint) paints[tankId] = paint;
+      else delete paints[tankId];
+      save(PAINT_KEY, paints);
+      return { paints };
     }),
   hangar: sanitizeHangar(load(HANGAR_KEY, { selected: {}, loadouts: {} })),
   selectPlane: (nation, planeId) =>

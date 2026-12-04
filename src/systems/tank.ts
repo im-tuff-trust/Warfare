@@ -1,5 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
+import type { TankPaint } from "../data/paint";
 import { BALANCE } from "../config/balance";
 import { NATIONS, type NationDef } from "../data/nations";
 import {
@@ -165,6 +166,11 @@ export class Tank implements Damageable {
   gunPitch = 0;
   speed = 0;
   hatchOpen = true;
+  /** Pintle MG: 0 stowed → 1 on the mount; aim relative to the turret. */
+  pintleT = 0;
+  private pintleHold = 0;
+  private pintleYaw = 0;
+  private pintlePitch = 0;
   hatchT = 1;
   alive = true;
   /** The soldier in the commander's seat (player-controlled). */
@@ -228,6 +234,7 @@ export class Tank implements Damageable {
     pos: THREE.Vector3Like,
     yaw: number,
     modules: readonly string[] = [],
+    paint: TankPaint | null = null,
   ) {
     this.baseDef = baseDef;
     this.spec = applyModules(baseDef, modules, { ...BALANCE.modules, ...BALANCE.tank, ...BALANCE.tankDamage });
@@ -268,7 +275,7 @@ export class Tank implements Damageable {
     this.commanderSeat = def.crew.findIndex((c) => c.role === "commander");
     this.mods = this.computeMods();
 
-    this.model = new TankModel(def, this.dims, this.nation, this.spec.visuals, this.spec.gunLengthMult);
+    this.model = new TankModel(def, this.dims, this.nation, this.spec.visuals, this.spec.gunLengthMult, paint);
     world.scene.add(this.model.root);
 
     // Movement body + collider (blocks soldiers and other tanks; hit by nothing).
@@ -842,7 +849,25 @@ export class Tank implements Damageable {
     const p = this.pintle;
     if (p) {
       const usable = this.commanderExposed() && !this.def.openTop ? this.hatchT > 0.9 : this.commanderExposed();
-      const n = updateWeapon(p, dt, intent.firePintle && usable && !!intent.pintleDir);
+      // The commander has to take the MG out of its stowage and onto the mount before it fires;
+      // it stays up for a while after the last burst, then goes back down.
+      const B = BALANCE.modules;
+      const want = intent.firePintle && usable && !!intent.pintleDir;
+      if (want) this.pintleHold = B.pintleHoldSec;
+      else this.pintleHold = Math.max(0, this.pintleHold - dt);
+      const up = usable && this.pintleHold > 0;
+      this.pintleT = Math.max(0, Math.min(1, this.pintleT + (up ? dt / B.pintleDeploySec : -dt / B.pintleStowSec)));
+      if (intent.pintleDir) {
+        // Aim relative to the turret, eased toward the look direction.
+        const local = intent.pintleDir.clone().applyQuaternion(this.model.turret.getWorldQuaternion(new THREE.Quaternion()).invert());
+        const yaw = Math.atan2(-local.x, -local.z);
+        const pitch = Math.asin(Math.max(-1, Math.min(1, local.y)));
+        const k = Math.min(1, dt * 12);
+        this.pintleYaw += Math.atan2(Math.sin(yaw - this.pintleYaw), Math.cos(yaw - this.pintleYaw)) * k;
+        this.pintlePitch += (Math.max(-0.35, Math.min(1.1, pitch)) - this.pintlePitch) * k;
+      }
+      this.model.setPintle(this.pintleT, this.pintleYaw, this.pintlePitch);
+      const n = updateWeapon(p, dt, want && this.pintleT >= 1);
       for (let i = 0; i < n; i++) {
         const origin = this.model.cupola.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.25, 0));
         const d = randomInCone(intent.pintleDir!, BALANCE.tank.coaxSpreadDeg * 2);

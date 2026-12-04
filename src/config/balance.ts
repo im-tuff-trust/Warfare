@@ -290,6 +290,20 @@ export const BALANCE = {
   },
 
   /** Garage modules (README §4.2). */
+  /** Garage workshop jobs (fitting modules by hand). */
+  workshop: {
+    /** Full turns of the wrench per bolt. */
+    boltTurns: 1.5,
+    /** Hammer meter speed (rad/s of its swing) and the sweet-spot width (0..1 of the meter). */
+    hammerSpeed: 3.2,
+    hammerZone: 0.16,
+    /** How close (SVG px) the torch has to stay to the seam. */
+    weldTolPx: 16,
+    /** Chain hoist pull / sag (meter units per s²) and how long to hold the load lined up. */
+    hoistPull: 1.4,
+    hoistDrop: 0.9,
+    hoistHoldSec: 1.2,
+  },
   modules: {
     /** Top speed and acceleration scale with (base mass / loaded mass) ^ this. */
     weightSpeedExponent: 0.8,
@@ -298,6 +312,11 @@ export const BALANCE = {
     coaxUpgradeReserveMult: 1.5,
     coaxUpgradeRpmMult: 1.2,
     pintleArcDeg: 360,
+    /** Seconds to lift the pintle MG off its stowage onto the mount, and to put it away. */
+    pintleDeploySec: 0.9,
+    pintleStowSec: 0.7,
+    /** The MG stays up this long after the last burst. */
+    pintleHoldSec: 5,
     smokeDurationSec: 18,
     smokeRadiusM: 6,
     smokeDistanceM: 14,

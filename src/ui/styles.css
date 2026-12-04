@@ -252,3 +252,36 @@ select { background: #222; color: #eee; border: 1px solid #444; padding: 2px 6px
 .dz-picker canvas { border: 1px solid #3d3a2e; cursor: crosshair; background: #3e4a2a; }
 .dz-picker .dz-info { max-width: 360px; }
 .dz-picker .bad { color: #e07a5f; }
+
+/* Garage: workshop jobs and paint shop */
+.garage-tabs { display: flex; gap: 6px; margin: 8px 0; }
+.garage-tabs button { flex: 1; padding: 8px; background: #2a2b24; color: #d8d4c4; border: 1px solid #4a4a3c; cursor: pointer; font: inherit; }
+.garage-tabs button.on { background: #4a5a30; border-color: #8aa060; color: #fff; }
+.workshop-overlay { position: fixed; inset: 0; background: rgba(10, 10, 8, 0.78); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.workshop { width: min(760px, 94vw); background: #1d1e19; border: 1px solid #5a5a48; padding: 14px 18px; box-shadow: 0 10px 40px #000; }
+.workshop h3 { margin: 0 0 6px; }
+.workshop h3 small { color: #a8a48f; font-weight: normal; margin-left: 8px; }
+.ws-steps { margin: 0 0 8px; padding-left: 20px; color: #8f8b78; font-size: 13px; }
+.ws-steps li.now { color: #f0e6b8; font-weight: bold; }
+.ws-steps li.done { color: #7bc46b; text-decoration: line-through; }
+.ws-stage { background: #111; border: 1px solid #333; }
+.ws-svg { display: block; width: 100%; height: auto; max-height: 56vh; user-select: none; touch-action: none; }
+.ws-hint { fill: #cfc9ad; font-size: 12px; font-family: inherit; }
+.ws-big { fill: #f0e6b8; font-size: 22px; font-weight: bold; }
+.ws-miss { fill: #e0765a; font-size: 14px; font-weight: bold; }
+.ws-drop { animation: ws-drop 0.25s ease-in; }
+@keyframes ws-drop { from { transform: translateY(-40px); opacity: 0.3; } to { transform: none; opacity: 1; } }
+.ws-buttons { display: flex; justify-content: space-between; margin-top: 8px; }
+.paint-shop { display: flex; flex-direction: column; gap: 10px; }
+.paint-tools { display: flex; gap: 6px; }
+.paint-tools .tool { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px; background: #2a2b24; color: #d8d4c4; border: 1px solid #4a4a3c; cursor: pointer; font: inherit; font-size: 18px; }
+.paint-tools .tool small { font-size: 11px; }
+.paint-tools .tool.on { background: #4a5a30; border-color: #8aa060; color: #fff; }
+.swatches { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.swatch { height: 26px; border: 2px solid #222; cursor: pointer; }
+.swatch.on { border-color: #f0e6b8; box-shadow: 0 0 0 2px #000; }
+.paint-shop .size { display: flex; flex-direction: column; font-size: 13px; color: #cfc9ad; }
+.paint-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.paint-actions button { padding: 6px 10px; background: #2a2b24; color: #d8d4c4; border: 1px solid #4a4a3c; cursor: pointer; font: inherit; }
+.paint-actions button:disabled { opacity: 0.4; cursor: default; }
+.chip-color { display: inline-block; width: 10px; height: 10px; border: 1px solid #000; vertical-align: middle; margin-left: 4px; }

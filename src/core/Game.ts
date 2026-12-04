@@ -241,7 +241,7 @@ export class Game {
         return list[(v.index ?? 0) % list.length];
       })();
       const pos = new THREE.Vector3(...v.pos);
-      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw, playersOwn ? mine.modules : []);
+      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw, playersOwn ? mine.modules : [], playersOwn ? (store.paints[def.id] ?? null) : null);
       tank.onFired = (t) => {
         if (t === this.playerTank) this.tankRig.kick(0.5 + t.def.mainGun.caliberMm / 200);
       };
