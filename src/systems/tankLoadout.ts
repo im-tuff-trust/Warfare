@@ -96,7 +96,8 @@ export function applyModules(base: TankDef, ids: readonly string[], k: LoadoutTu
   let splashMult = 1;
   let gunLengthMult = 1;
   let ammoMult = 1;
-  let heFraction = k.heFraction;
+  // SPAAGs carry mostly flak.
+  let heFraction = base.aa ? 0.85 : k.heFraction;
   let apcrAdd = 0;
   let zoomMaxMult = 1;
   let minimapRangeMult = 1;

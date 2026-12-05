@@ -223,6 +223,22 @@ export class Effects {
     }
   }
 
+  /** A flak burst: a quick orange flash and a black puff that hangs in the sky. */
+  flakBurst(at: THREE.Vector3, radius: number) {
+    const m = this.take("explosion") as THREE.Mesh;
+    m.position.copy(at);
+    m.userData.radius = radius * 0.6;
+    this.active.push({ obj: m, life: 0.18, maxLife: 0.18, kind: "explosion" });
+    for (let i = 0; i < 3; i++) {
+      const s = this.take("smoke") as THREE.Mesh;
+      (s.material as THREE.MeshLambertMaterial).color.set(i === 0 ? 0x1c1b1a : 0x2e2c2a);
+      s.position.copy(at).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(radius * 0.6));
+      s.scale.setScalar(radius * (0.45 + Math.random() * 0.25));
+      const life = 3 + Math.random() * 2;
+      this.active.push({ obj: s, life, maxLife: life, kind: "smoke", vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.3, (Math.random() - 0.5) * 0.8), rise: true });
+    }
+  }
+
   muzzleFlash(at: THREE.Vector3) {
     const m = this.take("flash") as THREE.Mesh;
     m.position.copy(at);

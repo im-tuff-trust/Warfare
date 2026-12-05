@@ -131,6 +131,8 @@ export const BALANCE = {
   },
 
   tank: {
+    /** SPAAG autocannon spread, degrees. */
+    aaDispersionDeg: 0.35,
     /** Seconds to accelerate from 0 to top speed (scaled by power-to-weight later in M6). */
     accelSec: 6,
     brakeDecel: 8,
@@ -175,6 +177,9 @@ export const BALANCE = {
 
   /** Enemy tank crews (README §9: enemy vehicle AI). */
   tankAI: {
+    /** SPAAG gunners: aim error at aircraft once settled (doubles while acquiring), fire cone. */
+    aaAimErrorDeg: 0.6,
+    aaFireConeDeg: 3,
     thinkHz: 3,
     /** Engage enemy armour out to this range; infantry only much closer. */
     armorRangeM: 850,

@@ -397,7 +397,7 @@ Map data: heightmap + object placement JSON in `public/maps/<mapId>/`. Each map 
 | **Enemy infantry squads** | Squad leader picks an objective; squad moves with bounding overwatch (half move, half cover). Throws grenades at enemies behind cover. Heavy soldiers target tanks with AT weapons. |
 | **Enemy tanks** | Move between objectives along roads and open ground, stop to fire, prefer facing the front armor toward threats, retreat when badly damaged. |
 | **Enemy planes** | Fighters: chase the nearest enemy plane. Attackers: dive on tanks and infantry groups, then climb away. Return to the airstrip when out of ammo. |
-| **AA guns** | Static flak positions near objectives and airstrips that fire on low-flying enemy planes. |
+| **AA guns** | Self-propelled AA (Wirbelwind, ZSU-37, Crusader AA, S35 DCA, M19) cover each camp and airbase: they lead aircraft and fire proximity/time-fuzed flak. Playable from the Garage. |
 | **AI director** | Balances the battle: spawns enemy reinforcements, triggers paratrooper drops, adjusts the mix of infantry/tanks/planes based on difficulty (Easy / Normal / Hard). |
 
 Implementation: behavior trees or simple utility-based state machines in `src/ai/`. Pathfinding on a navmesh (use `three-pathfinding` or `recast-navigation` WASM).

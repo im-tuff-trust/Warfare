@@ -48,6 +48,8 @@ interface Projectile {
   suppression: number;
   /** Smoke marker canister: no damage, coloured smoke where it lands (seconds). */
   markerSec?: number;
+  /** Flak: bursts when it passes this close to an enemy aircraft (and when its time fuze runs out). */
+  proximityM?: number;
 }
 
 /**
@@ -61,6 +63,7 @@ export class Combat {
   private bombGeo = new THREE.CapsuleGeometry(0.16, 0.7, 4, 8).rotateX(Math.PI / 2);
   private shellGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6).rotateX(Math.PI / 2);
   private shellMat = new THREE.MeshBasicMaterial({ color: 0xffe0a0 });
+  private flakMat = new THREE.MeshBasicMaterial({ color: 0xff9a40 });
   private listeners: HitListener[] = [];
   private armorListeners: ArmorListener[] = [];
   private tmp = new THREE.Vector3();
@@ -242,6 +245,53 @@ export class Combat {
     });
   }
 
+  /** A flak round from a SPAAG: proximity- and time-fuzed, bursts in a puff of black smoke. */
+  fireFlak(
+    shooter: Damageable,
+    m: { flakDamage: number; burstRadiusM: number; proximityM: number; fuseSec: number },
+    gunName: string,
+    muzzle: THREE.Vector3,
+    dir: THREE.Vector3,
+    muzzleVelocity: number,
+    caliberMm: number,
+  ) {
+    this.effects.muzzleBlast(muzzle, dir, caliberMm * 0.6);
+    this.launch({
+      pos: muzzle.clone(),
+      start: muzzle.clone(),
+      vel: dir.clone().multiplyScalar(muzzleVelocity),
+      // A little scatter in the fuze setting.
+      life: m.fuseSec * (0.92 + Math.random() * 0.16),
+      gravityMult: BALANCE.tank.shellGravityMult,
+      shooter,
+      mesh: new THREE.Mesh(this.shellGeo, this.flakMat),
+      name: `${gunName} flak`,
+      damage: m.flakDamage,
+      penetrationMm: 5,
+      heat: false,
+      extraLossPer100m: 0,
+      splashRadiusM: m.burstRadiusM,
+      splashDamage: m.flakDamage,
+      suppression: 0.5,
+      proximityM: m.proximityM,
+    });
+  }
+
+  /** The nearest point on this tick's flight where an enemy aircraft is within fuze reach, if any. */
+  private proximityBurst(p: Projectile, step: THREE.Vector3): THREE.Vector3 | null {
+    const reach = p.proximityM!;
+    const len2 = Math.max(1e-6, step.lengthSq());
+    const c = this.tmpC;
+    for (const d of this.world.allDamageables()) {
+      if (!d.isAircraft || !d.isAlive() || d.team === p.shooter.team) continue;
+      d.centre(c);
+      const t = Math.max(0, Math.min(1, c.clone().sub(p.pos).dot(step) / len2));
+      const at = p.pos.clone().addScaledVector(step, t);
+      if (at.distanceTo(c) < reach) return at;
+    }
+    return null;
+  }
+
   private launch(p: Projectile) {
     p.mesh.position.copy(p.pos);
     this.world.scene.add(p.mesh);
@@ -309,6 +359,14 @@ export class Combat {
       const step = p.vel.length() * dt;
       const dir = this.tmp.copy(p.vel).normalize().clone();
       const hit = this.world.raycast(p.pos, dir, step, undefined, { owner: p.shooter });
+      const burst = p.proximityM && !hit ? this.proximityBurst(p, this.tmpB.copy(p.vel).multiplyScalar(dt)) : null;
+      if (burst) {
+        p.pos.copy(burst);
+        this.impact(p, null, dir);
+        this.world.scene.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+        continue;
+      }
       if (hit || p.life <= 0) {
         this.impact(p, hit, dir);
         this.world.scene.remove(p.mesh);
@@ -356,7 +414,9 @@ export class Combat {
 
   private explode(at: THREE.Vector3, p: Projectile, alreadyHit?: Damageable) {
     const radius = p.splashRadiusM;
-    this.effects.explosion(at, radius);
+    // Flak bursting in the air: a black puff rather than a ground explosion.
+    if (p.proximityM && at.y > 4) this.effects.flakBurst(at, radius);
+    else this.effects.explosion(at, radius);
     const c = new THREE.Vector3();
     for (const d of this.world.allDamageables()) {
       if (d === alreadyHit || !d.isAlive()) continue;

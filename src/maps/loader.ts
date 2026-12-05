@@ -81,6 +81,8 @@ export interface VehicleSpawn {
   yaw: number;
   /** Team 0 only: an AI-crewed friendly tank rather than the player's. */
   ai?: boolean;
+  /** The side's self-propelled anti-aircraft gun rather than a tank from the roster. */
+  aa?: boolean;
   /** AI crews drive here from `pos` (x, z) and face `postYaw`. */
   post?: [number, number];
   postYaw?: number;

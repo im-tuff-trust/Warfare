@@ -33,7 +33,7 @@ import type { NationId } from "../data/nations";
 import type { MapData } from "../maps/loader";
 import type { RoleId } from "../data/roles";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
-import { CREW_NAMES, getTank, tanksOf, type CrewRole, type ShellKind } from "../data/tanks";
+import { battleTanksOf, CREW_NAMES, getTank, spaagOf, type CrewRole, type ShellKind } from "../data/tanks";
 import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
@@ -307,14 +307,17 @@ export class Game {
       // The player's tank and its modules come from the Garage.
       const mine = garageChoice(store.garage, sel.nation);
       const playersOwn = v.team === 0 && !v.ai;
-      const def = playersOwn ? mine.tank : (() => {
-        const list = tanksOf(v.team === 0 ? sel.nation : enemy.id);
+      const side = v.team === 0 ? sel.nation : enemy.id;
+      const spaag = v.aa ? spaagOf(side) : undefined;
+      if (v.aa && !spaag) continue;
+      const def = playersOwn ? mine.tank : spaag ?? (() => {
+        const list = battleTanksOf(side);
         return list[(v.index ?? 0) % list.length];
       })();
       const pos = new THREE.Vector3(...v.pos);
       const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw, playersOwn ? mine.modules : [], playersOwn ? (store.paints[def.id] ?? null) : null);
       tank.onFired = (t) => {
-        if (t === this.playerTank) this.tankRig.kick(0.5 + t.def.mainGun.caliberMm / 200);
+        if (t === this.playerTank) this.tankRig.kick(t.def.aa ? 0.06 : 0.5 + t.def.mainGun.caliberMm / 200);
       };
       tank.onDamageEvent = (t, text) => {
         if (t === this.playerTank) useGameStore.getState().pushFeed(`${t.def.name}: ${text}`);

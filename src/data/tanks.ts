@@ -82,6 +82,28 @@ export interface MainGunDef {
   muzzleVelocity: number;
 }
 
+/**
+ * Self-propelled anti-aircraft mount (README §9: AA). The main gun becomes a quick-firing
+ * autocannon in a clip-fed mount: `mainGun.reloadSec` is the time between rounds, and HE is flak
+ * with a proximity and a time fuze that bursts near aircraft.
+ */
+export interface AaMount {
+  barrels: number;
+  /** Barrel spacing, metres. */
+  spacingM: number;
+  /** Rounds per clip across the mount; then a clip change. */
+  clip: number;
+  clipReloadSec: number;
+  /** Flak burst: damage and radius, proximity fuze reach, time fuze (seconds of flight). */
+  flakDamage: number;
+  burstRadiusM: number;
+  proximityM: number;
+  fuseSec: number;
+  /** AI engagement range, metres. */
+  rangeM: number;
+  elevateDegPerSec: number;
+}
+
 export interface TankDef {
   id: string;
   nation: NationId;
@@ -110,6 +132,8 @@ export interface TankDef {
   hasRadio: boolean;
   /** Open-topped turret (e.g. M10): crew exposed even when "buttoned up". */
   openTop?: boolean;
+  /** Self-propelled anti-aircraft gun (SPAAG). */
+  aa?: AaMount;
   /** Internal layout override (defaults to DEFAULT_COMPONENTS). */
   components?: ComponentSlot[];
 }
@@ -156,6 +180,10 @@ const gun = (name: string, caliberMm: number, penetrationMm: number, reloadSec: 
 
 const arm = (front: number, side: number, rear: number): ArmorFacings => ({ front, side, rear });
 
+const aa = (m: Omit<AaMount, "spacingM" | "elevateDegPerSec" | "rangeM"> & Partial<AaMount>): AaMount => ({ spacingM: 0.32, elevateDegPerSec: 45, rangeM: 1400, ...m });
+/** SPAAGs: open mounts, steep elevation, fast traverse. */
+const SPAAG = { elevationDeg: [-6, 85] as [number, number], openTop: true, hasRadio: true };
+
 export const TANKS: TankDef[] = [
   // ── Germany ──────────────────────────────────────────────
   t({ id: "de_pz3j", nation: "germany", name: "Panzer III Ausf. J", class: "medium", armor: { hull: arm(50, 30, 50), turret: arm(57, 30, 30) }, mainGun: gun("5 cm KwK 39", 50, 70, 3.6, 84, 835), topSpeedKmh: 40, turretTraverseDegPerSec: 20, massTonnes: 21.5, hasRadio: true }),
@@ -164,6 +192,8 @@ export const TANKS: TankDef[] = [
   t({ id: "de_tiger1", nation: "germany", name: "Tiger I", class: "heavy", armor: { hull: arm(100, 80, 80), turret: arm(100, 80, 80) }, mainGun: gun("8.8 cm KwK 36", 88, 150, 8.0, 92, 773), topSpeedKmh: 38, turretTraverseDegPerSec: 12, massTonnes: 57, hasRadio: true }),
   t({ id: "de_stug3g", nation: "germany", name: "StuG III Ausf. G", class: "td", armor: { hull: arm(80, 30, 50), turret: arm(80, 30, 30) }, mainGun: gun("7.5 cm StuK 40 L/48", 75, 110, 5.0, 54, 790), topSpeedKmh: 40, turretTraverseDegPerSec: 8, casemateTraverseDeg: 10, massTonnes: 24, hasRadio: true, crew: casemateCrew("commander", "gunner", "loader", "driver") }),
 
+  t({ id: "de_wirbelwind", nation: "germany", name: "Flakpanzer IV Wirbelwind", class: "medium", ...SPAAG, armor: { hull: arm(80, 30, 20), turret: arm(16, 16, 16) }, mainGun: gun("2 cm Flakvierling 38", 20, 20, 0.04, 3200, 900), aa: aa({ barrels: 4, clip: 80, clipReloadSec: 4.5, flakDamage: 34, burstRadiusM: 4, proximityM: 4, fuseSec: 2.6 }), topSpeedKmh: 38, turretTraverseDegPerSec: 60, massTonnes: 22, crew: crew("commander", "gunner", "loader", "driver", "radio") }),
+
   // ── USSR ─────────────────────────────────────────────────
   t({ id: "su_t34_76", nation: "ussr", name: "T-34/76", class: "medium", armor: { hull: arm(90, 45, 40), turret: arm(52, 52, 52) }, mainGun: gun("76 mm F-34", 76, 75, 5.5, 77, 662), topSpeedKmh: 53, turretTraverseDegPerSec: 25, massTonnes: 30, hasRadio: true, crew: crew("commander", "loader", "driver", "radio") }),
   t({ id: "su_t34_85", nation: "ussr", name: "T-34-85", class: "medium", armor: { hull: arm(90, 45, 40), turret: arm(90, 75, 52) }, mainGun: gun("85 mm ZiS-S-53", 85, 125, 7.0, 56, 792), topSpeedKmh: 54, turretTraverseDegPerSec: 22, massTonnes: 32, hasRadio: true }),
@@ -171,11 +201,15 @@ export const TANKS: TankDef[] = [
   t({ id: "su_is2", nation: "ussr", name: "IS-2", class: "heavy", armor: { hull: arm(150, 90, 60), turret: arm(100, 90, 90) }, mainGun: gun("122 mm D-25T", 122, 175, 18, 28, 781), topSpeedKmh: 37, turretTraverseDegPerSec: 13, massTonnes: 46, hasRadio: true, crew: crew("commander", "gunner", "loader", "driver") }),
   t({ id: "su_su100", nation: "ussr", name: "SU-100", class: "td", armor: { hull: arm(110, 45, 45), turret: arm(110, 45, 45) }, mainGun: gun("100 mm D-10S", 100, 185, 9.0, 33, 895), topSpeedKmh: 50, turretTraverseDegPerSec: 8, casemateTraverseDeg: 8, massTonnes: 31.6, hasRadio: true, crew: casemateCrew("commander", "gunner", "loader", "driver") }),
 
+  t({ id: "su_zsu37", nation: "ussr", name: "ZSU-37", class: "light", ...SPAAG, armor: { hull: arm(45, 15, 15), turret: arm(15, 10, 10) }, mainGun: gun("37 mm 61-K", 37, 45, 0.37, 320, 880), aa: aa({ barrels: 1, clip: 5, clipReloadSec: 2.5, flakDamage: 75, burstRadiusM: 6, proximityM: 6, fuseSec: 4, rangeM: 1800 }), topSpeedKmh: 45, turretTraverseDegPerSec: 40, massTonnes: 11.5, crew: crew("commander", "gunner", "loader", "driver") }),
+
   // ── United Kingdom ───────────────────────────────────────
   t({ id: "uk_cromwell", nation: "uk", name: "Cromwell", class: "medium", armor: { hull: arm(64, 32, 32), turret: arm(76, 63, 57) }, mainGun: gun("QF 75 mm", 75, 90, 5.0, 64, 620), topSpeedKmh: 64, turretTraverseDegPerSec: 24, massTonnes: 28, hasRadio: true }),
   t({ id: "uk_firefly", nation: "uk", name: "Sherman Firefly", class: "medium", armor: { hull: arm(90, 38, 38), turret: arm(76, 51, 51) }, mainGun: gun("QF 17-pounder", 76, 170, 7.5, 77, 884), topSpeedKmh: 40, turretTraverseDegPerSec: 18, massTonnes: 34, hasRadio: true, crew: crew("commander", "gunner", "loader", "driver") }),
   t({ id: "uk_matilda2", nation: "uk", name: "Matilda II", class: "medium", armor: { hull: arm(78, 65, 55), turret: arm(75, 75, 75) }, mainGun: gun("QF 2-pounder", 40, 58, 3.0, 93, 792), topSpeedKmh: 24, turretTraverseDegPerSec: 18, massTonnes: 27, hasRadio: true, crew: crew("commander", "gunner", "loader", "driver") }),
   t({ id: "uk_churchill7", nation: "uk", name: "Churchill Mk VII", class: "heavy", armor: { hull: arm(152, 95, 50), turret: arm(152, 95, 95) }, mainGun: gun("QF 75 mm", 75, 90, 5.5, 84, 620), topSpeedKmh: 20, turretTraverseDegPerSec: 14, massTonnes: 41, hasRadio: true }),
+
+  t({ id: "uk_crusader_aa", nation: "uk", name: "Crusader AA Mk II", class: "medium", ...SPAAG, armor: { hull: arm(40, 28, 28), turret: arm(20, 14, 14) }, mainGun: gun("Twin 20 mm Oerlikon", 20, 20, 0.07, 1200, 830), aa: aa({ barrels: 2, clip: 60, clipReloadSec: 4, flakDamage: 32, burstRadiusM: 4, proximityM: 4, fuseSec: 2.6 }), topSpeedKmh: 43, turretTraverseDegPerSec: 55, massTonnes: 19, crew: crew("commander", "gunner", "driver") }),
 
   // ── France ───────────────────────────────────────────────
   t({ id: "fr_r35", nation: "france", name: "Renault R35", class: "light", armor: { hull: arm(40, 40, 40), turret: arm(45, 40, 40) }, mainGun: gun("37 mm SA 18", 37, 25, 3.0, 100, 388), topSpeedKmh: 20, turretTraverseDegPerSec: 20, massTonnes: 10.6, hasRadio: false, crew: crew("commander", "driver") }),
@@ -183,12 +217,16 @@ export const TANKS: TankDef[] = [
   t({ id: "fr_s35", nation: "france", name: "Somua S35", class: "medium", armor: { hull: arm(47, 40, 40), turret: arm(56, 46, 46) }, mainGun: gun("47 mm SA 35", 47, 60, 3.5, 118, 671), topSpeedKmh: 40, turretTraverseDegPerSec: 22, massTonnes: 19.5, hasRadio: true, crew: crew("commander", "driver", "radio") }),
   t({ id: "fr_b1bis", nation: "france", name: "Char B1 bis", class: "heavy", armor: { hull: arm(60, 55, 55), turret: arm(56, 46, 46) }, mainGun: gun("47 mm SA 35", 47, 60, 3.5, 50, 671), topSpeedKmh: 28, turretTraverseDegPerSec: 15, massTonnes: 31, hasRadio: true, crew: crew("commander", "loader", "driver", "radio") }),
 
+  // DESIGN-NOTE: France fielded no SPAAG in 1940; a twin 25 mm Hotchkiss mount on an S35 hull fills the role.
+  t({ id: "fr_s35_dca", nation: "france", name: "Somua S35 DCA", class: "medium", ...SPAAG, armor: { hull: arm(47, 40, 40), turret: arm(15, 10, 10) }, mainGun: gun("Twin 25 mm Hotchkiss", 25, 30, 0.12, 900, 900), aa: aa({ barrels: 2, clip: 30, clipReloadSec: 3.5, flakDamage: 42, burstRadiusM: 4.5, proximityM: 4.5, fuseSec: 3 }), topSpeedKmh: 40, turretTraverseDegPerSec: 45, massTonnes: 19.5, crew: crew("commander", "gunner", "loader", "driver") }),
+
   // ── USA ──────────────────────────────────────────────────
   t({ id: "us_m24", nation: "usa", name: "M24 Chaffee", class: "light", armor: { hull: arm(50, 25, 19), turret: arm(38, 25, 25) }, mainGun: gun("75 mm M6", 75, 90, 4.5, 48, 619), topSpeedKmh: 56, turretTraverseDegPerSec: 30, massTonnes: 18.4, hasRadio: true }),
   t({ id: "us_m4a3", nation: "usa", name: "M4A3 Sherman", class: "medium", armor: { hull: arm(90, 38, 38), turret: arm(76, 51, 51) }, mainGun: gun("75 mm M3", 75, 90, 5.0, 104, 619), topSpeedKmh: 42, turretTraverseDegPerSec: 24, massTonnes: 31, hasRadio: true }),
   t({ id: "us_m4a3e8", nation: "usa", name: "M4A3E8 Sherman", class: "medium", armor: { hull: arm(100, 38, 38), turret: arm(89, 63, 63) }, mainGun: gun("76 mm M1", 76, 125, 5.5, 71, 792), topSpeedKmh: 48, turretTraverseDegPerSec: 24, massTonnes: 33, hasRadio: true }),
   t({ id: "us_m26", nation: "usa", name: "M26 Pershing", class: "heavy", armor: { hull: arm(170, 76, 51), turret: arm(102, 76, 76) }, mainGun: gun("90 mm M3", 90, 160, 7.5, 70, 853), topSpeedKmh: 40, turretTraverseDegPerSec: 18, massTonnes: 41.9, hasRadio: true }),
   t({ id: "us_m10", nation: "usa", name: "M10 Wolverine", class: "td", armor: { hull: arm(60, 25, 25), turret: arm(57, 25, 25) }, mainGun: gun("3-inch M7", 76, 125, 6.0, 54, 792), topSpeedKmh: 51, turretTraverseDegPerSec: 10, massTonnes: 29.6, hasRadio: true, openTop: true }),
+  t({ id: "us_m19", nation: "usa", name: "M19 GMC", class: "light", ...SPAAG, armor: { hull: arm(25, 13, 13), turret: arm(13, 13, 13) }, mainGun: gun("Twin 40 mm Bofors M2", 40, 50, 0.25, 352, 870), aa: aa({ barrels: 2, clip: 8, clipReloadSec: 2.2, flakDamage: 85, burstRadiusM: 6.5, proximityM: 6.5, fuseSec: 4, rangeM: 1900 }), topSpeedKmh: 56, turretTraverseDegPerSec: 40, massTonnes: 17.5, crew: crew("commander", "gunner", "loader", "driver") }),
 ];
 
 const BY_ID = new Map(TANKS.map((d) => [d.id, d]));
@@ -207,12 +245,22 @@ export function tanksOf(nation: NationId): TankDef[] {
   return TANKS.filter((d) => d.nation === nation);
 }
 
+/** Battle tanks only (no SPAAGs): the AI's armour roster. */
+export function battleTanksOf(nation: NationId): TankDef[] {
+  return tanksOf(nation).filter((d) => !d.aa);
+}
+
+/** The nation's self-propelled anti-aircraft gun. */
+export function spaagOf(nation: NationId): TankDef | undefined {
+  return tanksOf(nation).find((d) => d.aa);
+}
+
 /**
  * The tank the player starts next to. DESIGN-NOTE: until the Garage (M6) lets the player choose,
  * use the nation's first turreted medium tank.
  */
 export function defaultTank(nation: NationId): TankDef {
-  const list = tanksOf(nation);
+  const list = battleTanksOf(nation);
   return list.find((t) => t.class === "medium" && t.casemateTraverseDeg === undefined) ?? list[0];
 }
 

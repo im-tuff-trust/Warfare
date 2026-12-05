@@ -821,8 +821,27 @@ export class TankModel {
     if (look.brake === "double") gunParts.push(cylZ(r * 1.7, r * 1.7, 0.14 * s, 0, 0, -gunLength - 0.02, 10), cylZ(r * 1.7, r * 1.7, 0.14 * s, 0, 0, -gunLength + 0.18 * s, 10), cylZ(r * 1.2, r * 1.2, 0.36 * s, 0, 0, -gunLength + 0.08 * s, 10));
     if (look.brake === "single" || gunLengthMult > 1) gunParts.push(cylZ(r * 1.45, r * 1.5, 0.24 * s, 0, 0, -gunLength + 0.05, 10));
     if (def.mainGun.caliberMm >= 100) gunParts.push(cylZ(r * 1.45, r * 1.45, 0.4 * s, 0, 0, -gunLength * 0.55, 10)); // fume extractor
-    for (const gp of gunParts) put(this.gun, this.barrelMat, gp);
-    this.muzzle.position.set(0, 0, -gunLength - 0.15);
+    const aa = def.aa;
+    if (aa) {
+      // SPAAG: a cradle with the barrels side by side (Flakvierling: two over two), flash hiders
+      // and ammunition magazines on top.
+      const n = aa.barrels;
+      const rows = n === 4 ? 2 : 1;
+      const perRow = n / rows;
+      const len = Math.max(1.6 * s, gunLength * 0.8);
+      put(this.gun, paint, new THREE.BoxGeometry(perRow * aa.spacingM + 0.25 * s, rows * 0.22 * s + 0.15 * s, 0.9 * s).translate(0, 0, 0.1 * s));
+      for (let k = 0; k < n; k++) {
+        const x = ((k % perRow) - (perRow - 1) / 2) * aa.spacingM;
+        const y = rows > 1 ? (Math.floor(k / perRow) - 0.5) * 0.24 * s : 0;
+        put(this.gun, this.barrelMat, cylZ(r, r * 1.1, len, x, y, -len / 2 - 0.3 * s, 10));
+        put(this.gun, this.barrelMat, cylZ(r * 1.6, r * 1.4, 0.22 * s, x, y, -len - 0.3 * s, 8));
+        put(this.gun, this.barrelMat, new THREE.BoxGeometry(0.12 * s, 0.22 * s, 0.3 * s).translate(x, y + 0.2 * s, 0.05 * s));
+      }
+      this.muzzle.position.set(0, 0, -len - 0.45 * s);
+    } else {
+      for (const gp of gunParts) put(this.gun, this.barrelMat, gp);
+      this.muzzle.position.set(0, 0, -gunLength - 0.15);
+    }
     this.gun.add(this.muzzle);
 
     // ── Cupola, hatch and commander ────────────────────────────────────

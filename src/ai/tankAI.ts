@@ -90,8 +90,22 @@ export class TankBrain {
     const c = new THREE.Vector3();
     let best: Damageable | null = null;
     let bestScore = Infinity;
+    const aa = t.def.aa;
     for (const d of this.world.allDamageables()) {
-      if (d === t || d.team === t.team || !d.isAlive() || d.isAircraft) continue;
+      if (d === t || d.team === t.team || !d.isAlive()) continue;
+      if (d.isAircraft) {
+        // SPAAG crews watch the sky: aircraft in range come first.
+        const plane = d as Damageable & { state?: { onGround: boolean } };
+        if (!aa || plane.state?.onGround) continue;
+        const dist = d.centre(c).distanceTo(eye);
+        if (dist > aa.rangeM || !this.canSee(eye, c)) continue;
+        const score = dist * 0.15 * (d === this.target ? 0.7 : 1);
+        if (score < bestScore) {
+          bestScore = score;
+          best = d;
+        }
+        continue;
+      }
       // Soldiers riding in something are the vehicle's problem.
       if (!d.isVehicle && isMounted(d)) continue;
       const range = d.isVehicle ? T.armorRangeM : T.infantryRangeM * concealmentOf(d);
@@ -119,9 +133,10 @@ export class TankBrain {
       }
       this.visible = true;
       const p = best.centre(new THREE.Vector3());
-      // Velocity estimate for leading, smoothed between looks.
-      const v = p.clone().sub(this.lastTargetPos).multiplyScalar(T.thinkHz);
-      this.targetVel.lerp(v, 0.5);
+      // Velocity estimate for leading, smoothed between looks (aircraft: read off its flight path).
+      const flying = (best as Damageable & { velocity?: THREE.Vector3 }).velocity;
+      const v = best.isAircraft && flying ? flying.clone() : p.clone().sub(this.lastTargetPos).multiplyScalar(T.thinkHz);
+      this.targetVel.lerp(v, best.isAircraft ? 1 : 0.5);
       this.lastTargetPos.copy(p);
       this.lastSeen.copy(p);
       this.lastSeenAt = now;
@@ -157,6 +172,9 @@ export class TankBrain {
     if (this.route.length) {
       // Leaving the camp: stay on the road out whatever is going on.
       dest = this.route[0];
+    } else if (this.target?.isAircraft) {
+      // Flak: stay at the post and let the turret do the work.
+      if (toPost > T.arriveM) dest = this.post;
     } else if (this.target && this.visible) {
       faceYaw = yawTo(t.position, this.lastSeen);
       // Not at the post yet (just out of the camp): keep driving up while fighting.
@@ -207,6 +225,7 @@ export class TankBrain {
       return i;
     }
     const pivot = t.gunPivot(new THREE.Vector3());
+    if (this.target.isAircraft && t.def.aa) return this.aimFlak(i, pivot, now);
     const isArmor = !!this.target.isVehicle;
     const kind = isArmor ? "AP" : t.ammo.HE > 0 || t.loadedAmmo === "HE" ? "HE" : "AP";
     if (t.selectedAmmo !== kind && t.ammo[kind] > 0) i.selectAmmo = kind;
@@ -243,6 +262,35 @@ export class TankBrain {
         }
       }
     }
+    return i;
+  }
+
+  /**
+   * Flak at an aircraft: lead it by the round's time of flight (iterated, with the drop), keep
+   * the gun on and fire while it's in range. The proximity fuze forgives near misses.
+   */
+  private aimFlak(i: TankIntent, pivot: THREE.Vector3, now: number): TankIntent {
+    const t = this.tank;
+    const a = t.def.aa!;
+    if (t.selectedAmmo !== "HE" && t.ammo.HE > 0) i.selectAmmo = "HE";
+    const mv = t.shell("HE").muzzleVelocity;
+    const target = this.target!.centre(new THREE.Vector3());
+    const aim = target.clone();
+    let tof = 0;
+    for (let k = 0; k < 3; k++) {
+      tof = aim.distanceTo(pivot) / mv;
+      aim.copy(target).addScaledVector(this.targetVel, tof);
+      aim.y += 0.5 * -BALANCE.physics.gravity * BALANCE.tank.shellGravityMult * tof * tof;
+    }
+    const settle = Math.min(1, (now - this.acquiredAt) / BALANCE.tankAI.aimSettleSec);
+    const err = (BALANCE.tankAI.aaAimErrorDeg * (2 - settle)) * DEG;
+    const flat = Math.hypot(aim.x - pivot.x, aim.z - pivot.z);
+    i.aimYaw = yawTo(pivot, aim) + this.aimErr.x * err;
+    i.aimPitch = Math.atan2(aim.y - pivot.y, flat) + this.aimErr.y * err;
+    if (!this.visible || now < this.readyAt) return i;
+    const gunDir = t.gunDirection(new THREE.Vector3());
+    const off = Math.hypot(angleDiff(Math.atan2(-gunDir.x, -gunDir.z), i.aimYaw), Math.asin(Math.max(-1, Math.min(1, gunDir.y))) - i.aimPitch);
+    if (off < BALANCE.tankAI.aaFireConeDeg * DEG && tof < a.fuseSec * 1.1) i.fireMain = true;
     return i;
   }
 

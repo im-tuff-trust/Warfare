@@ -204,6 +204,9 @@ export class Tank implements Damageable {
   selectedAmmo: ShellKind = "AP";
   loadedAmmo: ShellKind | null = "AP";
   reloadLeft = 0;
+  /** SPAAG: rounds left in the clip (0 for battle tanks). */
+  aaClip = 0;
+  private aaBarrel = 0;
   readonly coax: WeaponState;
   /** Called when the main gun fires (camera shake, stats). */
   onFired?: (t: Tank) => void;
@@ -270,6 +273,7 @@ export class Tank implements Damageable {
     this.extinguishers = this.spec.extinguishers;
     this.repairKits = this.spec.repairKits;
     this.reloadTotal = def.mainGun.reloadSec;
+    this.armAA();
 
     this.damage = createDamageState(def, BALANCE.tankDamage);
     this.commanderSeat = def.crew.findIndex((c) => c.role === "commander");
@@ -680,6 +684,7 @@ export class Tank implements Damageable {
     this.selectedAmmo = "AP";
     this.loadedAmmo = "AP";
     this.reloadLeft = 0;
+    this.armAA();
     for (const mg of [this.coax, this.hullMg, this.pintle]) if (mg) Object.assign(mg, createWeaponState(mg.def));
     this.body.setTranslation(this.position, true);
     this.body.setRotation(this.yawQuat(yaw), true);
@@ -788,8 +793,23 @@ export class Tank implements Damageable {
   }
 
   private startReload() {
-    this.reloadTotal = this.def.mainGun.reloadSec * this.mods.reloadMult;
+    // SPAAG: round to round within a clip, then a clip change.
+    const clipChange = !!this.def.aa && this.aaClip <= 0;
+    this.reloadTotal = (clipChange ? this.def.aa!.clipReloadSec : this.def.mainGun.reloadSec) * this.mods.reloadMult;
     this.reloadLeft = this.reloadTotal;
+  }
+
+  /** A SPAAG starts with flak up the spout and a full clip. */
+  private armAA() {
+    const a = this.def.aa;
+    if (!a) return;
+    this.aaClip = a.clip;
+    if (this.loadedAmmo === "AP" && this.ammo.HE > 0) {
+      this.ammo.AP += 1;
+      this.ammo.HE -= 1;
+      this.loadedAmmo = "HE";
+    }
+    this.selectedAmmo = "HE";
   }
 
   private updateGun(dt: number, intent: TankIntent) {
@@ -801,14 +821,25 @@ export class Tank implements Damageable {
           this.reloadLeft = 0;
           this.ammo[this.selectedAmmo] -= 1;
           this.loadedAmmo = this.selectedAmmo;
+          if (this.def.aa && this.aaClip <= 0) this.aaClip = this.def.aa.clip;
         }
       }
     }
     if (intent.fireMain && this.loadedAmmo && this.mods.canFireMain) {
       const shell = this.shell(this.loadedAmmo);
-      const d = randomInCone(this.gunDirection(new THREE.Vector3()), SHELL_DISPERSION_DEG);
+      const a = this.def.aa;
+      const d = randomInCone(this.gunDirection(new THREE.Vector3()), a ? BALANCE.tank.aaDispersionDeg : SHELL_DISPERSION_DEG);
       const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
-      this.combat.fireShell(this, shell, this.def.mainGun.name, this.muzzlePosition(new THREE.Vector3()), dir, this.def.mainGun.caliberMm);
+      const muzzle = this.muzzlePosition(new THREE.Vector3());
+      if (a) {
+        // The barrels fire in turn.
+        const k = this.aaBarrel++ % a.barrels;
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(this.model.gun.getWorldQuaternion(new THREE.Quaternion()));
+        muzzle.addScaledVector(side, (k - (a.barrels - 1) / 2) * a.spacingM);
+        this.aaClip -= 1;
+      }
+      if (a && this.loadedAmmo === "HE") this.combat.fireFlak(this, a, this.def.mainGun.name, muzzle, dir, shell.muzzleVelocity, this.def.mainGun.caliberMm);
+      else this.combat.fireShell(this, shell, this.def.mainGun.name, muzzle, dir, this.def.mainGun.caliberMm);
       this.loadedAmmo = null;
       this.startReload();
       this.onFired?.(this);
@@ -919,7 +950,7 @@ export class Tank implements Damageable {
     if (intent.aimPitch !== null) {
       const [lo, hi] = this.def.elevationDeg;
       const want = Math.max(lo * DEG, Math.min(hi * DEG, intent.aimPitch));
-      const rate = BALANCE.tank.gunElevateDegPerSec * DEG * dt;
+      const rate = (this.def.aa?.elevateDegPerSec ?? BALANCE.tank.gunElevateDegPerSec) * DEG * dt;
       this.gunPitch += Math.max(-rate, Math.min(rate, want - this.gunPitch));
     }
   }
