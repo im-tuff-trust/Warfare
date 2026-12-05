@@ -1,7 +1,6 @@
 import * as THREE from "three";
-import RAPIER from "@dimforge/rapier3d-compat";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { GROUPS, type World } from "../core/World";
+import type { World } from "../core/World";
 import type { CoverPoint } from "./loader";
 
 /**
@@ -62,7 +61,8 @@ function rng(seed: number) {
 
 export class TownBuilder {
   private geos: THREE.BufferGeometry[] = [];
-  private colliders: { c: THREE.Vector3; h: THREE.Vector3; yaw: number }[] = [];
+  /** Solid boxes: yaw, then an optional tilt about the box's own X axis (stair ramps). */
+  private colliders: { c: THREE.Vector3; h: THREE.Vector3; yaw: number; tilt?: number }[] = [];
   readonly cover: CoverPoint[] = [];
   /** Building footprints (for keeping other things out). */
   readonly footprints: { x: number; z: number; hx: number; hz: number }[] = [];
@@ -198,9 +198,32 @@ export class TownBuilder {
     const x0 = -b.w / 2 + WALL_T;
     const z0 = -b.d / 2 + WALL_T + 0.4;
     for (let j = 1; j <= STEPS; j++) {
-      // Solid steps (no gaps under the treads), each one a box from the floor up.
-      this.lbox(b, x0, x0 + STAIR_W, y, y + j * STEP_RISE, z0 + (j - 1) * STEP_RUN, z0 + j * STEP_RUN, j % 2 ? 0x7d7468 : 0x766d62);
+      // Solid-looking steps (no gaps under the treads), each one a box from the floor up. They
+      // don't collide: the character controller snags on step edges.
+      this.lbox(b, x0, x0 + STAIR_W, y, y + j * STEP_RISE, z0 + (j - 1) * STEP_RUN, z0 + j * STEP_RUN, j % 2 ? 0x7d7468 : 0x766d62, false);
     }
+    // What you actually walk on: a smooth ramp through the middle of the treads, meeting the floor
+    // below and the storey above without a lip.
+    const H = STEPS * STEP_RISE;
+    const L = STEPS * STEP_RUN;
+    const theta = Math.atan2(H, L);
+    const shift = STEP_RUN * 0.35;
+    const za = z0 - shift;
+    const t = 0.3;
+    // Centre of the top surface, then half the slab's thickness down along its normal.
+    const mz = za + L / 2;
+    const my = y + H / 2;
+    const cz = mz + Math.sin(theta) * (t / 2);
+    const cy = my - Math.cos(theta) * (t / 2);
+    const cx = x0 + STAIR_W / 2;
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    this.colliders.push({
+      c: new THREE.Vector3(b.x + cx * c + cz * s, cy, b.z - cx * s + cz * c),
+      h: new THREE.Vector3(STAIR_W / 2, t / 2, Math.hypot(H, L) / 2),
+      yaw: b.yaw,
+      tilt: -theta,
+    });
   }
 
   private gableRoof(b: BuildingSpec, y: number, color: number) {
@@ -394,14 +417,13 @@ export class TownBuilder {
     mesh.receiveShadow = true;
     mesh.name = "town";
     world.scene.add(mesh);
-    const body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    // Batched into the world's static trimeshes (see World.bakeStatics).
     const q = new THREE.Quaternion();
+    const tilt = new THREE.Quaternion();
     for (const c of this.colliders) {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw);
-      world.physics.createCollider(
-        RAPIER.ColliderDesc.cuboid(c.h.x, c.h.y, c.h.z).setTranslation(c.c.x, c.c.y, c.c.z).setRotation(q).setCollisionGroups(GROUPS.world),
-        body,
-      );
+      if (c.tilt) q.multiply(tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), c.tilt));
+      world.addStaticCuboid(c.c, c.h, q);
     }
   }
 }

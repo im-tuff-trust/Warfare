@@ -258,8 +258,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
       }, shadows);
   }
   for (const t of trees) {
-    const body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.h * 0.25, t.z));
-    world.physics.createCollider(RAPIER.ColliderDesc.cylinder(t.h * 0.25, 0.35).setCollisionGroups(GROUPS.world), body);
+    world.addStaticCylinder({ x: t.x, y: t.h * 0.25, z: t.z }, t.h * 0.25, 0.35);
   }
 
   // Bushes: no collider, but they hide you (World.inBush).
@@ -387,5 +386,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
       scene.add(s);
     }
   }
+  // Everything static is placed: bake it into trimeshes (README §12.5 performance).
+  world.bakeStatics();
   return cover;
 }

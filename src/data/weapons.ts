@@ -5,6 +5,8 @@ export type FireMode = "semi" | "auto";
 export type ProjectileKind = "bullet" | "rocket";
 
 export interface WeaponDef {
+  /** Aircraft guns: calibre, for the sound (cannon or machine gun). */
+  caliberMm?: number;
   id: string;
   nation: NationId;
   name: string;

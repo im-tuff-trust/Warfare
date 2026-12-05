@@ -207,6 +207,7 @@ export class Plane implements Damageable {
         id: `air_${group.gun.name}`,
         nation: this.def.nation,
         name: group.gun.name,
+        caliberMm: group.gun.caliberMm,
         class: "lmg",
         fireMode: "auto",
         projectile: "bullet",

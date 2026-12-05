@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { audio } from "../audio/audio";
 import { AfterActionReport } from "./menus/AfterActionReport";
 import { useGameStore } from "../core/store";
 import type { Game } from "../core/Game";
@@ -109,6 +110,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const deploy = useCallback(async () => {
+    // Inside the click: browsers only let audio start from a user gesture.
+    audio.unlock();
     const st = useGameStore.getState();
     st.setScreen("loading");
     try {

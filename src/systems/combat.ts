@@ -4,6 +4,7 @@ import type { ShellStats } from "../data/tanks";
 import type { WeaponDef } from "../data/weapons";
 import type { Effects } from "../render/effects";
 import { damageAtDistance, splashDamage } from "./ballistics";
+import { audio, shotSound } from "../audio/audio";
 import type { HitResult } from "./damage";
 import type { ArmorHit, ArmorResult, Damageable, RayHit, World } from "../core/World";
 
@@ -98,6 +99,7 @@ export class Combat {
   /** Fire one infantry round (bullet or rocket) from `origin` along unit `dir`. */
   fire(shooter: Damageable, weapon: WeaponDef, origin: THREE.Vector3, dir: THREE.Vector3, muzzle: THREE.Vector3, damageMult = 1) {
     this.effects.muzzleFlash(muzzle);
+    audio.play(shotSound(weapon), muzzle);
     if (weapon.projectile === "rocket") {
       this.launch({
         pos: muzzle.clone(),
@@ -161,6 +163,7 @@ export class Combat {
     dir: THREE.Vector3,
   ) {
     this.effects.muzzleBlast(muzzle, dir, 60);
+    audio.play("rocket", muzzle);
     this.launch({
       pos: muzzle.clone(),
       start: muzzle.clone(),
@@ -226,6 +229,7 @@ export class Combat {
   /** Fire a tank main-gun shell. */
   fireShell(shooter: Damageable, shell: ShellStats, gunName: string, muzzle: THREE.Vector3, dir: THREE.Vector3, caliberMm: number) {
     this.effects.muzzleBlast(muzzle, dir, caliberMm);
+    audio.play(caliberMm < 45 ? "airCannon" : "cannon", muzzle, caliberMm / 75);
     this.launch({
       pos: muzzle.clone(),
       start: muzzle.clone(),
@@ -256,6 +260,7 @@ export class Combat {
     caliberMm: number,
   ) {
     this.effects.muzzleBlast(muzzle, dir, caliberMm * 0.6);
+    audio.play("flakGun", muzzle, caliberMm / 30);
     this.launch({
       pos: muzzle.clone(),
       start: muzzle.clone(),
@@ -331,6 +336,7 @@ export class Combat {
     if (result.outcome === "ricochet") this.effects.spark(hit.point, hit.normal, 3);
     else if (result.outcome === "penetrated") this.effects.penetration(hit.point);
     else this.effects.spark(hit.point, hit.normal, 2);
+    audio.play(result.outcome === "penetrated" ? "penetration" : "ricochet", hit.point, result.outcome === "penetrated" ? 1 : 1.5);
     this.emitArmor({ attackerId: shooter.id, target, result, distance, weaponName: name });
     return result;
   }
@@ -415,8 +421,10 @@ export class Combat {
   private explode(at: THREE.Vector3, p: Projectile, alreadyHit?: Damageable) {
     const radius = p.splashRadiusM;
     // Flak bursting in the air: a black puff rather than a ground explosion.
-    if (p.proximityM && at.y > 4) this.effects.flakBurst(at, radius);
-    else this.effects.explosion(at, radius);
+    if (p.proximityM && at.y > 4) {
+      this.effects.flakBurst(at, radius);
+      audio.play("flak", at, radius / 5);
+    } else this.effects.explosion(at, radius);
     const c = new THREE.Vector3();
     for (const d of this.world.allDamageables()) {
       if (d === alreadyHit || !d.isAlive()) continue;

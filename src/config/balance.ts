@@ -227,6 +227,18 @@ export const BALANCE = {
     normal: { enemySkill: 1, enemyRespawnMult: 1 },
     hard: { enemySkill: 1.45, enemyRespawnMult: 0.65 },
   },
+  /** Synthesised battle audio (README §11). */
+  audio: {
+    /** Speed-of-sound delay is capped at this. */
+    maxDelaySec: 3,
+    /** Distance over which the high end fades, and the floor it fades to. */
+    muffleM: 450,
+    farCutoffHz: 700,
+    tankEngineM: 350,
+    planeEngineM: 3000,
+    heliEngineM: 1800,
+    maxEngines: 10,
+  },
   command: {
     /** AI aim error is divided by morale: lower morale, worse shooting. */
     moraleAfterGeneral: 0.7,

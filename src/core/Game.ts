@@ -1,5 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
+import { audio } from "../audio/audio";
 import { BALANCE } from "../config/balance";
 import type { Action } from "../config/controls";
 import { NATIONS, NATION_IDS } from "../data/nations";
@@ -497,6 +498,7 @@ export class Game {
   }
 
   dispose() {
+    audio.stopAll();
     this.glints?.dispose();
     this.running = false;
     cancelAnimationFrame(this.rafId);
@@ -848,6 +850,25 @@ export class Game {
       });
       hq.guardPosts.slice(0, BALANCE.command.guardRiflemen).forEach((p, i) => into.add(make(i % 2 ? "regular" : "recon", p, `${side} HQ guard`), hq, p, "hold"));
     }
+  }
+
+  /** Listener on the camera, engines for every running vehicle nearby (README §11). */
+  private updateAudio() {
+    const st = useGameStore.getState();
+    audio.setVolume(st.paused ? 0 : st.settings.volume);
+    audio.setListener(this.camera);
+    for (const s of this.tanks) {
+      const t = s.tank;
+      if (!t.alive || (t.abandoned && !t.occupant)) continue;
+      audio.engine(t.id, "tank", t.position, Math.abs(t.speed) / Math.max(1, t.def.topSpeedKmh / 3.6));
+    }
+    for (const s of this.air.slots) {
+      const p = s.plane;
+      if (!p.alive || !p.state.engineOn || (p.state.onGround && p.state.speed < 1 && !p.occupant && s.phase !== "roll")) continue;
+      audio.engine(p.id, "plane", p.state.pos, p.state.throttle);
+    }
+    for (const h of this.heliOps.all()) if (h.alive) audio.engine(h.id, "heli", h.pos, h.rotor);
+    audio.endFrame();
   }
 
   /** The After-Action Report (README §10), for when the battle ends or the player leaves. */
@@ -1679,6 +1700,7 @@ export class Game {
 
     this.effects.update(dt);
     this.renderer.render(this.world.scene, this.camera);
+    this.updateAudio();
 
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {

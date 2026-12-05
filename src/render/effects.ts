@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { audio } from "../audio/audio";
 import { BALANCE } from "../config/balance";
 
 interface Timed {
@@ -127,7 +128,9 @@ export class Effects {
     }
   }
 
+  /** Every real explosion (shells, bombs, crashes, cook-offs, dumps) goes bang here. */
   explosion(at: THREE.Vector3, radius: number) {
+    audio.play("explosion", at, radius / 5);
     const m = this.take("explosion") as THREE.Mesh;
     m.position.copy(at);
     m.scale.setScalar(0.2);

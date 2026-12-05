@@ -253,13 +253,69 @@ export class World {
     this.scene.add(mesh);
 
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, opts.rotY ?? 0, 0));
-    const body = this.physics.createRigidBody(
-      RAPIER.RigidBodyDesc.fixed().setTranslation(pos.x, pos.y, pos.z).setRotation(q),
-    );
-    this.physics.createCollider(
-      RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2).setCollisionGroups(GROUPS.world),
-      body,
-    );
+    this.addStaticCuboid(pos, { x: size.x / 2, y: size.y / 2, z: size.z / 2 }, q);
     return mesh;
+  }
+
+  // ── Static collision batching ─────────────────────────────────────────
+  //
+  // Rapier's step cost grows with the number of colliders, moving or not: 20,000 static boxes
+  // (the town, trees, camps) cost ~7 ms a step, more than the whole frame budget at 60 Hz
+  // (README §12.5). So static solids are collected here and baked into a few trimeshes, which
+  // step in microseconds and answer the same ray casts and character-controller sweeps.
+
+  private staticChunks = new Map<string, { verts: number[]; idx: number[] }>();
+  private staticsBaked = false;
+  private static readonly BOX = new THREE.BoxGeometry(2, 2, 2);
+  private static readonly CYL = new THREE.CylinderGeometry(1, 1, 2, 8);
+  private static readonly CHUNK_M = 600;
+
+  /** A static solid box (half extents, optional rotation): batched until bakeStatics(). */
+  addStaticCuboid(center: THREE.Vector3Like, half: THREE.Vector3Like, rotation?: THREE.Quaternion) {
+    if (this.staticsBaked) {
+      const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(center.x, center.y, center.z).setRotation(rotation ?? new THREE.Quaternion()));
+      this.physics.createCollider(RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z).setCollisionGroups(GROUPS.world), body);
+      return;
+    }
+    this.addTemplate(World.BOX, center, half, rotation);
+  }
+
+  /** A static upright cylinder (tree trunks, posts): batched until bakeStatics(). */
+  addStaticCylinder(center: THREE.Vector3Like, halfHeight: number, radius: number) {
+    if (this.staticsBaked) {
+      const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(center.x, center.y, center.z));
+      this.physics.createCollider(RAPIER.ColliderDesc.cylinder(halfHeight, radius).setCollisionGroups(GROUPS.world), body);
+      return;
+    }
+    this.addTemplate(World.CYL, center, { x: radius, y: halfHeight, z: radius });
+  }
+
+  private addTemplate(tpl: THREE.BufferGeometry, c: THREE.Vector3Like, scale: THREE.Vector3Like, rot?: THREE.Quaternion) {
+    const key = `${Math.floor(c.x / World.CHUNK_M)},${Math.floor(c.z / World.CHUNK_M)}`;
+    let ch = this.staticChunks.get(key);
+    if (!ch) this.staticChunks.set(key, (ch = { verts: [], idx: [] }));
+    const p = tpl.attributes.position;
+    const base = ch.verts.length / 3;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.set(p.getX(i) * scale.x, p.getY(i) * scale.y, p.getZ(i) * scale.z);
+      if (rot) v.applyQuaternion(rot);
+      ch.verts.push(v.x + c.x, v.y + c.y, v.z + c.z);
+    }
+    const ix = tpl.index!;
+    for (let i = 0; i < ix.count; i++) ch.idx.push(base + ix.getX(i));
+  }
+
+  /** Turn everything batched so far into trimesh colliders. Later statics get their own colliders. */
+  bakeStatics() {
+    if (this.staticsBaked) return;
+    this.staticsBaked = true;
+    const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    for (const ch of this.staticChunks.values()) {
+      if (!ch.idx.length) continue;
+      const desc = RAPIER.ColliderDesc.trimesh(new Float32Array(ch.verts), new Uint32Array(ch.idx), RAPIER.TriMeshFlags.ORIENTED);
+      this.physics.createCollider(desc.setCollisionGroups(GROUPS.world), body);
+    }
+    this.staticChunks.clear();
   }
 }
