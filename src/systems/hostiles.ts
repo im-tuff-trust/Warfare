@@ -82,8 +82,29 @@ export class Hostiles {
         }
         continue;
       }
+      // Riding in a vehicle (a helicopter): the vehicle carries them.
+      if (s.vehicle) continue;
       s.update(dt, h.brain.update(dt, this.context(s)));
     }
+  }
+
+  /** Give a soldier a new point to hold or rush (e.g. where the helicopter set them down). */
+  repost(s: Soldier, point: THREE.Vector3, type: "hold" | "rush" = "hold") {
+    const h = this.list.find((x) => x.soldier === s);
+    if (!h) return false;
+    h.brain.setOrder({ type, point: point.clone(), issuedAt: this.world.time }, this.context(s));
+    return true;
+  }
+
+  /** Send a soldier back up to the post they came from (after a medevac). */
+  sendBack(s: Soldier) {
+    const h = this.list.find((x) => x.soldier === s);
+    if (h?.respawn) this.repost(s, h.respawn.post, "rush");
+  }
+
+  /** Is this soldier one of ours (an AI ally / garrison member)? */
+  has(s: Soldier) {
+    return this.list.some((x) => x.soldier === s);
   }
 
   /** Remove everyone from an origin (its tank respawned). */

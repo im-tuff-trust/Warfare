@@ -55,6 +55,7 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
       ["1 · 2 · 3", "Pilot · co-pilot · door gunner"],
       ["LMB", "Nose gun / door gun"],
       ["G · E", "Drop troops · get out (landed)"],
+      ["R (landed)", "Load riflemen at camp · pick up soldiers"],
     ],
   },
   {

@@ -18,6 +18,8 @@ import { Combat } from "../systems/combat";
 import { TargetDummy } from "../systems/dummies";
 import { Hostiles } from "../systems/hostiles";
 import { emptyIntent, Soldier, type SoldierIntent } from "../systems/infantry";
+import type { Helicopter } from "../systems/helicopter";
+import { healFraction } from "../systems/damage";
 import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
 import { Plane, emptyPlaneIntent } from "../systems/plane";
@@ -119,6 +121,10 @@ export class Game {
   private markers!: SquadMarkers;
   /** Scope / binocular sun glints (created once the map has its sun). */
   private glints: Glints | null = null;
+  /** Helicopter: riflemen loaded at camp (an ally group), and soldiers flown out for help. */
+  private heliTroops = {};
+  private medevac = new Set<Soldier>();
+  private heliPadPos = new THREE.Vector3();
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
   /** Enemy infantry: squads from their camp, tank crews forced out of their tanks, AI paratroopers. */
@@ -259,6 +265,8 @@ export class Game {
     if (sniping) for (const m of this.squad.members) m.setCamo(sel.camo);
     this.heliOps = new HeliOps(this.world, this.combat, this.effects, pad);
     this.heliOps.feed = (t) => useGameStore.getState().pushFeed(t);
+    this.heliOps.onDropped = (s, h) => this.onHeliDropped(s, h);
+    this.heliPadPos = pad.pos.clone();
     if (heliDeploy) this.heliOps.deploy(sel.nation, 0, this.squad.members);
     this.sniper = new SniperTeam(this.world);
     this.sniper.onCallout = (s, text) => this.callout(s, text);
@@ -576,6 +584,7 @@ export class Game {
     const myHeli = this.heliOps.heliOf(this.player);
     if (!tank && inp.pressedThisFrame("interact") && this.player.isAlive() && this.heliOps.toggleBoard(this.player)) return;
     if (myHeli && inp.pressedThisFrame("grenade")) this.heliOps.dropPassengers(this.world.time);
+    if (myHeli && inp.pressedThisFrame("reload")) this.heliLoad(myHeli);
     if (inp.pressedThisFrame("rescue") && this.player.isAlive()) this.heliOps.callRescue(this.player, this.world.time, this.player.nation.id);
     if (myHeli) {
       // 1–6 switch seats (pilot, co-pilot, door gunner, then the men in the back).
@@ -726,6 +735,74 @@ export class Game {
         into.add(first, null, post, camp && !sniper ? "rush" : "hold", respawn);
       }
     }
+  }
+
+  /**
+   * R in a landed helicopter: at the friendly camp, fresh riflemen climb into the free places in
+   * the back; anywhere else, friendly soldiers close by are picked up (wounded first) to be
+   * flown out. Set down at camp and drop them (G) to have them patched up and sent back.
+   */
+  private heliLoad(h: Helicopter) {
+    const st = useGameStore.getState();
+    const H = BALANCE.heli;
+    if (!h.landed) return st.pushFeed("Land first to take people aboard");
+    const free = h.def.passengers - h.passengers.length;
+    if (free <= 0) return st.pushFeed("No room in the back");
+    if (this.nearFriendlyCamp(h.pos)) {
+      const nation = st.selection.nation;
+      const roles: RoleId[] = ["regular", "heavy", "light", "regular", "recon"];
+      const right = new THREE.Vector3(Math.cos(h.yaw), 0, -Math.sin(h.yaw));
+      for (let k = 0; k < free; k++) {
+        const role = roles[k % roles.length];
+        const s = new Soldier(this.world, this.combat, {
+          nation,
+          role,
+          fireMode: k % 2 ? "semi" : "auto",
+          team: 0,
+          position: h.pos.clone().addScaledVector(right, 3),
+          yaw: h.yaw,
+          label: `Friendly ${role === "heavy" ? "machine gunner" : "rifleman"} (air-landed)`,
+        });
+        this.allies.add(s, this.heliTroops, h.pos, "hold");
+        h.board(s, "passenger");
+      }
+      st.pushFeed(`${free} riflemen aboard — G to put them down where you need them`);
+      return;
+    }
+    const near = [...this.allies.all(), ...this.squad.members]
+      .filter((s) => s !== this.player && s.isAlive() && !s.vehicle && s.team === 0 && s.position.distanceTo(h.pos) < H.pickupRadiusM)
+      .sort((a, b) => a.health.health / a.health.maxHealth - b.health.health / b.health.maxHealth)
+      .slice(0, free);
+    if (near.length === 0) return st.pushFeed(`Nobody within ${H.pickupRadiusM} m to pick up`);
+    for (const s of near) {
+      h.board(s, "passenger");
+      this.medevac.add(s);
+    }
+    const hurt = near.filter((s) => s.health.health < s.health.maxHealth).length;
+    st.pushFeed(`Picked up ${near.length} men${hurt ? ` (${hurt} wounded)` : ""} — fly them to camp and drop them (G) to patch them up`);
+  }
+
+  /** A passenger out of the helicopter: troops hold where they landed; medevac cases get help at camp. */
+  private onHeliDropped(s: Soldier, h: Helicopter) {
+    const atCamp = this.nearFriendlyCamp(h.pos);
+    if (this.medevac.has(s)) {
+      if (!atCamp) return;
+      this.medevac.delete(s);
+      healFraction(s.health, 1);
+      s.health.legSlowSec = 0;
+      s.health.armSwaySec = 0;
+      // Allies go back up to their post; the player's own men just rejoin the squad.
+      this.allies.sendBack(s);
+      useGameStore.getState().pushFeed(`${s.label} patched up at camp`);
+      return;
+    }
+    if (this.allies.has(s)) this.allies.repost(s, s.position, "hold");
+  }
+
+  private nearFriendlyCamp(p: THREE.Vector3): boolean {
+    const camp = this.campOf(0);
+    const R = BALANCE.heli.campLoadRadiusM;
+    return (!!camp && Math.hypot(p.x - camp.x, p.z - camp.z) < R) || p.distanceTo(this.heliPadPos) < R * 0.6;
   }
 
   /** The nation's transport (AI-flown, README §5.1). */

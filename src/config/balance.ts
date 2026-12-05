@@ -438,6 +438,10 @@ export const BALANCE = {
     boardRadiusM: 7,
     /** The rescue helicopter waits this long on the ground for you. */
     rescueWaitSec: 45,
+    /** Landed this close to the friendly camp or pad: R loads fresh riflemen. */
+    campLoadRadiusM: 80,
+    /** Landed elsewhere: R picks up friendly soldiers within this radius (wounded first). */
+    pickupRadiusM: 35,
   },
   /** Rivers and ponds. */
   water: {

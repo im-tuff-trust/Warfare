@@ -143,7 +143,7 @@ export function Hud() {
           {hud.heli.lost && <span className="warn">GOING DOWN</span>}
           {!hud.heli.rescue && (
             <small>
-              {hud.heli.seat === "pilot" ? "W/S A/D move · Space/C up/down · look to turn · " : "LMB fire · "}1/2/3 seats · G drop troops · E out (landed)
+              {hud.heli.seat === "pilot" ? "W/S A/D move · Space/C up/down · look to turn · " : "LMB fire · "}1/2/3 seats · G drop troops · R load/pick up (landed) · E out (landed)
             </small>
           )}
         </div>

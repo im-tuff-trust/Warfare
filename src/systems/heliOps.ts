@@ -24,6 +24,8 @@ export class HeliOps {
   private aiScan = 0;
   private aiTarget: Damageable | null = null;
   feed: (text: string) => void = () => {};
+  /** A passenger just got out (dropped, hopped out or unloaded). */
+  onDropped?: (s: Soldier, h: Helicopter) => void;
 
   constructor(
     private world: World,
@@ -85,6 +87,7 @@ export class HeliOps {
         const p = h.pos.clone().addScaledVector(right, 2.5 + (i % 3)).add(new THREE.Vector3(0, 0.3, (i % 2) * 1.5));
         d.s.setVehicle(null, p, h.yaw);
       }
+      this.onDropped?.(d.s, h);
     }
   }
 
