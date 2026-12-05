@@ -210,6 +210,7 @@ export class Game {
     this.camera.add(this.viewModel.root);
 
     const map = await fetchMap("test_range");
+    SoldierModel.attachLod(this.world.scene);
     this.mapData = map;
     const coverPoints = buildMap(this.world, map, quality);
     // Each side's headquarters: the general's tent beside its camp.
@@ -499,6 +500,7 @@ export class Game {
 
   dispose() {
     audio.stopAll();
+    SoldierModel.detachLod();
     this.glints?.dispose();
     this.running = false;
     cancelAnimationFrame(this.rafId);
@@ -528,7 +530,8 @@ export class Game {
   private frame = (now: number) => {
     if (!this.running) return;
     this.rafId = requestAnimationFrame(this.frame);
-    const dt = Math.min(0.1, (now - this.lastTime) / 1000);
+    // Never negative: the first frame's timestamp can predate the end of a long load.
+    const dt = Math.max(0, Math.min(0.1, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
     this.fpsFrames++;
@@ -1680,7 +1683,7 @@ export class Game {
 
     const firstPerson = !tank && !plane && !this.rig.thirdPerson && !this.heliOps.heliOf(p);
     for (const m of this.squad.members) if (!m.vehicle) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
-    SoldierModel.tickAll(dt, this.camera.position);
+    SoldierModel.tickAll(dt, this.camera);
     this.viewModel.setNation(p.nation);
     this.viewModel.root.visible = firstPerson && p.isAlive() && !p.isScoped();
     this.viewModel.setWeaponClass(p.weapon.def.class);

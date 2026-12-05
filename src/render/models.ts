@@ -1,5 +1,6 @@
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
+import { BALANCE } from "../config/balance";
 import type { Stance } from "../core/store";
 import type { NationDef, NationId } from "../data/nations";
 import type { WeaponClass } from "../data/weapons";
@@ -88,6 +89,45 @@ export class SoldierModel {
   private wasGrounded = true;
   private farSkip = 0;
   private farDt = 0;
+  /** Far LOD: colours of the stand-in, and whether it's showing now. */
+  private lodBody = new THREE.Color();
+  private lodHead = new THREE.Color();
+  private lodOn = false;
+
+  // ── Far LOD (README §12.5): beyond a zoom-scaled distance a soldier is drawn as one instance
+  // of a shared capsule + head, laid along his real hips-to-head line (so standing, crouching,
+  // prone and dead still read right), instead of ~25 separate meshes.
+  private static lodBodies: THREE.InstancedMesh | null = null;
+  private static lodHeads: THREE.InstancedMesh | null = null;
+  private static readonly LOD_MAX = 400;
+
+  /** Put the far-LOD meshes in this scene (once per game). */
+  static attachLod(scene: THREE.Scene) {
+    SoldierModel.detachLod();
+    const mat = new THREE.MeshLambertMaterial();
+    const body = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.2, 1, 2, 6).translate(0, 0.5, 0), mat, SoldierModel.LOD_MAX);
+    const head = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 6, 4), mat, SoldierModel.LOD_MAX);
+    for (const m of [body, head]) {
+      m.count = 0;
+      m.castShadow = true;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.setColorAt(0, new THREE.Color());
+      scene.add(m);
+    }
+    SoldierModel.lodBodies = body;
+    SoldierModel.lodHeads = head;
+  }
+
+  static detachLod() {
+    for (const m of [SoldierModel.lodBodies, SoldierModel.lodHeads]) {
+      if (!m) continue;
+      m.removeFromParent();
+      m.geometry.dispose();
+    }
+    (SoldierModel.lodBodies?.material as THREE.Material | undefined)?.dispose();
+    SoldierModel.lodBodies = SoldierModel.lodHeads = null;
+  }
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
   private tmp3 = new THREE.Vector3();
@@ -110,6 +150,8 @@ export class SoldierModel {
     }
     const web = mat(look.webColor, 0.8);
     const helmetMat = fit.headColor !== null ? mat(fit.headColor, 0.7) : mat(nation.gearColor, 0.7, 0.15);
+    this.lodBody.set(fit.top ?? nation.uniformColor);
+    this.lodHead.copy((helmetMat as THREE.MeshStandardMaterial).color);
     const skin = mat(skinTone(seed), 0.75);
     const dark = mat(0x1a1512, 0.6);
     const legWear = mat(look.legColor, 0.85);
@@ -212,11 +254,38 @@ export class SoldierModel {
     }
   }
 
-  static tickAll(dt: number, camera: THREE.Vector3) {
+  static tickAll(dt: number, cam: THREE.PerspectiveCamera) {
     SoldierModel.tickLoose(dt);
+    const camera = cam.position;
+    // Zoomed in (scope, binoculars): detail holds out proportionally further.
+    const lodM = BALANCE.render.soldierLodM * (BALANCE.camera.fovDeg / Math.max(1, cam.fov));
+    const bodies = SoldierModel.lodBodies;
+    const heads = SoldierModel.lodHeads;
+    let n = 0;
+    const top = SoldierModel.tmpB;
+    const mtx = SoldierModel.tmpM;
     for (const m of SoldierModel.all) {
-      if (!m.root.visible) continue;
+      if (!m.root.visible) {
+        m.setLod(false);
+        continue;
+      }
       const d2 = m.root.position.distanceToSquared(camera);
+      const far = !!bodies && !!heads && d2 > lodM * lodM && n < SoldierModel.LOD_MAX;
+      m.setLod(far);
+      if (far) {
+        // Feet-to-head from the (still posed) skeleton.
+        m.head.getWorldPosition(top);
+        const axis = top.clone().sub(m.root.position);
+        const len = Math.max(0.3, axis.length());
+        axis.divideScalar(len);
+        mtx.compose(m.root.position, SoldierModel.tmpQ.setFromUnitVectors(SoldierModel.UP, axis), SoldierModel.tmpS.set(1, (len * 0.9) / 1.4, 1));
+        bodies!.setMatrixAt(n, mtx);
+        bodies!.setColorAt(n, m.lodBody);
+        mtx.makeTranslation(top.x, top.y, top.z);
+        heads!.setMatrixAt(n, mtx);
+        heads!.setColorAt(n, m.lodHead);
+        n++;
+      }
       if (d2 > 140 * 140) {
         m.farDt += dt;
         if (++m.farSkip < (d2 > 400 * 400 ? 8 : 3)) continue;
@@ -224,6 +293,40 @@ export class SoldierModel {
         m.pose(m.farDt);
         m.farDt = 0;
       } else m.pose(dt);
+    }
+    if (bodies && heads) {
+      bodies.count = heads.count = n;
+      for (const im of [bodies, heads]) {
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
+  private static tmpB = new THREE.Vector3();
+  private static tmpM = new THREE.Matrix4();
+  private static tmpQ = new THREE.Quaternion();
+  private static tmpS = new THREE.Vector3();
+  private static readonly UP = new THREE.Vector3(0, 1, 0);
+
+  /** Meshes the far LOD hid (to show again exactly those). */
+  private lodHidden: THREE.Object3D[] = [];
+
+  /** Swap between the full model and the far stand-in. */
+  private setLod(on: boolean) {
+    if (on === this.lodOn) return;
+    this.lodOn = on;
+    if (on) {
+      // Keep the skeleton (and its world matrices) but hide every mesh showing under the root.
+      this.root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && o.visible) {
+          o.visible = false;
+          this.lodHidden.push(o);
+        }
+      });
+    } else {
+      for (const o of this.lodHidden) o.visible = true;
+      this.lodHidden.length = 0;
     }
   }
 

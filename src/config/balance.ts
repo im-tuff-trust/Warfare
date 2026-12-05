@@ -239,6 +239,10 @@ export const BALANCE = {
     heliEngineM: 1800,
     maxEngines: 10,
   },
+  render: {
+    /** Soldiers beyond this (at normal zoom) are drawn as instanced stand-ins. */
+    soldierLodM: 110,
+  },
   command: {
     /** AI aim error is divided by morale: lower morale, worse shooting. */
     moraleAfterGeneral: 0.7,
