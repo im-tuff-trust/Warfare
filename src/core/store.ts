@@ -38,6 +38,9 @@ export interface AfterAction {
   friendlyLosses: number;
   enemyLosses: number;
   generals: { ours: string; theirs: string };
+  /** Tickets left at the end, and the points each side held. */
+  tickets: [number, number];
+  objectives: { name: string; owner: -1 | 0 | 1 }[];
 }
 export type Stance = "stand" | "crouch" | "prone";
 
@@ -198,7 +201,18 @@ export interface MinimapItem {
   /** -1..1 across the map disc, player-heading up. */
   x: number;
   y: number;
-  kind: "self" | "squad" | "ally" | "tank" | "enemy" | "enemyTank" | "enemyPlane";
+  kind: "self" | "squad" | "ally" | "tank" | "enemy" | "enemyTank" | "enemyPlane" | "objective";
+  /** Objectives: the point's letter and who holds it. */
+  label?: string;
+  owner?: -1 | 0 | 1;
+}
+
+/** Tickets, the clock and the capture points (README §2). */
+export interface BattleHud {
+  tickets: [number, number];
+  startTickets: number;
+  timeLeft: number;
+  points: { id: string; name: string; owner: -1 | 0 | 1; control: number; contested: boolean; here: boolean }[];
 }
 
 export interface MinimapState {
@@ -411,6 +425,8 @@ interface GameStore {
   shotResult: ShotResult | null;
   minimap: MinimapState | null;
   setMinimap: (m: MinimapState | null) => void;
+  battle: BattleHud | null;
+  setBattle: (b: BattleHud | null) => void;
   pushShotResult: (text: string, kind: ShotResult["kind"], detail: string, knockedOut?: string[]) => void;
   setWheel: (w: WheelState | null) => void;
   pushCallout: (speaker: string, text: string) => void;
@@ -536,6 +552,8 @@ export const useGameStore = create<GameStore>((set) => ({
   shotResult: null,
   minimap: null,
   setMinimap: (minimap) => set({ minimap }),
+  battle: null,
+  setBattle: (battle) => set({ battle }),
   pushShotResult: (text, kind, detail, knockedOut = []) => {
     const id = nextId++;
     set({ shotResult: { id, text, kind, detail, knockedOut } });

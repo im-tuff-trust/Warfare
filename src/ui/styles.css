@@ -357,3 +357,25 @@ label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .aar-table th { text-align: left; font-weight: normal; opacity: 0.75; padding: 0.3rem 1.5rem 0.3rem 0; }
 .aar-table td { text-align: right; font-weight: 600; padding: 0.3rem 0; }
 .aar-table tr { border-bottom: 1px solid rgba(255,255,255,0.08); }
+
+/* Battle bar: tickets, clock and capture points (README §2). */
+.battle-bar { position: absolute; top: 34px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; font-family: inherit; }
+.bb-row { display: flex; align-items: center; gap: 8px; background: rgba(20,22,16,0.62); padding: 5px 8px; border-radius: 4px; border: 1px solid rgba(220,210,180,0.2); }
+.bb-tickets { position: relative; width: 88px; height: 20px; background: rgba(0,0,0,0.35); border-radius: 2px; overflow: hidden; }
+.bb-tickets i { position: absolute; top: 0; bottom: 0; transition: width 0.3s; }
+.bb-tickets.ours i { right: 0; background: rgba(63,134,216,0.75); }
+.bb-tickets.theirs i { left: 0; background: rgba(208,72,46,0.75); }
+.bb-tickets b { position: relative; z-index: 1; display: block; text-align: center; line-height: 20px; font-size: 13px; color: #f4eedc; text-shadow: 0 1px 2px #000; }
+.bb-points { display: flex; gap: 4px; }
+.bb-point { position: relative; width: 26px; height: 26px; line-height: 24px; text-align: center; font-weight: bold; font-size: 14px; border: 2px solid rgba(0,0,0,0.6); border-radius: 3px; overflow: hidden; color: #222; background: #e8e4d4; }
+.bb-point.owner0 { background: #3f86d8; color: #fff; }
+.bb-point.owner1 { background: #d0482e; color: #fff; }
+.bb-point i { position: absolute; left: 0; bottom: 0; height: 4px; }
+.bb-point i.ours { background: #8cc4ff; }
+.bb-point i.theirs { background: #ff9a80; }
+.bb-point.here { outline: 2px solid #f4eedc; outline-offset: 1px; }
+.bb-point.contested { animation: bb-pulse 0.6s infinite alternate; }
+@keyframes bb-pulse { from { filter: brightness(1); } to { filter: brightness(1.6); } }
+.bb-clock { font-size: 12px; color: rgba(244,238,220,0.85); text-shadow: 0 1px 2px #000; }
+.bb-here { font-size: 13px; color: #f4eedc; background: rgba(20,22,16,0.62); padding: 2px 10px; border-radius: 3px; text-shadow: 0 1px 2px #000; }
+.bb-here.contested { color: #ffcf6a; }

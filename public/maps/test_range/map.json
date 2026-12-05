@@ -62860,6 +62860,38 @@
    ]
   }
  ],
+ "objectives": [
+  {
+   "id": "A",
+   "name": "Ruins",
+   "x": -12,
+   "z": -62,
+   "r": 28,
+   "owner": 0
+  },
+  {
+   "id": "B",
+   "name": "Bridge",
+   "x": 0,
+   "z": -188,
+   "r": 26
+  },
+  {
+   "id": "C",
+   "name": "West ford",
+   "x": -200,
+   "z": -176,
+   "r": 26
+  },
+  {
+   "id": "D",
+   "name": "Town square",
+   "x": 0,
+   "z": -330,
+   "r": 30,
+   "owner": 1
+  }
+ ],
  "npcs": [
   {
    "team": 1,

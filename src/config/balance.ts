@@ -22,6 +22,25 @@ export const BALANCE = {
     friendlyFire: false,
   },
 
+  /** Capture points and the battle clock (README §2). */
+  objectives: {
+    /** One man alone swings a point from neutral to held in this long (twice that from enemy-held). */
+    captureSec: 20,
+    /** Each extra man inside adds this fraction of one man's rate… */
+    extraCapturerRate: 0.5,
+    /** …counting at most this many. */
+    maxCapturers: 4,
+    /** A crewed tank on a point counts as this many men. */
+    tankStrength: 2,
+    /** Tickets per second the other side loses for each point you hold more than them. */
+    bleedPerPointPerSec: 0.25,
+    timeLimitSec: 30 * 60,
+    /** How often AI squads are re-tasked toward the points. */
+    directorSec: 20,
+    /** Fraction of each side's AI infantry sent at the points (the rest hold their posts). */
+    attackFraction: 0.6,
+  },
+
   squad: {
     SQUAD_MAX_MEMBERS: 5,
   },

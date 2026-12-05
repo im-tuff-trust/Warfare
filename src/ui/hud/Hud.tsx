@@ -1,4 +1,5 @@
 import { useGameStore } from "../../core/store";
+import { BattleBar } from "./BattleBar";
 import { Minimap } from "./Minimap";
 import { TankHud } from "./TankHud";
 import { PlaneHud } from "./PlaneHud";
@@ -185,6 +186,7 @@ export function Hud() {
       {lowHealth && hud.health > 0 && <div className="vignette" />}
       <HitMarkers />
       <Minimap />
+      <BattleBar />
       <Feed />
       <SquadPanel />
       <Callouts />

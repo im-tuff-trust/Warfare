@@ -20,6 +20,8 @@ export interface HostileRespawn {
   /** Where they go back to and hold. */
   post: THREE.Vector3;
   delaySec: number;
+  /** The post the map gave them (they may be sent to capture points and back). */
+  home?: THREE.Vector3;
 }
 
 /**
@@ -97,6 +99,24 @@ export class Hostiles {
     const h = this.list.find((x) => x.soldier === s);
     if (!h) return false;
     h.brain.setOrder({ type, point: point.clone(), issuedAt: this.world.time }, this.context(s));
+    return true;
+  }
+
+  /** Garrison soldiers (those who come back at their camp), alive or waiting to respawn. */
+  garrison(): { soldier: Soldier; post: THREE.Vector3; home: THREE.Vector3 }[] {
+    return this.list.filter((h) => h.respawn).map((h) => ({ soldier: h.soldier, post: h.respawn!.post, home: h.respawn!.home ?? h.respawn!.post }));
+  }
+
+  /**
+   * Give a garrison soldier a new post (a capture point): they rush there now if alive, and their
+   * replacement goes there too.
+   */
+  assign(s: Soldier, point: THREE.Vector3) {
+    const h = this.list.find((x) => x.soldier === s);
+    if (!h?.respawn) return false;
+    h.respawn.home ??= h.respawn.post;
+    h.respawn.post = point.clone();
+    if (s.isAlive() && !s.vehicle) this.repost(s, point, "rush");
     return true;
   }
 

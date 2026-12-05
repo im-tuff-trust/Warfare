@@ -234,6 +234,14 @@ const map = {
     { team: 0, x: 0, z: 60, yaw: 0, label: "Friendly camp" },
     { team: 1, x: 0, z: -500, yaw: Math.PI, label: "Enemy camp", route: [[0, -150], [0, -128]] },
   ],
+  // Capture points (README §2): the ruins we hold, the bridge and the west ford between the
+  // lines, and the town square the enemy holds.
+  objectives: [
+    { id: "A", name: "Ruins", x: -12, z: -62, r: 28, owner: 0 },
+    { id: "B", name: "Bridge", x: 0, z: -188, r: 26 },
+    { id: "C", name: "West ford", x: -200, z: -176, r: 26 },
+    { id: "D", name: "Town square", x: 0, z: -330, r: 30, owner: 1 },
+  ],
   // AI infantry squads: they start at their side's camp, move up to their post, fight, and come
   // back at the camp when killed.
   npcs: [

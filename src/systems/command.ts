@@ -45,6 +45,11 @@ export class Command {
     return this.sides[team].stage === 0 && !this.result;
   }
 
+  /** The battle ended some other way (tickets, the clock). */
+  end(winner: number, reason: string) {
+    this.result ??= { winner, reason };
+  }
+
   morale(team: number) {
     return this.sides[team]?.morale ?? 1;
   }

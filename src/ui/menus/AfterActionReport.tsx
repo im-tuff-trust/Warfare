@@ -21,6 +21,8 @@ export function AfterActionReport({ report, onClose }: { report: AfterAction; on
     [`${them.adjective} losses`, report.enemyLosses],
     ["Our general", report.generals.ours],
     ["Their general", report.generals.theirs],
+    ["Tickets left", report.tickets ? `${report.tickets[0]} – ${report.tickets[1]}` : "—"],
+    ...(report.objectives ?? []).map((o): [string, string] => [o.name, o.owner === 0 ? "held by us" : o.owner === 1 ? "held by the enemy" : "neutral"]),
   ];
   return (
     <div className="menu aar" style={{ ["--accent" as string]: us.themeColor }}>

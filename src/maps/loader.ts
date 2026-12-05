@@ -6,6 +6,7 @@ import type { Stance } from "../core/store";
 import type { RoleId } from "../data/roles";
 import type { AirbaseData, AirstripData, TargetOrbit } from "../core/AirController";
 import { buildCamp, type CampData } from "./camp";
+import type { ObjectiveDef } from "../systems/objectives";
 import { TownBuilder, type TownData } from "./town";
 import { WaterMap, type CrossingData, type RiverData } from "./water";
 import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
@@ -62,6 +63,8 @@ export interface MapData {
   enemyDrops?: { from: [number, number]; dz: [number, number] }[];
   /** Each side's field camp: where its dead come back. */
   camps?: CampData[];
+  /** Capture points (README §2). */
+  objectives?: ObjectiveDef[];
   /** A town of enterable buildings (README §8). */
   town?: TownData;
   /** AI infantry squads: each starts at its side's camp and holds this post. */

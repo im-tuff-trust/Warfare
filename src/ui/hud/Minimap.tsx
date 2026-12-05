@@ -18,6 +18,17 @@ function Marker({ m }: { m: MinimapItem }) {
       return <circle cx={x} cy={y} r="3.5" fill="#ff5a3a" stroke="#111" strokeWidth="1" />;
     case "enemyPlane":
       return <path d={`M ${x} ${y - 6} L ${x + 6} ${y + 4} L ${x - 6} ${y + 4} Z`} fill="#ff5a3a" stroke="#111" strokeWidth="1" />;
+    case "objective": {
+      const fill = m.owner === 0 ? "#3f86d8" : m.owner === 1 ? "#d0482e" : "#e8e4d4";
+      return (
+        <g>
+          <rect x={x - 6} y={y - 6} width="12" height="12" rx="2" fill={fill} stroke="#111" strokeWidth="1" opacity="0.9" />
+          <text x={x} y={y + 3.2} fontSize="9" fontWeight="bold" textAnchor="middle" fill={m.owner === -1 ? "#222" : "#fff"}>
+            {m.label}
+          </text>
+        </g>
+      );
+    }
     case "enemyTank":
       return <rect x={x - 5} y={y - 5} width="10" height="10" fill="#ff5a3a" stroke="#111" strokeWidth="1" transform={`rotate(45 ${x} ${y})`} />;
   }

@@ -7,6 +7,8 @@ import { NATIONS, NATION_IDS } from "../data/nations";
 import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType } from "../ai/tactics";
 import { buildMap, fetchMap, labelSprite } from "../maps/loader";
 import { Command, type CommandEvent } from "../systems/command";
+import { Battle, type BattleEvent, type ObjectiveState } from "../systems/objectives";
+import { ObjectiveMarkers } from "../render/objectiveMarkers";
 import { buildHeadquarters, campExitRoute, campSpawnPoint, type CampData, type HeadquartersLayout } from "../maps/camp";
 import { SniperTeam } from "../systems/sniperTeam";
 import { HeliOps } from "../systems/heliOps";
@@ -40,7 +42,7 @@ import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
-import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type AfterAction, type Difficulty, type HudState, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
+import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type AfterAction, type BattleHud, type Difficulty, type HudState, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
@@ -131,6 +133,13 @@ export class Game {
   private command = new Command();
   private hqs: { team: number; hq: HeadquartersLayout }[] = [];
   private commandCheck = 0;
+  /** Capture points and tickets (README §2). */
+  private battle!: Battle;
+  private objectiveMarkers: ObjectiveMarkers | null = null;
+  private battleTimer = 0;
+  private directorTimer = 3;
+  private ticketDeaths: [number, number] = [0, 0];
+  private lostVehicles = new WeakSet<object>();
   private difficulty: Difficulty = "normal";
   private startedAt = 0;
   private heliPadPos = new THREE.Vector3();
@@ -318,6 +327,9 @@ export class Game {
     this.spawnNpcs();
     this.spawnHeadquarters();
     this.command.onEvent = (e) => this.onCommandEvent(e);
+    this.battle = new Battle(map.objectives ?? []);
+    this.battle.onEvent = (e) => this.onBattleEvent(e);
+    if (this.battle.points.length) this.objectiveMarkers = new ObjectiveMarkers(this.world.scene, this.battle.points, labelSprite, (x, z) => this.world.terrainHeight(x, z));
 
     // Vehicles: the player's tank and a friendly AI tank in the camp's vehicle park, and enemy
     // armour in theirs; AI crews drive up to their posts.
@@ -907,6 +919,117 @@ export class Game {
   }
 
   /** The After-Action Report (README §10), for when the battle ends or the player leaves. */
+  // ── Capture points & tickets (README §2) ───────────────────────────────
+
+  /** How strong a side is on a point: its fighting men inside, crewed tanks counting extra. */
+  private pointStrength(p: ObjectiveState, team: 0 | 1): number {
+    const r2 = p.r * p.r;
+    const inside = (v: THREE.Vector3) => (v.x - p.x) ** 2 + (v.z - p.z) ** 2 <= r2;
+    let n = 0;
+    for (const s of this.fightingMen(team)) if (!s.vehicle && inside(s.position)) n++;
+    for (const { tank, brain } of this.tanks)
+      if (tank.team === team && tank.alive && !tank.abandoned && (!!brain || tank === this.playerTank) && inside(tank.position)) n += BALANCE.objectives.tankStrength;
+    return n;
+  }
+
+  private updateObjectives(dt: number) {
+    const B = this.battle;
+    if (!B.points.length || this.command.result) return;
+    this.battleTimer -= dt;
+    if (this.battleTimer <= 0) {
+      const step = 0.25;
+      this.battleTimer = step;
+      B.update(step, (p, t) => this.pointStrength(p, t));
+      if (B.result && !this.command.result) {
+        this.command.end(B.result.winner, B.result.reason);
+        useGameStore.getState().setBattleResult({ won: B.result.winner === 0, reason: B.result.reason });
+      }
+    }
+    this.directorTimer -= dt;
+    if (this.directorTimer <= 0) {
+      this.directorTimer = BALANCE.objectives.directorSec;
+      this.directObjectives(0);
+      this.directObjectives(1);
+    }
+  }
+
+  /** Deaths, tanks and planes lost since the last check cost tickets (README §2). */
+  private chargeTickets() {
+    const C = BALANCE.battle;
+    for (const t of [0, 1] as const) {
+      const d = this.command.sides[t].deaths;
+      this.battle.spend(t, (d - this.ticketDeaths[t]) * C.ticketCostSoldier);
+      this.ticketDeaths[t] = d;
+    }
+    const vehicle = (obj: object, team: number, alive: boolean, cost: number) => {
+      if (alive) this.lostVehicles.delete(obj);
+      else if (!this.lostVehicles.has(obj)) {
+        this.lostVehicles.add(obj);
+        if (team === 0 || team === 1) this.battle.spend(team, cost);
+      }
+    };
+    for (const { tank } of this.tanks) vehicle(tank, tank.team, tank.alive, C.ticketCostTank);
+    for (const { plane } of this.air.slots) vehicle(plane, plane.team, plane.alive, C.ticketCostPlane);
+  }
+
+  /**
+   * The AI director: part of each side's garrison infantry goes for the points it doesn't hold
+   * (nearest its camp first) and to any of its own points under attack; the rest keep their posts.
+   */
+  private directObjectives(team: 0 | 1) {
+    const O = BALANCE.objectives;
+    const camp = this.campOf(team);
+    const from = camp ? new THREE.Vector3(camp.x, 0, camp.z) : new THREE.Vector3();
+    const pts = this.battle.points;
+    const dist = (p: ObjectiveState) => Math.hypot(p.x - from.x, p.z - from.z);
+    const threatened = pts.filter((p) => p.owner === team && p.present[1 - team] > 0);
+    const wanted = pts.filter((p) => p.owner !== team).sort((a, b) => dist(a) - dist(b)).slice(0, 2);
+    const goals = [...threatened, ...wanted];
+    const group = team === 0 ? this.allies : this.hostiles;
+    const men = group.garrison().filter((g) => g.soldier.role.id !== "sniper");
+    const attackers = goals.length ? Math.ceil(men.length * O.attackFraction) : 0;
+    men.forEach((g, i) => {
+      let target: THREE.Vector3;
+      if (i < attackers) {
+        const p = goals[i % goals.length];
+        // Already heading for this point: leave them be.
+        if (Math.hypot(g.post.x - p.x, g.post.z - p.z) < p.r) return;
+        const a = i * 2.4;
+        const d = p.r * (0.25 + ((i * 0.37) % 0.4));
+        target = new THREE.Vector3(p.x + Math.cos(a) * d, 0, p.z + Math.sin(a) * d);
+      } else target = g.home;
+      if (target.distanceToSquared(g.post) < 4) return;
+      target.y = this.world.terrainHeight(target.x, target.z);
+      group.assign(g.soldier, target);
+    });
+  }
+
+  private onBattleEvent(e: BattleEvent) {
+    const st = useGameStore.getState();
+    if (e.kind === "captured") st.pushFeed(`${e.team === 0 ? "We captured" : "The enemy captured"} ${e.point.id} · ${e.point.name}`);
+    else if (e.kind === "neutralised") st.pushFeed(`${e.point.id} · ${e.point.name} ${e.from === 0 ? "lost — the enemy is taking it" : "neutralised"}`);
+    else if (e.kind === "tickets-low") st.pushFeed(e.team === 0 ? "Our reinforcements are running low!" : "The enemy is running short of reinforcements");
+  }
+
+  private battleHud(): BattleHud | null {
+    const B = this.battle;
+    if (!B.points.length) return null;
+    const pp = this.player.position;
+    return {
+      tickets: [Math.ceil(B.tickets[0]), Math.ceil(B.tickets[1])],
+      startTickets: BALANCE.battle.startingTickets,
+      timeLeft: B.timeLeft,
+      points: B.points.map((p) => ({
+        id: p.id,
+        name: p.name,
+        owner: p.owner,
+        control: p.control,
+        contested: p.present[0] > 0 && p.present[1] > 0,
+        here: (pp.x - p.x) ** 2 + (pp.z - p.z) ** 2 <= p.r * p.r,
+      })),
+    };
+  }
+
   afterAction(): AfterAction {
     const s = this.stats;
     const gen = (t: number) => {
@@ -927,6 +1050,8 @@ export class Game {
       friendlyLosses: this.command.sides[0].deaths,
       enemyLosses: this.command.sides[1].deaths,
       generals: { ours: gen(0), theirs: gen(1) },
+      tickets: [Math.ceil(this.battle.tickets[0]), Math.ceil(this.battle.tickets[1])],
+      objectives: this.battle.points.map((p) => ({ name: `${p.id} · ${p.name}`, owner: p.owner })),
     };
   }
 
@@ -1646,7 +1771,9 @@ export class Game {
       );
       const res = this.command.result as Command["result"];
       if (res) useGameStore.getState().setBattleResult({ won: res.winner === 0, reason: res.reason });
+      else this.chargeTickets();
     }
+    this.updateObjectives(dt);
 
     // Damage feedback for the controlled soldier.
     const hp = this.player.health.health;
@@ -1735,6 +1862,7 @@ export class Game {
     }
 
     this.effects.update(dt);
+    this.objectiveMarkers?.update(this.battle.points, this.world.time);
     cullDetail(this.world.scene, this.camera, this.renderer.domElement.height, this.world.time);
     this.renderer.render(this.world.scene, this.camera);
     this.updateAudio();
@@ -1775,6 +1903,7 @@ export class Game {
       store.setPlaneHud(plane ? this.air.hud(plane, scheme) : null);
       store.setSquadHud(this.squadHud());
       store.setMinimap(this.minimap());
+      store.setBattle(this.battleHud());
       store.setHud({ marks: this.screenMarks(), heli: this.heliOps.hud(p) });
     }
   }
@@ -1843,7 +1972,7 @@ export class Game {
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     const items: MinimapItem[] = [];
-    const add = (pos: THREE.Vector3, kind: MinimapItem["kind"]) => {
+    const add = (pos: THREE.Vector3Like, kind: MinimapItem["kind"], extra?: Partial<MinimapItem>) => {
       const dx = pos.x - p.position.x;
       const dz = pos.z - p.position.z;
       // Right = (cos yaw, -sin yaw); screen up = forward.
@@ -1851,13 +1980,15 @@ export class Game {
       let y = -(dx * fx + dz * fz) / R;
       const len = Math.hypot(x, y);
       if (len > 0.95) {
-        if (kind === "squad" || kind === "tank") {
+        if (kind === "squad" || kind === "tank" || kind === "objective") {
           x *= 0.95 / len;
           y *= 0.95 / len;
         } else return;
       }
-      items.push({ x, y, kind });
+      items.push({ x, y, kind, ...extra });
     };
+    // Capture points first, so units draw over them; off-map points pinned to the rim.
+    for (const o of this.battle.points) add({ x: o.x, y: 0, z: o.z }, "objective", { label: o.id, owner: o.owner });
     for (const { tank: t } of this.tanks) if (t.team === 0 && t.alive && t !== tank) add(t.position, "tank");
     for (const m of this.squad.members) if (m.isAlive() && m !== p && !m.vehicle) add(m.position, "squad");
     for (const a of this.allies.all()) if (a.isAlive()) add(a.position, "ally");
