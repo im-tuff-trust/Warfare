@@ -127,7 +127,8 @@ const noise = (x, z) => {
 const woodiness = (x, z) => noise(x / 420, z / 420) * 0.65 + noise(x / 120 + 50, z / 120) * 0.35;
 const blocked = (x, z, m) =>
   (Math.abs(x) < 75 && z > -580 && z < 180) || // the lane, the range and both camps
-  (Math.abs(x) < 150 && z > -470 && z < -200) || // the town
+  (Math.abs(x) < 230 && z > -480 && z < -200) || // the town
+  (Math.abs(x) < 200 && z < -2450) || // enemy airbase
   Math.hypot(x, z - 60) < 110 ||
   Math.hypot(x, z + 500) < 120 ||
   (Math.abs(x) < 160 && z > 1750 && z < 3000) || // airstrip
@@ -200,7 +201,26 @@ const map = {
   ],
   // Field camps (README §10): soldiers and crews who die come back here and move up again.
   // The town in the middle of the battlefield, just north of the bridge (README §8).
-  town: { x: 0, z: -330, seed: 11, name: "Villers-la-Croix", halfLength: 115, halfWidth: 125 },
+  town: { x: 0, z: -330, seed: 11, name: "Villers-la-Croix", halfLength: 120, halfWidth: 205 },
+  // Both air forces fly from their own airbase; the supply dumps beside each runway keep them
+  // flying (the friendly runway is the player's airstrip above).
+  airbases: [
+    {
+      team: 0,
+      runway: { x: 0, z: 2350, length: 900, width: 32, yaw: 0 },
+      start: [0, 2770],
+      heading: 0,
+      dumps: [{ x: -70, z: 2660, kind: "fuel" }, { x: 70, z: 2660, kind: "ammo" }, { x: -70, z: 2420, kind: "ammo" }, { x: 70, z: 2420, kind: "fuel" }],
+    },
+    {
+      team: 1,
+      runway: { x: 0, z: -3000, length: 900, width: 32, yaw: 0 },
+      pad: { x: 0, z: -3465, radius: 40 },
+      start: [0, -3400],
+      heading: Math.PI,
+      dumps: [{ x: -70, z: -3340, kind: "fuel" }, { x: 70, z: -3340, kind: "ammo" }, { x: -70, z: -3100, kind: "ammo" }, { x: 70, z: -3100, kind: "fuel" }],
+    },
+  ],
   camps: [
     { team: 0, x: 0, z: 60, yaw: 0, label: "Friendly camp" },
     { team: 1, x: 0, z: -500, yaw: Math.PI, label: "Enemy camp", route: [[0, -150], [0, -128]] },

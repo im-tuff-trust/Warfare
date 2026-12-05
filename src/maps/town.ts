@@ -323,6 +323,10 @@ export class TownBuilder {
     flat(X - street, X + street, Z - HL, Z + HL);
     flat(X - HW, X + HW, Z - cross, Z + cross);
     flat(X - square, X + square, Z - square, Z + square);
+    // Parallel back streets either side of the main street.
+    const back = 70;
+    const lane = 5;
+    for (const sx of [-1, 1]) flat(X + sx * back - lane, X + sx * back + lane, Z - HL, Z + HL);
     // Fountain in the square, off the tanks' lane (cover).
     const fx = X - 15;
     const fz = Z + 14;
@@ -361,13 +365,19 @@ export class TownBuilder {
     };
     // Main street, both sides: buildings stop at the square (the cross street runs out of it).
     for (const side of [-1, 1]) row("z", Z - HL, Z + HL, X + side * street, side, (u, w) => Math.abs(u - Z) < square + w / 2 + 2);
-    // Cross street, both sides, out from the square (room left for the church north-west).
+    // Back streets, both sides of each, stopping short of the cross street's rows.
+    for (const sx of [-1, 1])
+      for (const side of [-1, 1]) row("z", Z - HL, Z + HL, X + sx * back + side * lane, side, (u, w) => Math.abs(u - Z) < cross + 15 + w / 2);
+    // Cross street, both sides, out from the square, leaving the back streets open (and room
+    // for the church north-west).
+    const churchX = X - 125;
+    const crossesBack = (u: number, w: number) => Math.abs(Math.abs(u - X) - back) < lane + w / 2;
     for (const side of [-1, 1]) {
-      row("x", X + square + 2, X + HW, Z + side * cross, side, () => false);
-      row("x", X - HW, X - square - 2, Z + side * cross, side, (u) => side < 0 && Math.abs(u - (X - 60)) < 18);
+      row("x", X + square + 2, X + HW, Z + side * cross, side, crossesBack);
+      row("x", X - HW, X - square - 2, Z + side * cross, side, (u, w) => crossesBack(u, w) || (side < 0 && Math.abs(u - churchX) < 18));
     }
     // The church with its tower on the cross street west of the square, facing the street.
-    this.church(X - 60, Z - cross - 11 - 0.5, 0);
+    this.church(churchX, Z - cross - 11 - 0.5, 0);
     return this;
   }
 

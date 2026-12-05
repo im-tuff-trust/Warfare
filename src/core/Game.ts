@@ -330,6 +330,14 @@ export class Game {
       const choice = hangarChoice(st.hangar, sel.nation);
       this.air.addPlayerPlane(choice.plane, choice.items, st.planePaints[choice.plane.id] ?? null);
     }
+    this.air.addBases(map.airbases ?? []);
+    this.air.onDumpDestroyed = (d, left, total, by) => {
+      const st = useGameStore.getState();
+      const ours = d.team === 0;
+      if (left > 0) st.pushFeed(`${ours ? "Our" : "Enemy"} ${d.kind === "fuel" ? "fuel" : "ammunition"} dump destroyed — ${left}/${total} left${ours ? "" : ", their planes come back slower"}`);
+      else st.pushFeed(ours ? "Our airbase supplies are gone: no more friendly planes" : "Enemy airbase supplies destroyed: their air force is grounded!");
+      if (!ours && (by === this.player.id || by === this.playerPlane?.id)) this.stats.kills++;
+    };
     this.air.addTargets(enemy.id, map.targetPlanes ?? []);
     this.air.addFriendlies(sel.nation, map.friendlyPlanes ?? (map.targetPlanes ?? []).map((o) => ({ centre: [o.centre[0], o.centre[1] - 40, o.centre[2] + 300] as [number, number, number], radius: o.radius })));
     this.air.onEvent = (pl, text) => {

@@ -211,6 +211,20 @@ export const BALANCE = {
   },
 
   /** Enemy pilots (README §9). */
+  /** Airbases (README §5): supply dumps keep a side's air force flying. */
+  airbase: {
+    dumpHealth: 1200,
+    /** Bullets do this fraction of their damage to a dump; blasts this multiple. */
+    bulletMult: 0.6,
+    blastMult: 1.6,
+    burnSec: 90,
+    /** AI planes leave the runway this far apart at the start. */
+    launchGapSec: 9,
+    /** Replacements take longer as dumps are lost: respawn × (1 + lost fraction × this). */
+    respawnLostMult: 2,
+    /** Climb-out height before the AI pilot takes over. */
+    takeoffAltM: 90,
+  },
   planeAI: {
     /** Go after an airborne enemy plane inside this range. */
     interceptRangeM: 2200,

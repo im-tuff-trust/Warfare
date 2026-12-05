@@ -10,6 +10,7 @@ import type { Soldier } from "../systems/infantry";
 import { Plane, emptyPlaneIntent, type PlaneHudState, type PlaneIntent } from "../systems/plane";
 import type { Input } from "./Input";
 import type { PlaneCustom } from "../data/planePaint";
+import { SupplyDump } from "../systems/supplyDump";
 import type { World } from "./World";
 
 export interface AirstripData {
@@ -17,6 +18,18 @@ export interface AirstripData {
   pad: { x: number; z: number; radius: number };
   planeSpawn: { pos: [number, number, number]; yaw: number };
   pilotSpawn: { pos: [number, number, number]; yaw: number };
+}
+
+/** A side's airbase: AI planes start and take off here; its supply dumps keep them flying. */
+export interface AirbaseData {
+  team: number;
+  runway: { x: number; z: number; length: number; width: number; yaw: number };
+  /** Service apron (drawn for the enemy base; the friendly one is the player's airstrip pad). */
+  pad?: { x: number; z: number; radius: number };
+  /** Take-off start point and heading (planes line up behind it). */
+  start: [number, number];
+  heading: number;
+  dumps: { x: number; z: number; kind: "fuel" | "ammo" }[];
 }
 
 export interface TargetOrbit {
@@ -32,6 +45,10 @@ interface PlaneSlot {
   respawnIn: number;
   /** AI pilot (enemy planes). */
   brain?: PlaneBrain;
+  /** Airbase-launched AI: waiting on the runway, rolling for take-off, or flying the mission. */
+  phase?: "wait" | "roll" | "air";
+  launchIn?: number;
+  base?: AirbaseData;
 }
 
 export interface PlaneHud extends PlaneHudState {
@@ -75,6 +92,10 @@ export class AirController {
     this.input = i;
   }
   onShotDown?: (p: Plane, attackerId: number, cause: string) => void;
+  /** A supply dump went up: its team and how many of that team's dumps are left. */
+  onDumpDestroyed?: (d: SupplyDump, left: number, total: number, attackerId: number) => void;
+  readonly bases: AirbaseData[] = [];
+  readonly dumps: SupplyDump[] = [];
   onEvent?: (p: Plane, text: string) => void;
 
   constructor(
@@ -130,9 +151,11 @@ export class AirController {
     const roster = planesOf(nation, true);
     orbits.forEach((o, i) => {
       const def = roster[i % roster.length];
+      // They fight now (M10): the roster's default loadout and an AI pilot. With an airbase they
+      // take off from it (and replacements too, while its supplies last); without one they start
+      // in the air and replacements fly in from behind the enemy lines.
+      if (this.launchFromBase(1, def, o, i)) return;
       const pos = new THREE.Vector3(o.centre[0] + o.radius, o.centre[1], o.centre[2]);
-      // They fight now (M10): the roster's default loadout, an AI pilot, and when shot down a
-      // replacement flies in from behind the enemy lines.
       const plane = new Plane(this.world, this.combat, this.effects, def, 1, pos, 0, def.defaultItems, true);
       const back = new THREE.Vector3(o.centre[0], o.centre[1], o.centre[2] - BALANCE.planeAI.respawnBackM);
       this.add(plane, { pos: back, yaw: Math.PI }, true, o);
@@ -154,6 +177,7 @@ export class AirController {
       const o = orbits[i % orbits.length];
       // Skip the plane the player usually flies first so the sky has some variety.
       const def = roster[(i + 1) % roster.length];
+      if (this.launchFromBase(0, def, o, i)) continue;
       const pos = new THREE.Vector3(o.centre[0] - o.radius, o.centre[1], o.centre[2] + i * 80);
       const plane = new Plane(this.world, this.combat, this.effects, def, 0, pos, Math.PI, def.defaultItems, true);
       const back = new THREE.Vector3(o.centre[0], o.centre[1], o.centre[2] + BALANCE.planeAI.respawnBackM);
@@ -162,6 +186,73 @@ export class AirController {
       plane.aiPilot = true;
       slot.brain = new PlaneBrain(plane, this.world, { centre: new THREE.Vector3(...o.centre), radius: o.radius });
     }
+  }
+
+  /** Set up the airbases: runways for the enemy, and every side's supply dumps. */
+  addBases(bases: readonly AirbaseData[]) {
+    for (const b of bases) {
+      this.bases.push(b);
+      if (b.team !== 0 && b.pad) this.drawRunway(b.runway, b.pad);
+      for (const d of b.dumps) {
+        const dump = new SupplyDump(this.world, this.effects, b.team, new THREE.Vector3(d.x, 0, d.z), d.kind);
+        dump.onDestroyed = (dd, by) => {
+          const mine = this.dumps.filter((x) => x.team === dd.team);
+          this.onDumpDestroyed?.(dd, mine.filter((x) => x.isAlive()).length, mine.length, by);
+        };
+        this.dumps.push(dump);
+      }
+    }
+  }
+
+  /** Fraction of a side's supply dumps still standing (1 with no dumps at all). */
+  supplies(team: number): number {
+    const mine = this.dumps.filter((d) => d.team === team);
+    return mine.length === 0 ? 1 : mine.filter((d) => d.isAlive()).length / mine.length;
+  }
+
+  /** Line an AI plane up on its side's runway; false if the side has no airbase. */
+  private launchFromBase(team: number, def: PlaneDef, o: TargetOrbit, k: number): boolean {
+    const base = this.bases.find((b) => b.team === team);
+    if (!base) return false;
+    const fwd = new THREE.Vector3(-Math.sin(base.heading), 0, -Math.cos(base.heading));
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const pos = new THREE.Vector3(base.start[0], 0, base.start[1]).addScaledVector(fwd, -k * 28).addScaledVector(right, (k % 2 === 0 ? -1 : 1) * 7);
+    const plane = new Plane(this.world, this.combat, this.effects, def, team, pos, base.heading, def.defaultItems, false);
+    this.add(plane, { pos: new THREE.Vector3(base.start[0], 0, base.start[1]), yaw: base.heading }, false, o);
+    const slot = this.slots[this.slots.length - 1];
+    plane.aiPilot = true;
+    slot.brain = new PlaneBrain(plane, this.world, { centre: new THREE.Vector3(...o.centre), radius: o.radius });
+    slot.base = base;
+    slot.phase = "wait";
+    slot.launchIn = 2 + k * BALANCE.airbase.launchGapSec;
+    return true;
+  }
+
+  /** Take-off run: full throttle down the runway, rotate at speed, climb out, gear up. */
+  private takeoffIntent(slot: PlaneSlot, dt: number): PlaneIntent {
+    const p = slot.plane;
+    const st = p.state;
+    const i = emptyPlaneIntent();
+    if (slot.phase === "wait") {
+      slot.launchIn = (slot.launchIn ?? 0) - dt;
+      if (slot.launchIn <= 0) slot.phase = "roll";
+      return i;
+    }
+    i.throttle = 1;
+    const rotate = p.def.stallKmh / 3.6 * 1.25;
+    const alt = st.pos.y - this.world.terrainHeight(st.pos.x, st.pos.z);
+    // Hold the runway heading; ease the nose up once fast enough and keep a steady climb.
+    const base = slot.base!;
+    const ahead = new THREE.Vector3(-Math.sin(base.heading), 0, -Math.cos(base.heading));
+    const climb = st.speed > rotate ? 0.22 : 0;
+    const aim = ahead.clone().setY(climb).normalize();
+    const c = mouseAimControls(st.quat, aim);
+    i.pitch = st.speed > rotate ? c.pitch : 0;
+    i.roll = st.onGround ? 0 : c.roll;
+    i.yaw = c.yaw;
+    if (!st.onGround && alt > 25 && st.gearDown) i.toggleGear = true;
+    if (alt > BALANCE.airbase.takeoffAltM) slot.phase = "air";
+    return i;
   }
 
   private add(plane: Plane, spawn: { pos: THREE.Vector3; yaw: number }, airborne: boolean, orbit?: TargetOrbit) {
@@ -259,19 +350,31 @@ export class AirController {
 
     for (const slot of this.slots) {
       const p = slot.plane;
-      if (p !== mine) p.update(dt, slot.brain && p.alive ? slot.brain.update(dt) : slot.orbit && p.alive ? this.orbitIntent(p, slot.orbit) : emptyPlaneIntent());
+      const grounded = slot.phase === "wait" || slot.phase === "roll";
+      if (p !== mine) {
+        const intent = !p.alive ? emptyPlaneIntent() : grounded ? this.takeoffIntent(slot, dt) : slot.brain ? slot.brain.update(dt) : slot.orbit ? this.orbitIntent(p, slot.orbit) : emptyPlaneIntent();
+        p.update(dt, intent);
+      }
       const ai = p.team === 1 || !!slot.brain;
-      if (!p.alive || (ai && !p.occupant && p.state.onGround)) {
-        if (slot.respawnIn <= 0) slot.respawnIn = BALANCE.air.targetPlaneRespawnSec;
+      if (!p.alive || (ai && !grounded && !p.occupant && p.state.onGround)) {
+        // No supplies left at its airbase: no replacement.
+        const supply = slot.base ? this.supplies(slot.base.team) : 1;
+        if (supply <= 0) continue;
+        if (slot.respawnIn <= 0) slot.respawnIn = BALANCE.air.targetPlaneRespawnSec * (1 + (1 - supply) * BALANCE.airbase.respawnLostMult);
         slot.respawnIn -= dt;
         if (slot.respawnIn <= 0 && ai) {
           slot.respawnIn = 0;
           p.reset(slot.spawn.pos, slot.spawn.yaw, slot.airborne);
           slot.brain?.reset();
           if (slot.brain) slot.plane.aiPilot = true;
+          if (slot.base) {
+            slot.phase = "wait";
+            slot.launchIn = 1;
+          }
         }
       }
     }
+    for (const d of this.dumps) d.update(dt);
     return bailed;
   }
 
@@ -411,8 +514,12 @@ export class AirController {
 
   /** Runway, pad, hangars and a windsock (no colliders on the flat surfaces). */
   private drawAirstrip(a: AirstripData) {
+    this.drawRunway(a.runway, a.pad);
+  }
+
+  private drawRunway(r: AirbaseData["runway"], pad0: { x: number; z: number; radius: number }) {
     const scene = this.world.scene;
-    const r = a.runway;
+    const a = { pad: pad0 };
     const runway = new THREE.Mesh(new THREE.PlaneGeometry(r.width, r.length), new THREE.MeshStandardMaterial({ color: 0x5f5d55, roughness: 1 }));
     runway.rotation.x = -Math.PI / 2;
     runway.rotation.z = r.yaw;

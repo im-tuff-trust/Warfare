@@ -4,7 +4,7 @@ import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { GROUPS, type World } from "../core/World";
 import type { Stance } from "../core/store";
 import type { RoleId } from "../data/roles";
-import type { AirstripData, TargetOrbit } from "../core/AirController";
+import type { AirbaseData, AirstripData, TargetOrbit } from "../core/AirController";
 import { buildCamp, type CampData } from "./camp";
 import { TownBuilder, type TownData } from "./town";
 import { WaterMap, type CrossingData, type RiverData } from "./water";
@@ -43,6 +43,8 @@ export interface MapData {
   dummies: DummySpawn[];
   vehicles?: VehicleSpawn[];
   airstrip?: AirstripData;
+  /** Both sides' airbases: AI planes take off from them; their supply dumps can be destroyed. */
+  airbases?: AirbaseData[];
   targetPlanes?: TargetOrbit[];
   /** Patrol orbits for friendly AI planes (default: over the near side of the enemy orbits). */
   friendlyPlanes?: TargetOrbit[];
