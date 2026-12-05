@@ -238,7 +238,7 @@ export class TankBrain {
     if (this.visible) aim.addScaledVector(this.targetVel, tof);
     const flat = Math.hypot(aim.x - pivot.x, aim.z - pivot.z);
     const settle = Math.min(1, (now - this.acquiredAt) / T.aimSettleSec);
-    const err = (T.aimErrorStartDeg + (T.aimErrorMinDeg - T.aimErrorStartDeg) * settle) * DEG;
+    const err = ((T.aimErrorStartDeg + (T.aimErrorMinDeg - T.aimErrorStartDeg) * settle) * DEG) / Math.max(0.3, this.world.morale(t.team));
     i.aimYaw = yawTo(pivot, aim) + this.aimErr.x * err;
     i.aimPitch = Math.atan2(aim.y - pivot.y, flat) + ballisticDropAngle(flat, shell.muzzleVelocity) + this.aimErr.y * err * 0.6;
 
@@ -283,7 +283,7 @@ export class TankBrain {
       aim.y += 0.5 * -BALANCE.physics.gravity * BALANCE.tank.shellGravityMult * tof * tof;
     }
     const settle = Math.min(1, (now - this.acquiredAt) / BALANCE.tankAI.aimSettleSec);
-    const err = (BALANCE.tankAI.aaAimErrorDeg * (2 - settle)) * DEG;
+    const err = (BALANCE.tankAI.aaAimErrorDeg * (2 - settle) * DEG) / Math.max(0.3, this.world.morale(t.team));
     const flat = Math.hypot(aim.x - pivot.x, aim.z - pivot.z);
     i.aimYaw = yawTo(pivot, aim) + this.aimErr.x * err;
     i.aimPitch = Math.atan2(aim.y - pivot.y, flat) + this.aimErr.y * err;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AfterActionReport } from "./menus/AfterActionReport";
 import { useGameStore } from "../core/store";
 import type { Game } from "../core/Game";
 import { MainMenu } from "./menus/MainMenu";
@@ -124,14 +125,19 @@ export function App() {
   }, []);
 
   const result = useGameStore((s) => s.battleResult);
+  const report = useGameStore((s) => s.report);
   useEffect(() => {
     if (result && document.pointerLockElement) document.exitPointerLock();
   }, [result]);
 
   const quit = useCallback(() => {
+    // The After-Action Report first, then back to the menu.
+    const report = gameRef.current?.afterAction() ?? null;
     gameRef.current?.dispose();
     gameRef.current = null;
-    useGameStore.getState().setScreen("menu");
+    const st = useGameStore.getState();
+    st.setReport(report);
+    st.setScreen(report ? "report" : "menu");
   }, []);
 
   if (screen === "menu")
@@ -141,6 +147,7 @@ export function App() {
         {error && <div className="error">Failed to start: {error}</div>}
       </>
     );
+  if (screen === "report" && report) return <AfterActionReport report={report} onClose={() => useGameStore.getState().setScreen("menu")} />;
   if (screen === "loading") return <div className="loading">Loading proving ground…</div>;
 
   if (result)

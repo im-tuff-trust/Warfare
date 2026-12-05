@@ -38,7 +38,7 @@ import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
-import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type HudState, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
+import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type AfterAction, type Difficulty, type HudState, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
@@ -129,6 +129,8 @@ export class Game {
   private command = new Command();
   private hqs: { team: number; hq: HeadquartersLayout }[] = [];
   private commandCheck = 0;
+  private difficulty: Difficulty = "normal";
+  private startedAt = 0;
   private heliPadPos = new THREE.Vector3();
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
@@ -284,8 +286,8 @@ export class Game {
     this.rig.yaw = this.spawn.yaw;
     this.lastHealth = this.player.health.health;
 
-    // Dummies wear an enemy nation's colours (first nation that isn't the player's).
-    const enemy = NATIONS[NATION_IDS.find((n) => n !== sel.nation) ?? "germany"];
+    // The enemy: the nation picked in the menu, or the first one that isn't the player's.
+    const enemy = NATIONS[sel.enemy !== "auto" && sel.enemy !== sel.nation ? sel.enemy : (NATION_IDS.find((n) => n !== sel.nation) ?? "germany")];
     this.enemyNation = enemy.id;
     const enemyCamp = this.campOf(1);
     const campRoute = enemyCamp ? [campSpawnPoint(enemyCamp, 0, "infantry"), ...(enemyCamp.route ?? []).map(([x, z]) => new THREE.Vector3(x, 0, z))] : null;
@@ -295,7 +297,11 @@ export class Game {
       this.dummies.push(dummy);
     }
     this.allies = new Hostiles(this.world, cover);
-    this.world.morale = (t) => this.command.morale(t);
+    // Morale from the chain of command; the enemy's skill from the difficulty.
+    const D = BALANCE.difficulty[sel.difficulty];
+    this.difficulty = sel.difficulty;
+    this.world.morale = (t) => this.command.morale(t) * (t === 1 ? D.enemySkill : 1);
+    this.hostiles.respawnMult = D.enemyRespawnMult;
     this.allies.canRespawn = this.hostiles.canRespawn = (t) => this.command.canReinforce(t);
     this.spawnNpcs();
     this.spawnHeadquarters();
@@ -842,6 +848,30 @@ export class Game {
       });
       hq.guardPosts.slice(0, BALANCE.command.guardRiflemen).forEach((p, i) => into.add(make(i % 2 ? "regular" : "recon", p, `${side} HQ guard`), hq, p, "hold"));
     }
+  }
+
+  /** The After-Action Report (README §10), for when the battle ends or the player leaves. */
+  afterAction(): AfterAction {
+    const s = this.stats;
+    const gen = (t: number) => {
+      const c = this.command.sides[t];
+      return c.stage === 0 ? "alive" : c.stage === 1 ? "killed — successor in command" : c.surrendered ? "killed — surrendered" : "killed — no one left in command";
+    };
+    return {
+      result: this.command.result ? { won: this.command.result.winner === 0, reason: this.command.result.reason } : null,
+      nation: useGameStore.getState().selection.nation,
+      enemy: this.enemyNation,
+      difficulty: this.difficulty,
+      durationSec: this.world.time - this.startedAt,
+      kills: s.kills,
+      headshots: s.headshots,
+      shotsFired: s.shotsFired,
+      shotsHit: s.shotsHit,
+      squadKills: s.squadKills,
+      friendlyLosses: this.command.sides[0].deaths,
+      enemyLosses: this.command.sides[1].deaths,
+      generals: { ours: gen(0), theirs: gen(1) },
+    };
   }
 
   /** Everyone still fighting for a side (for the chain of command). */
@@ -1512,7 +1542,7 @@ export class Game {
       // Knocked out, or an enemy tank emptied by a forced hatch whose crew are all down.
       const emptied = !!slot.brain && t.alive && t.abandoned && !t.occupant && this.hostiles.aliveFrom(t) === 0 && !this.crewExits.some((e) => e.tank === t);
       if (!t.alive || emptied) {
-        if (slot.respawnIn <= 0) slot.respawnIn = slot.brain ? BALANCE.tank.enemyRespawnSec : BALANCE.tank.targetRespawnSec;
+        if (slot.respawnIn <= 0) slot.respawnIn = (slot.brain ? BALANCE.tank.enemyRespawnSec : BALANCE.tank.targetRespawnSec) * (t.team === 1 ? BALANCE.difficulty[this.difficulty].enemyRespawnMult : 1);
         slot.respawnIn -= dt;
         if (slot.respawnIn <= 0 && slot.brain && this.command.canReinforce(t.team)) {
           slot.respawnIn = 0;

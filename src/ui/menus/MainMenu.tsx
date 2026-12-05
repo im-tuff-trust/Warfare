@@ -8,6 +8,7 @@ import { Garage } from "./Garage";
 import { Hangar } from "./Hangar";
 import { DropZonePicker } from "./DropZonePicker";
 import { SniperSetup } from "./SniperSetup";
+import { KeyBindings } from "./KeyBindings";
 
 const DEPLOY_OPTIONS = [
   { id: "infantry", name: "Infantry squad", sub: "Commander + 5 soldiers on foot", icon: "⚔" },
@@ -77,7 +78,7 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
     <div className="menu" style={{ ["--accent" as string]: nation.themeColor }}>
       <header className="menu-header">
         <h1>Combined Arms '44</h1>
-        <p className="subtitle">Proving Ground · Milestone 10: Battle</p>
+        <p className="subtitle">Proving Ground · Milestone 11: Nations &amp; menus</p>
       </header>
 
       <section>
@@ -97,6 +98,37 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
               </button>
             );
           })}
+        </div>
+      </section>
+
+      <section>
+        <h2>Enemy &amp; difficulty</h2>
+        <div className="cards enemy-cards">
+          <button className={`card ${selection.enemy === "auto" || selection.enemy === selection.nation ? "selected" : ""}`} onClick={() => updateSelection({ enemy: "auto" })}>
+            <span className="icon">?</span>
+            <span>Any</span>
+          </button>
+          {NATION_IDS.filter((id) => id !== selection.nation).map((id) => {
+            const n = NATIONS[id];
+            return (
+              <button
+                key={id}
+                className={`card ${selection.enemy === id ? "selected" : ""}`}
+                style={{ ["--card-accent" as string]: n.themeColor }}
+                onClick={() => updateSelection({ enemy: id })}
+              >
+                <NationMark marking={n.marking} size={28} />
+                <span>{n.name}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="segmented">
+          {(["easy", "normal", "hard"] as const).map((d) => (
+            <button key={d} className={selection.difficulty === d ? "selected" : ""} onClick={() => updateSelection({ difficulty: d })}>
+              {d[0].toUpperCase() + d.slice(1)}
+            </button>
+          ))}
         </div>
       </section>
 
@@ -203,6 +235,10 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
           />
         </label>
         <label>
+          Volume {Math.round(settings.volume * 100)}%
+          <input type="range" min={0} max={1} step={0.05} value={settings.volume} onChange={(e) => updateSettings({ volume: Number(e.target.value) })} />
+        </label>
+        <label>
           <input type="checkbox" checked={settings.invertY} onChange={(e) => updateSettings({ invertY: e.target.checked })} />
           Invert Y
         </label>
@@ -224,6 +260,10 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
             <option value="high">High</option>
           </select>
         </label>
+      </section>
+
+      <section>
+        <KeyBindings />
       </section>
 
       <button className="deploy" onClick={onDeploy}>

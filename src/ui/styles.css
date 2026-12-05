@@ -330,3 +330,30 @@ label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .battle-result h2.won { color: #d8c46a; }
 .battle-result h2.lost { color: #c0503c; }
 .battle-result p { max-width: 28rem; margin: 0 auto 1rem; opacity: 0.85; }
+
+/* Enemy & difficulty */
+.enemy-cards .card { min-width: 6rem; }
+.segmented { display: inline-flex; margin-top: 0.6rem; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; overflow: hidden; }
+.segmented button { background: transparent; color: inherit; border: none; padding: 0.4rem 1.1rem; cursor: pointer; }
+.segmented button.selected { background: var(--accent, #8a7b4a); color: #111; font-weight: 600; }
+
+/* Key bindings */
+.keybinds summary { cursor: pointer; font-weight: 600; margin-bottom: 0.5rem; }
+.keybind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.25rem 1.2rem; margin-bottom: 0.6rem; }
+.keybind-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+.keycap { min-width: 6.5rem; padding: 0.2rem 0.5rem; background: rgba(255,255,255,0.08); color: inherit; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; cursor: pointer; font-family: monospace; }
+.keycap.listening { background: var(--accent, #8a7b4a); color: #111; }
+
+/* After-Action Report */
+.aar { text-align: center; }
+.aar-verdict { font-size: 3.2rem; letter-spacing: 0.2em; }
+.aar-verdict.won { color: #d8c46a; }
+.aar-verdict.lost { color: #c0503c; }
+.aar-sides { display: flex; justify-content: center; align-items: center; gap: 2rem; margin: 1rem 0; }
+.aar-sides > div { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
+.aar-vs { opacity: 0.6; font-style: italic; }
+.aar-reason { opacity: 0.85; }
+.aar-table { margin: 1rem auto 1.5rem; border-collapse: collapse; min-width: 22rem; }
+.aar-table th { text-align: left; font-weight: normal; opacity: 0.75; padding: 0.3rem 1.5rem 0.3rem 0; }
+.aar-table td { text-align: right; font-weight: 600; padding: 0.3rem 0; }
+.aar-table tr { border-bottom: 1px solid rgba(255,255,255,0.08); }

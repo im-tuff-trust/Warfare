@@ -218,6 +218,15 @@ export const BALANCE = {
   /** Enemy pilots (README §9). */
   /** Airbases (README §5): supply dumps keep a side's air force flying. */
   /** Chain of command (README §10): generals at each side's headquarters. */
+  /**
+   * Difficulty (README §9: AI director). `enemySkill` divides enemy aim error (infantry and tank
+   * gunners); `enemyRespawnMult` scales how long enemy reinforcements take.
+   */
+  difficulty: {
+    easy: { enemySkill: 0.65, enemyRespawnMult: 1.6 },
+    normal: { enemySkill: 1, enemyRespawnMult: 1 },
+    hard: { enemySkill: 1.45, enemyRespawnMult: 0.65 },
+  },
   command: {
     /** AI aim error is divided by morale: lower morale, worse shooting. */
     moraleAfterGeneral: 0.7,

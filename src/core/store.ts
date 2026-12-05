@@ -19,7 +19,26 @@ import type { ParaHud } from "./ParaController";
  * except through `pendingCommands`-style setters (input → commands → simulation).
  */
 
-export type Screen = "menu" | "loading" | "playing";
+export type Screen = "menu" | "loading" | "playing" | "report";
+
+export type Difficulty = "easy" | "normal" | "hard";
+
+/** After-Action Report (README §10): how the battle went, shown when it ends or the player leaves. */
+export interface AfterAction {
+  result: { won: boolean; reason: string } | null;
+  nation: NationId;
+  enemy: NationId;
+  difficulty: Difficulty;
+  durationSec: number;
+  kills: number;
+  headshots: number;
+  shotsFired: number;
+  shotsHit: number;
+  squadKills: number;
+  friendlyLosses: number;
+  enemyLosses: number;
+  generals: { ours: string; theirs: string };
+}
 export type Stance = "stand" | "crouch" | "prone";
 
 export interface Settings {
@@ -56,6 +75,9 @@ export interface Selection {
   camo: CamoState;
   /** Helicopter: carry a squad of paratroopers in the back. */
   heliParas: boolean;
+  /** Who you fight ("auto": a nation other than yours). */
+  enemy: NationId | "auto";
+  difficulty: Difficulty;
 }
 
 export interface HeliHud {
@@ -326,7 +348,7 @@ export const DEFAULT_SQUAD: SquadSlotSelection[] = [
   { role: "heavy", fireMode: "semi" },
 ];
 
-const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true };
+const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true, enemy: "auto", difficulty: "normal" };
 
 const defaultHud: HudState = {
   health: 100,
@@ -417,6 +439,8 @@ interface GameStore {
   pushFeed: (text: string) => void;
   /** How the battle ended (README §10), or null while it goes on. */
   battleResult: { won: boolean; reason: string } | null;
+  report: AfterAction | null;
+  setReport: (r: AfterAction | null) => void;
   setBattleResult: (r: { won: boolean; reason: string } | null) => void;
 }
 
@@ -435,7 +459,10 @@ function sanitizeSelection(s: Selection): Selection {
   const c01 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
   const camo = { face: c01(s.camo?.face), leaves: c01(s.camo?.leaves), net: c01(s.camo?.net) };
   const sniperNest = Number.isInteger(s.sniperNest) && s.sniperNest >= 0 && s.sniperNest < 32 ? s.sniperNest : 0;
-  return { nation: nations.includes(s.nation) ? s.nation : "usa", deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false };
+  const nation = nations.includes(s.nation) ? s.nation : "usa";
+  const enemy = nations.includes(s.enemy) && s.enemy !== nation ? s.enemy : "auto";
+  const difficulty: Difficulty = s.difficulty === "easy" || s.difficulty === "hard" ? s.difficulty : "normal";
+  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, enemy, difficulty };
 }
 
 let nextId = 1;
@@ -522,6 +549,8 @@ export const useGameStore = create<GameStore>((set) => ({
   },
   setScreen: (screen) => set({ screen, battleResult: null }),
   battleResult: null,
+  report: null,
+  setReport: (report) => set({ report }),
   setBattleResult: (battleResult) => set({ battleResult }),
   setPaused: (paused) => set({ paused }),
   hangarOpen: false,

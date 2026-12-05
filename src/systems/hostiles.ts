@@ -33,6 +33,8 @@ export class Hostiles {
   onRespawn?: (s: Soldier) => void;
   /** Reinforcements still coming (the chain of command decides). */
   canRespawn: (team: number) => boolean = () => true;
+  /** Difficulty: scales the respawn delays. */
+  respawnMult = 1;
   private claimedCover = new Map<Soldier, CoverSpot>();
 
   constructor(
@@ -67,7 +69,7 @@ export class Hostiles {
       if (!s.isAlive()) {
         h.deadFor += dt;
         // Garrison: a replacement comes up from the camp.
-        if (h.respawn && h.deadFor > h.respawn.delaySec && this.canRespawn(s.team)) {
+        if (h.respawn && h.deadFor > h.respawn.delaySec * this.respawnMult && this.canRespawn(s.team)) {
           this.claimedCover.delete(s);
           s.dispose();
           this.list.splice(i, 1);

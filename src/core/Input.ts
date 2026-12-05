@@ -1,4 +1,4 @@
-import { DEFAULT_BINDINGS, type Action } from "../config/controls";
+import { BINDINGS, type Action } from "../config/controls";
 
 /**
  * Keyboard/mouse → logical actions. The simulation only reads actions, never raw keys,
@@ -22,7 +22,7 @@ export class Input {
   onPointerLockChange?: (locked: boolean) => void;
 
   constructor(private element: HTMLElement) {
-    for (const [action, codes] of Object.entries(DEFAULT_BINDINGS) as [Action, string[]][]) {
+    for (const [action, codes] of Object.entries(BINDINGS) as [Action, string[]][]) {
       for (const code of codes) {
         const list = this.codeToActions.get(code) ?? [];
         list.push(action);
@@ -61,29 +61,29 @@ export class Input {
 
   /** Is any key bound to this action held? */
   isDown(action: Action): boolean {
-    for (const code of DEFAULT_BINDINGS[action]) if (this.keys.has(code)) return true;
+    for (const code of BINDINGS[action]) if (this.keys.has(code)) return true;
     return false;
   }
 
   /** Was this action pressed since the last tick? */
   wasPressed(action: Action): boolean {
-    for (const code of DEFAULT_BINDINGS[action]) if (this.pressedEdges.has(code)) return true;
+    for (const code of BINDINGS[action]) if (this.pressedEdges.has(code)) return true;
     return false;
   }
 
   wasReleased(action: Action): boolean {
-    for (const code of DEFAULT_BINDINGS[action]) if (this.releasedEdges.has(code)) return true;
+    for (const code of BINDINGS[action]) if (this.releasedEdges.has(code)) return true;
     return false;
   }
 
   /** Pressed since the last rendered frame (for frame-level actions like wheels and view toggle). */
   pressedThisFrame(action: Action): boolean {
-    for (const code of DEFAULT_BINDINGS[action]) if (this.framePressed.has(code)) return true;
+    for (const code of BINDINGS[action]) if (this.framePressed.has(code)) return true;
     return false;
   }
 
   releasedThisFrame(action: Action): boolean {
-    for (const code of DEFAULT_BINDINGS[action]) if (this.frameReleased.has(code)) return true;
+    for (const code of BINDINGS[action]) if (this.frameReleased.has(code)) return true;
     return false;
   }
 
@@ -92,7 +92,7 @@ export class Input {
 
   /** Pressed this tick, and the press before it came less than `maxSec` earlier (timed from the key events). */
   doubleTapped(action: Action, maxSec: number): boolean {
-    for (const code of DEFAULT_BINDINGS[action])
+    for (const code of BINDINGS[action])
       if (this.pressedEdges.has(code) && (this.downAt.get(code) ?? 0) - (this.prevDownAt.get(code) ?? -1e9) < maxSec * 1000) return true;
     return false;
   }
@@ -100,7 +100,7 @@ export class Input {
 
   /** Released this frame after being held for less than `maxSec` (a tap), timed from the key events. */
   tappedThisFrame(action: Action, maxSec: number): boolean {
-    for (const code of DEFAULT_BINDINGS[action]) if (this.frameReleased.has(code) && (this.heldMs.get(code) ?? 1e9) < maxSec * 1000) return true;
+    for (const code of BINDINGS[action]) if (this.frameReleased.has(code) && (this.heldMs.get(code) ?? 1e9) < maxSec * 1000) return true;
     return false;
   }
 
