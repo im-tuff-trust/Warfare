@@ -156,14 +156,18 @@ export class PlaneBrain {
           aim = pos.clone().addScaledVector(fwd, 100);
           break;
         }
-        // Lead the target by the bullets' time of flight.
         const dist = tgt.distanceTo(pos);
-        const tof = dist / (P.bulletSpeed + st.speed * 0.5);
+        // A ramming plane flies at where the target will be when they meet, full throttle, and
+        // doesn't break off (README §5). Everyone else leads by the bullets' time of flight.
+        const ramming = p.def.rammer && !!this.target?.isAircraft;
+        const closing = Math.max(30, st.speed - this.targetVel.dot(fwd) * 0.5);
+        const tof = ramming ? Math.min(6, dist / closing) : dist / (P.bulletSpeed + st.speed * 0.5);
         aim = tgt.clone().addScaledVector(this.targetVel, tof);
         const off = fwd.angleTo(aim.clone().sub(pos));
         i.fireGuns = dist < P.gunRangeM && off < P.gunConeDeg * DEG;
+        if (ramming) i.throttle = 1;
         // Overshooting head-on: break off and come round again.
-        if (dist < 60) {
+        if (dist < 60 && !ramming) {
           this.mode = "egress";
           this.egressFor = 3;
         }

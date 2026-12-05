@@ -125,6 +125,8 @@ export class Plane implements Damageable {
   private fireLeft = 0;
   private rocketCooldown = 0;
   private lastAttacker = -1;
+  /** Brought down by a collision (the crash is reported as a ramming). */
+  private rammed = false;
   private burnTimer = 0;
   private wreckLeft = 0;
   private mods: FlightMods;
@@ -317,6 +319,17 @@ export class Plane implements Damageable {
     this.mods = this.computeMods();
   }
 
+  /** Lost a mid-air collision (README §5): a wing sheared off, it falls; the crash is credited to the rammer. */
+  rammedBy(other: Plane) {
+    if (!this.alive) return;
+    this.lastAttacker = other.id;
+    this.rammed = true;
+    this.effects.explosion(this.state.pos.clone(), 4);
+    this.onEvent?.(this, `Rammed by a ${other.def.name}!`);
+    this.damage(Math.random() < 0.5 ? "wingL" : "wingR", 1e6, other.id, 999);
+    if (Math.random() < 0.5) this.ignite();
+  }
+
   private ignite() {
     if (this.onFire) return;
     this.onFire = true;
@@ -427,7 +440,7 @@ export class Plane implements Damageable {
       // The ground itself is handled by the flight model's touchdown check.
       if (hit && hit.point.y > 0.3) {
         st.pos.copy(hit.point);
-        this.destroy(this.lastAttacker, "crashed");
+        this.destroy(this.lastAttacker, this.rammed ? "rammed" : "crashed");
         return;
       }
     }
@@ -471,7 +484,7 @@ export class Plane implements Damageable {
   private touchdown(kind: TouchdownKind) {
     const A = BALANCE.air;
     if (kind === "crash" || this.lost) {
-      this.destroy(this.lastAttacker, "crashed");
+      this.destroy(this.lastAttacker, this.rammed ? "rammed" : "crashed");
       return;
     }
     if (kind === "hard") {
@@ -578,6 +591,7 @@ export class Plane implements Damageable {
     this.health = this.fullHealth();
     this.onFire = false;
     this.lost = false;
+    this.rammed = false;
     this.state.fuel = this.params.fuelSec;
     this.state.engineOn = true;
     this.state.gearDown = true;
@@ -599,6 +613,7 @@ export class Plane implements Damageable {
     if (this.occupant) this.dismount();
     this.alive = true;
     this.lost = false;
+    this.rammed = false;
     this.onFire = false;
     this.state = createFlightState(pos, yaw, this.params, airborne, airborne ? this.params.topSpeed * 0.7 : 0);
     if (airborne) this.state.pos.y = pos.y;

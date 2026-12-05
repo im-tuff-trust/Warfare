@@ -385,14 +385,14 @@ export class Game {
     this.air.onShotDown = (pl, attackerId, cause) => {
       const st = useGameStore.getState();
       if (pl.team === 0) {
-        st.pushFeed(`${pl === this.playerPlane ? "" : "Friendly "}${pl.def.name} ${cause === "crashed" ? "crashed" : "shot down"}`);
+        st.pushFeed(`${pl === this.playerPlane ? "" : "Friendly "}${pl.def.name} ${cause === "crashed" ? "crashed" : cause === "rammed" ? "rammed out of the sky" : "shot down"}`);
         return;
       }
       const mine = attackerId === this.player.id || attackerId === this.playerPlane?.id || attackerId === this.playerTank?.id;
       if (!mine) return;
       this.stats.kills++;
       this.stats.squadKills++;
-      st.pushFeed(`${pl.def.name} shot down`);
+      st.pushFeed(`${pl.def.name} ${cause === "rammed" ? "rammed — it's going down" : "shot down"}`);
     };
 
     this.combat.onArmorHit((e) => {

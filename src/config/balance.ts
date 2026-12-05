@@ -221,6 +221,22 @@ export const BALANCE = {
     surrenderLossFraction: 0.7,
     guardRiflemen: 4,
   },
+  /** Mid-air collisions between enemy planes (README §5). */
+  ramming: {
+    /** Collision reach: this share of the two wingspans added together, plus a metre. */
+    reachMult: 0.32,
+    /** Within this speed difference (km/h) both planes go down. */
+    tieKmh: 6,
+    /** A ramming plane wins if it is no slower than this fraction of the other's speed. */
+    rammerSpeedEdge: 0.85,
+    /** Damage to the winner: this share of component health to the engine and one wing. */
+    winnerDamage: 0.6,
+    /** Ramming planes' armoured noses take only this share of it. */
+    rammerDamageMult: 0.2,
+    /** AI rammers press in with no break-off and lead by closing time. */
+    enemyRammers: 1,
+    friendlyRammers: 1,
+  },
   airbase: {
     dumpHealth: 1200,
     /** Bullets do this fraction of their damage to a dump; blasts this multiple. */

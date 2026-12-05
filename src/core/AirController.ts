@@ -148,9 +148,11 @@ export class AirController {
 
   /** Enemy target planes circling over the range. */
   addTargets(nation: NationId, orbits: readonly TargetOrbit[]) {
-    const roster = planesOf(nation, true);
-    orbits.forEach((o, i) => {
-      const def = roster[i % roster.length];
+    const roster = planesOf(nation, true).filter((d) => !d.rammer);
+    const rammer = planesOf(nation, true).find((d) => d.rammer);
+    const list = orbits.map((o, i) => ({ o, def: roster[i % roster.length] }));
+    if (rammer && orbits.length) for (let k = 0; k < BALANCE.ramming.enemyRammers; k++) list.push({ o: orbits[k % orbits.length], def: rammer });
+    list.forEach(({ o, def }, i) => {
       // They fight now (M10): the roster's default loadout and an AI pilot. With an airbase they
       // take off from it (and replacements too, while its supplies last); without one they start
       // in the air and replacements fly in from behind the enemy lines.
@@ -171,12 +173,14 @@ export class AirController {
    * lines when one is lost.
    */
   addFriendlies(nation: NationId, orbits: readonly TargetOrbit[]) {
-    const roster = planesOf(nation, true);
+    const roster = planesOf(nation, true).filter((d) => !d.rammer);
+    const rammer = planesOf(nation, true).find((d) => d.rammer);
     const n = BALANCE.planeAI.friendlyCount;
-    for (let i = 0; i < n && orbits.length > 0; i++) {
+    const rams = rammer ? BALANCE.ramming.friendlyRammers : 0;
+    for (let i = 0; i < n + rams && orbits.length > 0; i++) {
       const o = orbits[i % orbits.length];
       // Skip the plane the player usually flies first so the sky has some variety.
-      const def = roster[(i + 1) % roster.length];
+      const def = i >= n && rammer ? rammer : roster[(i + 1) % roster.length];
       if (this.launchFromBase(0, def, o, i)) continue;
       const pos = new THREE.Vector3(o.centre[0] - o.radius, o.centre[1], o.centre[2] + i * 80);
       const plane = new Plane(this.world, this.combat, this.effects, def, 0, pos, Math.PI, def.defaultItems, true);
@@ -348,6 +352,8 @@ export class AirController {
       this.updateService(dt, mine);
     } else this.bailHeld = 0;
 
+    // Where everyone was before this tick, for the mid-air collision sweep.
+    const before = this.slots.map((s) => s.plane.state.pos.clone());
     for (const slot of this.slots) {
       const p = slot.plane;
       const grounded = slot.phase === "wait" || slot.phase === "roll";
@@ -375,7 +381,54 @@ export class AirController {
       }
     }
     for (const d of this.dumps) d.update(dt);
+    this.collide(before);
     return bailed;
+  }
+
+  /**
+   * Mid-air collisions between enemy planes (README §5): swept over this tick, so two fighters
+   * closing at 1,000 km/h can't skip through each other. Whoever was going slower falls; the faster
+   * one is damaged (a ramming plane's armoured nose takes far less). Near-equal speeds: both fall.
+   * DESIGN-NOTE: friendly planes pass through one another; only enemies collide.
+   */
+  private collide(before: THREE.Vector3[]) {
+    const R = BALANCE.ramming;
+    const n = Math.min(before.length, this.slots.length);
+    const rel0 = new THREE.Vector3();
+    const relMove = new THREE.Vector3();
+    for (let a = 0; a < n; a++) {
+      const A = this.slots[a].plane;
+      if (!A.alive || A.lost || A.state.onGround) continue;
+      for (let b = a + 1; b < n; b++) {
+        const B = this.slots[b].plane;
+        if (!B.alive || B.lost || B.state.onGround || A.team === B.team) continue;
+        // Closest approach of B relative to A over the tick.
+        rel0.copy(before[b]).sub(before[a]);
+        relMove.copy(B.state.pos).sub(before[b]).sub(A.state.pos).add(before[a]);
+        const t = Math.max(0, Math.min(1, -rel0.dot(relMove) / Math.max(1e-6, relMove.lengthSq())));
+        const miss = rel0.addScaledVector(relMove, t).length();
+        if (miss > (A.def.wingspanM + B.def.wingspanM) * R.reachMult + 1) continue;
+        this.ram(A, B);
+      }
+    }
+  }
+
+  private ram(a: Plane, b: Plane) {
+    const R = BALANCE.ramming;
+    const edge = (p: Plane) => p.state.speed / (p.def.rammer ? R.rammerSpeedEdge : 1);
+    const va = edge(a);
+    const vb = edge(b);
+    const tie = Math.abs(va - vb) * 3.6 < R.tieKmh;
+    const losers = tie ? [a, b] : [va < vb ? a : b];
+    // The loser loses a wing and goes down out of control: its pilot can still bail out.
+    for (const l of losers) l.rammedBy(l === a ? b : a);
+    if (tie) return;
+    const w = losers[0] === a ? b : a;
+    const dmg = BALANCE.air.componentHealth * R.winnerDamage * (w.def.rammer ? R.rammerDamageMult : 1);
+    const loserId = losers[0].id;
+    w.applyComponentHit("engine", dmg, loserId, 0);
+    if (w.alive) w.applyComponentHit(Math.random() < 0.5 ? "wingL" : "wingR", dmg, loserId, 0);
+    if (w.alive) this.onEvent?.(w, `Rammed the ${losers[0].def.name}${w.def.rammer ? " — armoured nose held" : " — airframe damaged"}`);
   }
 
   /** Target planes fly a lazy circle, leading the point on the circle ahead of them. */
