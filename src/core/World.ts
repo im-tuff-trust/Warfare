@@ -1,5 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { BALANCE } from "../config/balance";
 import type { HitZone, HitResult } from "../systems/damage";
 
@@ -304,6 +305,45 @@ export class World {
     }
     const ix = tpl.index!;
     for (let i = 0; i < ix.count; i++) ch.idx.push(base + ix.getX(i));
+  }
+
+  /**
+   * Done placing the map: bake the colliders, then merge loose static meshes (sandbags, crates,
+   * tent poles, map objects) added since `before` was taken that share a material into one mesh per 250 m tile. Each was its own
+   * draw call, twice over with shadows. Named meshes and anything with children are left alone.
+   */
+  finishStatics(before: ReadonlySet<THREE.Object3D>) {
+    this.bakeStatics();
+    const TILE = 250;
+    const groups = new Map<string, THREE.Mesh[]>();
+    for (const o of this.scene.children) {
+      const m = o as THREE.Mesh;
+      if (before.has(o) || !m.isMesh || m.type !== "Mesh" || m.name || m.children.length || Array.isArray(m.material)) continue;
+      const mat = m.material as THREE.Material;
+      if (mat.transparent) continue;
+      const attrs = Object.keys(m.geometry.attributes).sort().join(",");
+      const key = `${mat.uuid}|${m.castShadow}|${m.receiveShadow}|${attrs}|${!!m.geometry.index}|${Math.floor(m.position.x / TILE)},${Math.floor(m.position.z / TILE)}`;
+      (groups.get(key) ?? groups.set(key, []).get(key)!).push(m);
+    }
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const geos = list.map((m) => {
+        m.updateMatrix();
+        return m.geometry.clone().applyMatrix4(m.matrix);
+      });
+      const merged = mergeGeometries(geos, false);
+      if (!merged) continue;
+      const out = new THREE.Mesh(merged, list[0].material);
+      out.castShadow = list[0].castShadow;
+      out.receiveShadow = list[0].receiveShadow;
+      out.matrixAutoUpdate = false;
+      for (const m of list) {
+        this.scene.remove(m);
+        m.geometry.dispose();
+      }
+      for (const g of geos) g.dispose();
+      this.scene.add(out);
+    }
   }
 
   /** Turn everything batched so far into trimesh colliders. Later statics get their own colliders. */

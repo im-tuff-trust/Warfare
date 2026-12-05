@@ -146,6 +146,10 @@ export class PlaneModel {
   private discs: THREE.Mesh[] = [];
   private gear = new THREE.Group();
   private payload = new THREE.Group();
+  private payloadL = new THREE.Group();
+  private payloadR = new THREE.Group();
+  /** Where stores hang: belly height at z, wing underside at |x|, wing chord centre, nacelle span. */
+  private mounts!: { belly: (z: number) => number; wingUnder: (x: number) => number; wingZ: number; chordMid: number; semi: number; nacelle: boolean };
   private burnt = { value: 0 };
   readonly wingL = new THREE.Group();
   readonly wingR = new THREE.Group();
@@ -372,8 +376,17 @@ export class PlaneModel {
     const dihedral = look.dihedral ?? 5;
     /** Height of the wing at |x| (for things hung under it). */
     const wingYAt = (x: number) => (gull ? (x < knee ? wingY + (x / knee) * kneeDrop : wingY + kneeDrop + (x - knee) * Math.tan((9 * Math.PI) / 180)) : wingY + x * Math.tan((dihedral * Math.PI) / 180));
+    this.mounts = {
+      belly: (z: number) => -rAt(z),
+      wingUnder: (x: number) => wingYAt(x) - th / 2,
+      wingZ,
+      chordMid: c0 * 0.22,
+      semi: s,
+      nacelle: look.engine === "twin_radial" || look.engine === "tri_radial" || look.engine === "twin_inline",
+    };
     for (const [side, group] of [[-1, this.wingL], [1, this.wingR]] as const) {
       this.root.add(group);
+      group.add(side < 0 ? this.payloadL : this.payloadR);
       let outer;
       if (gull) {
         add(group, panel(side, wingPf, 0, knee, -14, wingY, th, false).geo, wingMat);
@@ -567,23 +580,72 @@ export class PlaneModel {
     return g;
   }
 
-  /** Bombs under the fuselage/wings and rocket rails, for what is still loaded. */
+  private static storeMat = new THREE.MeshStandardMaterial({ color: 0x3d4030, roughness: 0.8 });
+  private static pylonMat = new THREE.MeshStandardMaterial({ color: 0x2a2b26, roughness: 0.6, metalness: 0.3 });
+  private static noseMat = new THREE.MeshStandardMaterial({ color: 0x8a6a2a, roughness: 0.6 });
+
+  /**
+   * Bombs and rockets for what is still loaded, hung on pylons and rails that meet the belly or the
+   * wing underside (wing stores ride on the wing, so they go with it if it is shot off).
+   */
   setPayload(bombs: number[], rockets: number) {
-    this.payload.clear();
-    const mat = new THREE.MeshStandardMaterial({ color: 0x3d4030, roughness: 0.8 });
-    const S = this.def.wingspanM;
+    for (const g of [this.payload, this.payloadL, this.payloadR]) g.clear();
+    const M = this.mounts;
+    const mat = PlaneModel.storeMat;
+    const pylonMat = PlaneModel.pylonMat;
+    const box = (g: THREE.Group, w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, z);
+      g.add(mesh);
+      return mesh;
+    };
+    /** A bomb whose top touches `top`, with its pylon, tail fins and fuze. */
+    const bomb = (g: THREE.Group, kg: number, x: number, top: number, z: number) => {
+      const r = 0.1 + Math.cbrt(kg) * 0.03;
+      const len = r * 3.4;
+      const pylon = 0.1 + r * 0.25;
+      box(g, 0.07, pylon + 0.04, len * 0.55, pylonMat, x, top - pylon / 2 + 0.02, z);
+      const y = top - pylon - r;
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10).rotateX(Math.PI / 2), mat);
+      body.position.set(x, y, z);
+      g.add(body);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(r * 0.35, 6, 4), PlaneModel.noseMat);
+      nose.position.set(x, y, z - len / 2 - r * 0.85);
+      g.add(nose);
+      // Cruciform tail fins.
+      const tz = z + len / 2 + r * 0.6;
+      box(g, r * 2.6, 0.02, r * 1.1, mat, x, y, tz);
+      box(g, 0.02, r * 2.6, r * 1.1, mat, x, y, tz);
+    };
+    const stations = M.nacelle ? [0.55, 0.68] : [0.3, 0.42, 0.54];
     bombs.forEach((kg, i) => {
-      const r = 0.12 + Math.cbrt(kg) * 0.035;
-      const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, r * 3.2, 4, 8).rotateX(Math.PI / 2), mat);
-      const side = i === 0 ? 0 : (i % 2 === 0 ? 1 : -1) * (0.12 + Math.floor((i + 1) / 2) * 0.07) * S;
-      m.position.set(side, -0.9 - r, -this.def.lengthM * 0.1);
-      this.payload.add(m);
+      if (i === 0) {
+        const z = M.wingZ + M.chordMid;
+        bomb(this.payload, kg, 0, M.belly(z) + 0.04, z);
+        return;
+      }
+      const side = i % 2 === 1 ? 1 : -1;
+      const x = stations[Math.min(stations.length - 1, Math.floor((i - 1) / 2))] * M.semi;
+      bomb(side < 0 ? this.payloadL : this.payloadR, kg, side * x, M.wingUnder(x) + 0.03, M.wingZ + M.chordMid);
     });
+    const wingBombs = Math.max(0, bombs.length - 1);
+    const start = M.nacelle ? 0.66 + (wingBombs ? 0.12 : 0) : wingBombs ? stations[Math.min(stations.length - 1, Math.ceil(wingBombs / 2) - 1)] + 0.12 : 0.42;
     for (let i = 0; i < rockets; i++) {
       const side = i % 2 === 0 ? 1 : -1;
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 6).rotateX(Math.PI / 2), mat);
-      m.position.set(side * (0.22 + Math.floor(i / 2) * 0.06) * S, -0.6, -this.def.lengthM * 0.14);
-      this.payload.add(m);
+      const x = Math.min(0.88, start + Math.floor(i / 2) * 0.07) * M.semi;
+      const g = side < 0 ? this.payloadL : this.payloadR;
+      const under = M.wingUnder(x) + 0.02;
+      const z = M.wingZ + M.chordMid - 0.15;
+      // Launch rail on two short posts, the rocket slung beneath it.
+      box(g, 0.05, 0.03, 1.3, pylonMat, side * x, under - 0.09, z);
+      for (const dz of [-0.4, 0.4]) box(g, 0.03, 0.1, 0.04, pylonMat, side * x, under - 0.05, z + dz);
+      const rocket = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.3, 8).rotateX(Math.PI / 2), mat);
+      rocket.position.set(side * x, under - 0.165, z - 0.05);
+      g.add(rocket);
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 8).rotateX(-Math.PI / 2), PlaneModel.noseMat);
+      head.position.set(side * x, under - 0.165, z - 0.8);
+      g.add(head);
+      for (const fx of [-1, 1]) box(g, 0.02, 0.14, 0.16, mat, side * x + fx * 0.05, under - 0.165, z + 0.55);
     }
   }
 

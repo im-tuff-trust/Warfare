@@ -314,9 +314,11 @@ export interface TankDims {
 
 export function tankDims(def: TankDef): TankDims {
   const s = Math.cbrt(def.massTonnes / 30);
-  const hull: [number, number, number] = [3.0 * s, 1.25 * s, 6.0 * s];
+  // DESIGN-NOTE: hulls and turrets raised (user request: "higher ceilings"); a 30 t tank now
+  // stands about 2.9 m to the turret roof, near the real M4's 2.74 m plus cupola.
+  const hull: [number, number, number] = [3.0 * s, 1.42 * s, 6.0 * s];
   const casemate = def.casemateTraverseDeg !== undefined;
-  const turret: [number, number, number] = casemate ? [2.4 * s, 0.75 * s, 2.6 * s] : [2.0 * s, 0.85 * s, 2.4 * s];
+  const turret: [number, number, number] = casemate ? [2.4 * s, 0.9 * s, 2.6 * s] : [2.0 * s, 1.0 * s, 2.4 * s];
   return {
     hull,
     turret,

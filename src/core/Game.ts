@@ -16,6 +16,7 @@ import { Effects } from "../render/effects";
 import { SquadMarkers } from "../render/markers";
 import { Glints, type GlintSource } from "../render/glint";
 import { SoldierModel, ViewModel } from "../render/models";
+import { cullDetail } from "../render/detail";
 import { Combat } from "../systems/combat";
 import { TargetDummy } from "../systems/dummies";
 import { Hostiles } from "../systems/hostiles";
@@ -149,6 +150,11 @@ export class Game {
   private fpsFrames = 0;
   private fpsTime = 0;
   private fps = 0;
+  /** Pixel ratio the graphics setting asks for, and the dynamic-resolution scale on top of it. */
+  private basePixelRatio = 1;
+  private renderScale = 1;
+  private slowSpells = 0;
+  private fastSpells = 0;
   private respawnIn = 0;
   /** True between a squad wipe and the redeploy. */
   private redeploying = false;
@@ -192,7 +198,8 @@ export class Game {
 
     const quality = store.settings.graphics;
     this.renderer = new THREE.WebGLRenderer({ antialias: quality !== "low", powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "high" ? 2 : quality === "medium" ? 1.5 : 1));
+    this.basePixelRatio = Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : quality === "medium" ? 1.25 : 1);
+    this.renderer.setPixelRatio(this.basePixelRatio);
     this.renderer.shadowMap.enabled = quality !== "low";
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -212,6 +219,7 @@ export class Game {
     const map = await fetchMap("test_range");
     SoldierModel.attachLod(this.world.scene);
     this.mapData = map;
+    const sceneBefore = new Set(this.world.scene.children);
     const coverPoints = buildMap(this.world, map, quality);
     // Each side's headquarters: the general's tent beside its camp.
     this.hqs = (map.camps ?? []).map((c) => {
@@ -219,6 +227,8 @@ export class Game {
       coverPoints.push(...hq.cover);
       return { team: c.team, hq };
     });
+    // Everything static is placed: bake colliders into trimeshes and merge loose scenery meshes.
+    this.world.finishStatics(sceneBefore);
     const cover: CoverBox[] = coverPoints.map((c) => ({
       x: c.position.x,
       z: c.position.z,
@@ -527,6 +537,27 @@ export class Game {
     useGameStore.getState().pushCallout(`${s.slot} · ${s.role.name}`, text);
   }
 
+  /**
+   * Dynamic resolution: when frames run long, render fewer pixels; when there's headroom again,
+   * step back up. Checked every half second on the average frame time.
+   */
+  // DESIGN-NOTE: this also lowers resolution when the CPU, not the GPU, is the bottleneck; that
+  // costs some sharpness but never frame rate, and the scale recovers as soon as frames are quick.
+  private adaptResolution(frameMs: number) {
+    const R = BALANCE.render;
+    if (useGameStore.getState().paused) return;
+    this.slowSpells = frameMs > R.targetFrameMs * 1.15 ? this.slowSpells + 1 : 0;
+    this.fastSpells = frameMs < R.targetFrameMs * 0.92 ? this.fastSpells + 1 : 0;
+    let next = this.renderScale;
+    if (this.slowSpells >= 2) next = Math.max(R.minRenderScale, next - 0.1);
+    else if (this.fastSpells >= 6) next = Math.min(1, next + 0.05);
+    if (next === this.renderScale) return;
+    this.slowSpells = this.fastSpells = 0;
+    this.renderScale = next;
+    this.renderer.setPixelRatio(this.basePixelRatio * next);
+    this.onResize();
+  }
+
   private frame = (now: number) => {
     if (!this.running) return;
     this.rafId = requestAnimationFrame(this.frame);
@@ -538,6 +569,7 @@ export class Game {
     this.fpsTime += dt;
     if (this.fpsTime >= 0.5) {
       this.fps = Math.round(this.fpsFrames / this.fpsTime);
+      this.adaptResolution((this.fpsTime / this.fpsFrames) * 1000);
       this.fpsFrames = 0;
       this.fpsTime = 0;
     }
@@ -1698,10 +1730,12 @@ export class Game {
     if (this.sun) {
       // Keep the shadow frustum centred on the player.
       this.sun.target.position.copy(p.position);
-      this.sun.position.copy(p.position).add(new THREE.Vector3(60, 90, 40));
+      const toSun = (this.sun.userData.toSun as THREE.Vector3 | undefined) ?? new THREE.Vector3(0.5, 0.75, 0.35);
+      this.sun.position.copy(p.position).addScaledVector(toSun, 150);
     }
 
     this.effects.update(dt);
+    cullDetail(this.world.scene, this.camera, this.renderer.domElement.height, this.world.time);
     this.renderer.render(this.world.scene, this.camera);
     this.updateAudio();
 

@@ -104,27 +104,123 @@ export async function fetchMap(id: string): Promise<MapData> {
   return (await res.json()) as MapData;
 }
 
+/** Seeded random so the ground looks the same every load. */
+function rng(seed: number) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+}
+
+/**
+ * Grass texture (one tile = 8 m): base colour with soft clumps of lighter and darker grass,
+ * blades, a few dry and earthy specks. Tiles seamlessly (everything drawn wraps around the edges).
+ */
 function groundTexture(color: string): THREE.Texture {
+  const N = 512;
   const c = document.createElement("canvas");
-  c.width = c.height = 256;
+  c.width = c.height = N;
   const g = c.getContext("2d")!;
-  g.fillStyle = color;
-  g.fillRect(0, 0, 256, 256);
-  // Noise speckle for grass.
-  for (let i = 0; i < 3000; i++) {
-    const v = Math.random() * 40 - 20;
-    g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 200 : 0},${Math.abs(v) / 400})`;
-    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  const base = new THREE.Color(color);
+  g.fillStyle = `#${base.getHexString()}`;
+  g.fillRect(0, 0, N, N);
+  const rand = rng(1944);
+  const hsl = { h: 0, s: 0, l: 0 };
+  base.getHSL(hsl);
+  const tint = (dh: number, ds: number, dl: number, a: number) => {
+    const col = new THREE.Color().setHSL(hsl.h + dh, Math.max(0, hsl.s + ds), Math.max(0, hsl.l + dl));
+    return `rgba(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)},${a})`;
+  };
+  /** Draw at (x, y) and at its wrapped copies so the tile is seamless. */
+  const wrap = (x: number, y: number, r: number, draw: (x: number, y: number) => void) => {
+    for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) if (x + ox > -r && x + ox < N + r && y + oy > -r && y + oy < N + r) draw(x + ox, y + oy);
+  };
+  // Soft clumps.
+  for (let i = 0; i < 260; i++) {
+    const x = rand() * N;
+    const y = rand() * N;
+    const r = 10 + rand() * 38;
+    const light = rand() < 0.5;
+    const col = light ? tint(0.015 * rand(), 0.05, 0.05, 0.22) : tint(-0.01 * rand(), 0.02, -0.06, 0.25);
+    wrap(x, y, r, (px, py) => {
+      const grd = g.createRadialGradient(px, py, 0, px, py, r);
+      grd.addColorStop(0, col);
+      grd.addColorStop(1, col.replace(/[\d.]+\)$/, "0)"));
+      g.fillStyle = grd;
+      g.fillRect(px - r, py - r, r * 2, r * 2);
+    });
   }
-  // Faint 10 m grid lines to help judge distance on the test map.
-  g.strokeStyle = "rgba(0,0,0,0.12)";
-  g.lineWidth = 2;
-  g.strokeRect(0, 0, 256, 256);
+  // Blades: short strokes, mostly upright-ish in texture space (it lies flat, so any direction).
+  g.lineCap = "round";
+  for (let i = 0; i < 9000; i++) {
+    const x = rand() * N;
+    const y = rand() * N;
+    const a = rand() * Math.PI * 2;
+    const len = 2 + rand() * 5;
+    const k = rand();
+    g.strokeStyle = k < 0.5 ? tint(0.02, 0.06, 0.04 + rand() * 0.04, 0.35) : k < 0.92 ? tint(-0.01, 0.03, -0.025 - rand() * 0.03, 0.3) : tint(-0.06, -0.08, 0.07, 0.35);
+    g.lineWidth = 0.8 + rand() * 0.8;
+    wrap(x, y, 8, (px, py) => {
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len);
+      g.stroke();
+    });
+  }
+  // Bare earth and pebbles.
+  for (let i = 0; i < 500; i++) {
+    const x = rand() * N;
+    const y = rand() * N;
+    const r = 0.6 + rand() * 1.6;
+    g.fillStyle = rand() < 0.6 ? "rgba(92,76,52,0.55)" : "rgba(150,142,120,0.45)";
+    wrap(x, y, r, (px, py) => {
+      g.beginPath();
+      g.arc(px, py, r, 0, Math.PI * 2);
+      g.fill();
+    });
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
+}
+
+/**
+ * Breaks up texture tiling over the open ground: world-space value noise at two scales (~180 m
+ * meadows and ~35 m patches) tints the grass lighter, darker, drier or lusher.
+ */
+function addGroundVariation(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vGroundXZ;")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvGroundXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec2 vGroundXZ;
+float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+{
+  float big = gNoise(vGroundXZ / 180.0);
+  float mid = gNoise(vGroundXZ / 35.0 + 17.0);
+  float fine = gNoise(vGroundXZ / 7.0 - 5.0);
+  float v = big * 0.6 + mid * 0.3 + fine * 0.1;
+  vec3 dry = vec3(1.12, 1.04, 0.78);
+  vec3 lush = vec3(0.82, 0.95, 0.80);
+  diffuseColor.rgb *= mix(lush, dry, smoothstep(0.25, 0.8, v)) * (0.92 + 0.16 * mid);
+}`,
+      );
+  };
+  mat.customProgramCacheKey = () => "ground-variation";
 }
 
 export function labelSprite(text: string): THREE.Sprite {
@@ -165,11 +261,11 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   u["sunPosition"].value.copy(sun);
   scene.add(sky);
   // DESIGN-NOTE: fog pushed out for aircraft (M7); the ground war still fades past ~1 km.
-  scene.fog = new THREE.Fog(0x9fb0bd, 400, 3200);
+  scene.fog = new THREE.Fog(0xa9b8c4, 450, 3200);
 
-  // Lights
-  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x4a4630, 2.0));
-  const dir = new THREE.DirectionalLight(0xfff1d6, 4.0);
+  // Lights: cool sky fill from above, warm bounce from the grass, warm sun.
+  scene.add(new THREE.HemisphereLight(0xc4d8f2, 0x56502f, 1.8));
+  const dir = new THREE.DirectionalLight(0xffe9c4, 4.4);
   dir.position.copy(sun).multiplyScalar(150);
   dir.castShadow = quality !== "low";
   const shadowSize = quality === "high" ? 4096 : 2048;
@@ -181,6 +277,10 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   sc.far = 400;
   dir.shadow.bias = -0.0005;
   dir.shadow.normalBias = 0.03;
+  // Soft-edged shadows (PCF radius).
+  dir.shadow.radius = quality === "high" ? 2.5 : 1.5;
+  // The direction the shadows fall, matching the sun in the sky (Game keeps the frustum on the player).
+  dir.userData.toSun = sun.clone().normalize();
   scene.add(dir);
   scene.add(dir.target);
   // Expose for following the player so shadows stay crisp near them.
@@ -188,11 +288,10 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
 
   // Ground
   const tex = groundTexture(map.groundColor);
-  tex.repeat.set(map.size / 10, map.size / 10);
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(map.size, map.size),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }),
-  );
+  tex.repeat.set(map.size / 8, map.size / 8);
+  const groundMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1 });
+  addGroundVariation(groundMat);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.size, map.size), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -388,7 +487,6 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
       scene.add(s);
     }
   }
-  // Everything static is placed: bake it into trimeshes (README §12.5 performance).
-  world.bakeStatics();
+  // The caller adds the headquarters, then calls world.finishStatics() (README §12.5).
   return cover;
 }

@@ -242,6 +242,16 @@ export const BALANCE = {
   render: {
     /** Soldiers beyond this (at normal zoom) are drawn as instanced stand-ins. */
     soldierLodM: 110,
+    /** Model parts covering fewer pixels than this (bounding radius on screen) are not drawn. */
+    detailHidePx: 1.2,
+    /** …and parts under this many pixels stop casting shadows. */
+    detailShadowPx: 5,
+    /** Parts smaller than this never cast a shadow (below a shadow-map texel). */
+    minShadowRadiusM: 0.08,
+    /** Dynamic resolution: frame time held around this (ms), scaling the pixel ratio. */
+    targetFrameMs: 18,
+    /** Lowest render scale dynamic resolution may use (of the quality's pixel ratio). */
+    minRenderScale: 0.6,
   },
   command: {
     /** AI aim error is divided by morale: lower morale, worse shooting. */
