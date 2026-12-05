@@ -128,6 +128,8 @@ export class World {
   time = 0;
   /** Ground height at (x, z): 0 on the flat, more on hills (set by the map loader). */
   terrainHeight: (x: number, z: number) => number = () => 0;
+  /** A side's morale (1 normal; lower after its general falls). Set by the Game. */
+  morale: (team: number) => number = () => 1;
   /** Landing hazards for paratroopers (README §6.1). */
   hazards: {
     trees: { x: number; z: number; r: number; h: number }[];

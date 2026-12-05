@@ -233,7 +233,7 @@ export function Hud() {
       {hud.respawnIn > 0 && (
         <div className="death">
           <h2>SQUAD LOST</h2>
-          <p>Redeploying in {Math.ceil(hud.respawnIn)}…</p>
+          <p>{Number.isFinite(hud.respawnIn) ? `Redeploying in ${Math.ceil(hud.respawnIn)}…` : "No reinforcements — the general is dead"}</p>
         </div>
       )}
     </div>

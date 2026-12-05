@@ -123,7 +123,7 @@ function groundTexture(color: string): THREE.Texture {
   return tex;
 }
 
-function labelSprite(text: string): THREE.Sprite {
+export function labelSprite(text: string): THREE.Sprite {
   const c = document.createElement("canvas");
   c.width = 128;
   c.height = 48;

@@ -212,6 +212,15 @@ export const BALANCE = {
 
   /** Enemy pilots (README §9). */
   /** Airbases (README §5): supply dumps keep a side's air force flying. */
+  /** Chain of command (README §10): generals at each side's headquarters. */
+  command: {
+    /** AI aim error is divided by morale: lower morale, worse shooting. */
+    moraleAfterGeneral: 0.7,
+    moraleLeaderless: 0.55,
+    /** With both commanders dead: surrender if this share of the side has already fallen. */
+    surrenderLossFraction: 0.7,
+    guardRiflemen: 4,
+  },
   airbase: {
     dumpHealth: 1200,
     /** Bullets do this fraction of their damage to a dump; blasts this multiple. */

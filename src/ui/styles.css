@@ -325,3 +325,8 @@ label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .paint-actions label { display: flex; align-items: center; gap: 4px; font-size: 13px; color: #cfc9ad; }
 .code-input { width: 56px; background: #1d1e19; color: #f0e6b8; border: 1px solid #4a4a3c; padding: 3px 6px; font: inherit; text-transform: uppercase; }
 .paint-tools { flex-wrap: wrap; }
+
+.battle-result h2 { font-size: 3rem; letter-spacing: 0.2em; margin: 0.2em 0; }
+.battle-result h2.won { color: #d8c46a; }
+.battle-result h2.lost { color: #c0503c; }
+.battle-result p { max-width: 28rem; margin: 0 auto 1rem; opacity: 0.85; }

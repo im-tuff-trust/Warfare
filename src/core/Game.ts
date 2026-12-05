@@ -4,8 +4,9 @@ import { BALANCE } from "../config/balance";
 import type { Action } from "../config/controls";
 import { NATIONS, NATION_IDS } from "../data/nations";
 import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType } from "../ai/tactics";
-import { buildMap, fetchMap } from "../maps/loader";
-import { campExitRoute, campSpawnPoint, type CampData } from "../maps/camp";
+import { buildMap, fetchMap, labelSprite } from "../maps/loader";
+import { Command, type CommandEvent } from "../systems/command";
+import { buildHeadquarters, campExitRoute, campSpawnPoint, type CampData, type HeadquartersLayout } from "../maps/camp";
 import { SniperTeam } from "../systems/sniperTeam";
 import { HeliOps } from "../systems/heliOps";
 import { emptyHeliIntent, type HeliIntent } from "../systems/helicopter";
@@ -124,6 +125,10 @@ export class Game {
   /** Helicopter: riflemen loaded at camp (an ally group), and soldiers flown out for help. */
   private heliTroops = {};
   private medevac = new Set<Soldier>();
+  /** Chain of command: generals, morale, end of reinforcements, who wins. */
+  private command = new Command();
+  private hqs: { team: number; hq: HeadquartersLayout }[] = [];
+  private commandCheck = 0;
   private heliPadPos = new THREE.Vector3();
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
@@ -204,6 +209,12 @@ export class Game {
     const map = await fetchMap("test_range");
     this.mapData = map;
     const coverPoints = buildMap(this.world, map, quality);
+    // Each side's headquarters: the general's tent beside its camp.
+    this.hqs = (map.camps ?? []).map((c) => {
+      const hq = buildHeadquarters(this.world, c, labelSprite);
+      coverPoints.push(...hq.cover);
+      return { team: c.team, hq };
+    });
     const cover: CoverBox[] = coverPoints.map((c) => ({
       x: c.position.x,
       z: c.position.z,
@@ -284,7 +295,11 @@ export class Game {
       this.dummies.push(dummy);
     }
     this.allies = new Hostiles(this.world, cover);
+    this.world.morale = (t) => this.command.morale(t);
+    this.allies.canRespawn = this.hostiles.canRespawn = (t) => this.command.canReinforce(t);
     this.spawnNpcs();
+    this.spawnHeadquarters();
+    this.command.onEvent = (e) => this.onCommandEvent(e);
 
     // Vehicles: the player's tank and a friendly AI tank in the camp's vehicle park, and enemy
     // armour in theirs; AI crews drive up to their posts.
@@ -803,6 +818,46 @@ export class Game {
     const camp = this.campOf(0);
     const R = BALANCE.heli.campLoadRadiusM;
     return (!!camp && Math.hypot(p.x - camp.x, p.z - camp.z) < R) || p.distanceTo(this.heliPadPos) < R * 0.6;
+  }
+
+  /** Generals in their tents with a guard: two MG nests and riflemen (README §10). */
+  private spawnHeadquarters() {
+    const playerNation = useGameStore.getState().selection.nation;
+    for (const { team, hq } of this.hqs) {
+      const nation = team === 0 ? playerNation : this.enemyNation;
+      const side = team === 0 ? "Friendly" : NATIONS[this.enemyNation].adjective;
+      const into = team === 0 ? this.allies : this.hostiles;
+      const make = (role: RoleId, at: THREE.Vector3, label: string, fireMode: "semi" | "auto" = "semi") =>
+        new Soldier(this.world, this.combat, { nation, role, fireMode, team, position: at.clone().setY(0.1), yaw: 0, label });
+      const general = make("regular", hq.tent, `${side} general`);
+      into.add(general, hq, hq.tent, "hold");
+      this.command.setGeneral(team, general);
+      hq.mgNests.forEach((p) => {
+        const mg = make("heavy", p, `${side} HQ machine gunner`, "auto");
+        mg.forceStance("crouch");
+        into.add(mg, hq, p, "hold");
+      });
+      hq.guardPosts.slice(0, BALANCE.command.guardRiflemen).forEach((p, i) => into.add(make(i % 2 ? "regular" : "recon", p, `${side} HQ guard`), hq, p, "hold"));
+    }
+  }
+
+  /** Everyone still fighting for a side (for the chain of command). */
+  private fightingMen(team: number): Soldier[] {
+    const list = team === 0 ? [...this.allies.all(), ...this.squad.members] : this.hostiles.all();
+    return list.filter((s) => s.isAlive() && s.team === team);
+  }
+
+  private onCommandEvent(e: CommandEvent) {
+    const st = useGameStore.getState();
+    const ours = e.team === 0;
+    const who = ours ? "Our" : "The enemy";
+    if (e.kind === "general-killed") {
+      st.pushFeed(`${who} general has been killed! Morale drops — no more ${ours ? "reinforcements for us" : "enemy reinforcements"}`);
+      if (e.successor) {
+        st.pushFeed(`${ours ? "Our" : "Their"} ${e.successor === this.player ? "command passes to you" : "senior officer takes command"}`);
+      }
+    } else if (e.kind === "successor-killed") st.pushFeed(`${who} second-in-command is dead — ${e.fightOn ? "they fight on to the last man" : "losses are too heavy"}`);
+    else if (e.kind === "surrender") st.pushFeed(`${who} side surrenders!`);
   }
 
   /** The nation's transport (AI-flown, README §5.1). */
@@ -1393,7 +1448,7 @@ export class Game {
       this.squad.updateAI(dt);
       this.heliOps.tick(dt, this.world.time, this.player, this.squad.members, this.heliOps.heliOf(this.player) ? this.buildHeliIntent() : null);
       const camp = this.campOf(0);
-      if (camp) {
+      if (camp && this.command.canReinforce(0)) {
         const back = this.squad.reinforce(dt, (i) => campSpawnPoint(camp, i, "infantry"), camp.yaw, BALANCE.battle.memberRespawnSec);
         for (const m of back) useGameStore.getState().pushFeed(`${m.slot} · ${m.role.name} is back at the camp and moving up`);
       }
@@ -1456,7 +1511,7 @@ export class Game {
       if (!t.alive || emptied) {
         if (slot.respawnIn <= 0) slot.respawnIn = slot.brain ? BALANCE.tank.enemyRespawnSec : BALANCE.tank.targetRespawnSec;
         slot.respawnIn -= dt;
-        if (slot.respawnIn <= 0 && slot.brain) {
+        if (slot.respawnIn <= 0 && slot.brain && this.command.canReinforce(t.team)) {
           slot.respawnIn = 0;
           this.hostiles.clear(t);
           // A fresh crew comes out of their camp's vehicle park and drives back up (README §10).
@@ -1484,10 +1539,24 @@ export class Game {
       }
       if (r.wiped) {
         this.redeploying = true;
-        this.respawnIn = BALANCE.battle.respawnDelaySec;
+        const more = this.command.canReinforce(0);
+        // With the general dead there is no redeploy: the battle goes on without the squad.
+        this.respawnIn = more ? BALANCE.battle.respawnDelaySec : Infinity;
         this.closeWheel(false);
-        useGameStore.getState().pushFeed("Squad wiped out. Redeploying…");
+        useGameStore.getState().pushFeed(more ? "Squad wiped out. Redeploying…" : "Squad wiped out — no reinforcements left");
       }
+    }
+
+    // Chain of command and the end of the battle, about once a second.
+    this.commandCheck -= dt;
+    if (this.commandCheck <= 0 && !this.command.result) {
+      this.commandCheck = 1;
+      this.command.update(
+        (t) => this.fightingMen(t),
+        (t) => this.tanks.filter((s) => s.tank.team === t && s.tank.alive && !s.tank.abandoned && (!!s.brain || s.tank === this.playerTank)).length,
+      );
+      const res = this.command.result as Command["result"];
+      if (res) useGameStore.getState().setBattleResult({ won: res.winner === 0, reason: res.reason });
     }
 
     // Damage feedback for the controlled soldier.

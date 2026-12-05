@@ -116,3 +116,62 @@ export function buildCamp(world: World, camp: CampData, label: (text: string) =>
   world.scene.add(park);
   return cover;
 }
+
+/** Where a side's general sits, and the posts of the guard around the tent. */
+export interface HeadquartersLayout {
+  tent: THREE.Vector3;
+  /** MG nests flanking the front of the tent (sandbagged). */
+  mgNests: THREE.Vector3[];
+  /** Riflemen posts around it. */
+  guardPosts: THREE.Vector3[];
+  cover: CoverPoint[];
+}
+
+/**
+ * The general's headquarters (README §10): an open-sided command tent with a map table beside
+ * the camp, two sandbagged MG nests in front of it and posts for a rifle guard.
+ */
+export function buildHeadquarters(world: World, camp: CampData, label: (text: string) => THREE.Sprite): HeadquartersLayout {
+  const cover: CoverPoint[] = [];
+  const canvas = new THREE.MeshStandardMaterial({ color: camp.team === 0 ? 0x6f6d50 : 0x5c614c, roughness: 1, side: THREE.DoubleSide });
+  const sand = new THREE.MeshStandardMaterial({ color: 0x8f8463, roughness: 1 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6b5233, roughness: 0.95 });
+  const paper = new THREE.MeshStandardMaterial({ color: 0xd8cfae, roughness: 1 });
+  const fwd = new THREE.Vector2(-Math.sin(camp.yaw), -Math.cos(camp.yaw));
+  const right = new THREE.Vector2(-fwd.y, fwd.x);
+  const ox = -40;
+  const oz = -26;
+  const at = (across: number, ahead: number) => new THREE.Vector3(camp.x + right.x * (ox + across) + fwd.x * (oz + ahead), 0, camp.z + right.y * (ox + across) + fwd.y * (oz + ahead));
+  const solid = (across: number, ahead: number, size: [number, number, number], mat: THREE.Material, isCover = false, y = size[1] / 2) => {
+    const p = at(across, ahead);
+    world.addStaticBox({ x: p.x, y, z: p.z }, { x: size[0], y: size[1], z: size[2] }, mat, { rotY: camp.yaw });
+    if (isCover) cover.push({ position: p.clone(), halfX: size[0] / 2, halfZ: size[2] / 2, height: size[1] });
+  };
+  // Canopy on six poles (open sides so the general can be seen, and shot).
+  const tent = at(0, 0);
+  const roof = new THREE.Mesh(tentGeometry(8, 1.6, 7), canvas);
+  roof.position.set(tent.x, 2.3, tent.z);
+  roof.rotation.y = camp.yaw;
+  roof.castShadow = roof.receiveShadow = true;
+  world.scene.add(roof);
+  for (const a of [-3.8, 0, 3.8]) for (const b of [-3.3, 3.3]) solid(a, b, [0.12, 2.4, 0.12], wood);
+  // Map table and chairs.
+  solid(0, -0.6, [2.4, 0.08, 1.3], wood, false, 0.85);
+  solid(0, -0.6, [2.2, 0.02, 1.1], paper, false, 0.9);
+  for (const a of [-0.9, 0.9]) solid(a, -0.6, [0.1, 0.8, 0.1], wood, false, 0.4);
+  // Sandbag MG nests (horseshoes) at the front corners, and a low wall behind.
+  const mgNests: THREE.Vector3[] = [];
+  for (const s of [-1, 1]) {
+    const c = [s * 7, 6] as const;
+    solid(c[0], c[1] + 1.3, [2.6, 0.9, 0.8], sand, true);
+    solid(c[0] - 1.3, c[1] + 0.3, [0.8, 0.9, 2], sand, true);
+    solid(c[0] + 1.3, c[1] + 0.3, [0.8, 0.9, 2], sand, true);
+    mgNests.push(at(c[0], c[1]));
+  }
+  for (let k = -2; k <= 2; k++) solid(k * 2.9, -6.5, [2.7, 1.0, 0.8], sand, true);
+  const guardPosts = [at(-5, 2.5), at(5, 2.5), at(-6, -4.5), at(6, -4.5)];
+  const sign = label(`${camp.team === 0 ? "Friendly" : "Enemy"} HQ`);
+  sign.position.set(tent.x, 4.2, tent.z);
+  world.scene.add(sign);
+  return { tent, mgNests, guardPosts, cover };
+}

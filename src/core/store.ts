@@ -415,6 +415,9 @@ interface GameStore {
   setHud: (h: Partial<HudState>) => void;
   pushHitMarker: (m: Omit<HitMarker, "id">) => void;
   pushFeed: (text: string) => void;
+  /** How the battle ended (README §10), or null while it goes on. */
+  battleResult: { won: boolean; reason: string } | null;
+  setBattleResult: (r: { won: boolean; reason: string } | null) => void;
 }
 
 const VALID_ROLES = ["recon", "heavy", "light", "regular"];
@@ -517,7 +520,9 @@ export const useGameStore = create<GameStore>((set) => ({
     set((st) => ({ callouts: [...st.callouts.slice(-2), { id, speaker, text }] }));
     setTimeout(() => set((st) => ({ callouts: st.callouts.filter((x) => x.id !== id) })), 2500);
   },
-  setScreen: (screen) => set({ screen }),
+  setScreen: (screen) => set({ screen, battleResult: null }),
+  battleResult: null,
+  setBattleResult: (battleResult) => set({ battleResult }),
   setPaused: (paused) => set({ paused }),
   hangarOpen: false,
   setHangarOpen: (hangarOpen) => set({ hangarOpen }),

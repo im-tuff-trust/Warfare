@@ -98,7 +98,11 @@ export class SoldierBrain {
     this.lastPos.copy(this.soldier.position);
   }
 
+  /** This side's morale (from the chain of command): low morale, poor aim. */
+  private morale = 1;
+
   update(dt: number, ctx: SquadContext): SoldierIntent {
+    this.morale = ctx.world.morale(this.soldier.team);
     const s = this.soldier;
     const i = this.intent;
     Object.assign(i, emptyIntent());
@@ -270,7 +274,7 @@ export class SoldierBrain {
     const A = BALANCE.ai;
     // Error shrinks the longer we've tracked the target; suppression makes it worse.
     const tracked = Math.min(1, Math.max(0, this.trackedFor / A.aimSettleSec));
-    const err = (A.aimErrorStartDeg + (A.aimErrorMinDeg - A.aimErrorStartDeg) * tracked) * (1 + this.soldier.suppression * 2) * (this.soldier.role.ai?.aimMult ?? 1);
+    const err = (A.aimErrorStartDeg + (A.aimErrorMinDeg - A.aimErrorStartDeg) * tracked) * (1 + this.soldier.suppression * 2) * (this.soldier.role.ai?.aimMult ?? 1) / Math.max(0.3, this.morale);
     const a = Math.random() * Math.PI * 2;
     const r = Math.sqrt(Math.random()) * err;
     this.aimError.set(Math.cos(a) * r, Math.sin(a) * r);

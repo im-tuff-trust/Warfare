@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useGameStore } from "../core/store";
 import type { Game } from "../core/Game";
 import { MainMenu } from "./menus/MainMenu";
@@ -123,6 +123,11 @@ export function App() {
     }
   }, []);
 
+  const result = useGameStore((s) => s.battleResult);
+  useEffect(() => {
+    if (result && document.pointerLockElement) document.exitPointerLock();
+  }, [result]);
+
   const quit = useCallback(() => {
     gameRef.current?.dispose();
     gameRef.current = null;
@@ -137,6 +142,22 @@ export function App() {
       </>
     );
   if (screen === "loading") return <div className="loading">Loading proving ground…</div>;
+
+  if (result)
+    return (
+      <>
+        <Hud />
+        <div className="pause battle-result">
+          <div className="pause-box">
+            <h2 className={result.won ? "won" : "lost"}>{result.won ? "VICTORY" : "DEFEAT"}</h2>
+            <p>{result.reason}</p>
+            <button className="deploy" onClick={quit}>
+              Return to menu
+            </button>
+          </div>
+        </div>
+      </>
+    );
 
   return (
     <>
