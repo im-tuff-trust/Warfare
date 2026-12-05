@@ -179,6 +179,10 @@ const map = {
     { team: 1, index: 1, pos: [4, 0, -545], yaw: Math.PI, post: [6, -318], postYaw: Math.PI / 2 },
     { team: 1, index: 0, pos: [-4, 0, -531], yaw: Math.PI, post: [-6, -420], postYaw: Math.PI },
     { team: 1, index: 4, pos: [4, 0, -531], yaw: Math.PI, post: [60, -465], postYaw: Math.PI + 0.3 },
+    // Machine-gun tankettes: infantry support on both sides.
+    { team: 0, ai: true, tankette: true, pos: [-4, 0, 92], yaw: 0, post: [-45, -40], postYaw: 0 },
+    { team: 1, tankette: true, pos: [-14, 0, -545], yaw: Math.PI, post: [3, -270], postYaw: Math.PI },
+    { team: 1, tankette: true, pos: [4, 0, -517], yaw: Math.PI, post: [-3, -390], postYaw: Math.PI },
     // SPAAGs: one covering each camp, one at each airbase.
     { team: 0, ai: true, aa: true, pos: [12, 0, 105], yaw: 0, post: [-28, 60], postYaw: 0 },
     { team: 0, ai: true, aa: true, pos: [45, 0, 2560], yaw: 0, post: [45, 2560], postYaw: 0 },

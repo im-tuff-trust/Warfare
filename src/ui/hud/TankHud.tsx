@@ -158,6 +158,14 @@ export function TankHud() {
           <DamagePanel t={t} />
           <TurretIndicator yawDeg={t.turretYawDeg} />
           <div className="tank-stats">
+            {t.mgOnly ? (
+              <div className="ammo-types">
+                <span className="chip on">
+                  LMB {t.coaxName} {t.coaxMag}/{t.coaxReserve}
+                </span>
+              </div>
+            ) : (
+            <>
             <div className="ammo-types">
               {AMMO_ORDER.map((k, i) => (
                 <span key={k} className={`chip ${t.selected === k ? "on" : ""} ${t.ammo[k] === 0 && t.loaded !== k ? "empty" : ""}`}>
@@ -175,6 +183,8 @@ export function TankHud() {
               {t.coaxName}: {t.coaxMag}/{t.coaxReserve}
               {t.hullMg !== null && ` · Hull MG ${t.hullMg}`}
             </div>
+            </>
+            )}
             {(t.pintle || t.rockets || t.smoke !== null) && (
               <div className="dim">
                 {[

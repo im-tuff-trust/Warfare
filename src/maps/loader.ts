@@ -83,6 +83,8 @@ export interface VehicleSpawn {
   ai?: boolean;
   /** The side's self-propelled anti-aircraft gun rather than a tank from the roster. */
   aa?: boolean;
+  /** The side's machine-gun tankette. */
+  tankette?: boolean;
   /** AI crews drive here from `pos` (x, z) and face `postYaw`. */
   post?: [number, number];
   postYaw?: number;

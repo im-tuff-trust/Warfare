@@ -822,7 +822,19 @@ export class TankModel {
     if (look.brake === "single" || gunLengthMult > 1) gunParts.push(cylZ(r * 1.45, r * 1.5, 0.24 * s, 0, 0, -gunLength + 0.05, 10));
     if (def.mainGun.caliberMm >= 100) gunParts.push(cylZ(r * 1.45, r * 1.45, 0.4 * s, 0, 0, -gunLength * 0.55, 10)); // fume extractor
     const aa = def.aa;
-    if (aa) {
+    if (def.mg) {
+      // Tankette: a small armoured mantlet with thin machine-gun barrels in cooling jackets.
+      const n = def.mg.count;
+      const sp = 0.16;
+      const len = 0.75;
+      put(this.gun, paint, new THREE.BoxGeometry(n * sp + 0.16, 0.24, 0.3).translate(0, 0, -0.05));
+      for (let k = 0; k < n; k++) {
+        const x = (k - (n - 1) / 2) * sp;
+        put(this.gun, this.barrelMat, cylZ(0.04, 0.04, len * 0.55, x, 0, -0.2 - len * 0.275, 8));
+        put(this.gun, this.barrelMat, cylZ(0.014, 0.014, len, x, 0, -0.2 - len / 2, 6));
+      }
+      this.muzzle.position.set(0, 0, -0.2 - len - 0.05);
+    } else if (aa) {
       // SPAAG: a cradle with the barrels side by side (Flakvierling: two over two), flash hiders
       // and ammunition magazines on top.
       const n = aa.barrels;

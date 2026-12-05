@@ -34,7 +34,7 @@ import type { NationId } from "../data/nations";
 import type { MapData } from "../maps/loader";
 import type { RoleId } from "../data/roles";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
-import { battleTanksOf, CREW_NAMES, getTank, spaagOf, type CrewRole, type ShellKind } from "../data/tanks";
+import { battleTanksOf, CREW_NAMES, getTank, spaagOf, tanketteOf, type CrewRole, type ShellKind } from "../data/tanks";
 import { ballisticDropAngle } from "../systems/ballistics";
 import { yawTo } from "../ai/tactics";
 import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
@@ -316,8 +316,8 @@ export class Game {
       const mine = garageChoice(store.garage, sel.nation);
       const playersOwn = v.team === 0 && !v.ai;
       const side = v.team === 0 ? sel.nation : enemy.id;
-      const spaag = v.aa ? spaagOf(side) : undefined;
-      if (v.aa && !spaag) continue;
+      const spaag = v.aa ? spaagOf(side) : v.tankette ? tanketteOf(side) : undefined;
+      if ((v.aa || v.tankette) && !spaag) continue;
       const def = playersOwn ? mine.tank : spaag ?? (() => {
         const list = battleTanksOf(side);
         return list[(v.index ?? 0) % list.length];

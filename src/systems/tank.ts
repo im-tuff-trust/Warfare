@@ -139,6 +139,8 @@ export interface TankHudState {
   hatch: "open" | "closed" | "moving";
   exposed: boolean;
   turretYawDeg: number;
+  /** Tankette: the machine guns are the main weapon (no shells). */
+  mgOnly: boolean;
   coaxName: string;
   coaxMag: number;
   coaxReserve: number;
@@ -255,7 +257,18 @@ export class Tank implements Damageable {
     const M = BALANCE.modules;
     const lmg: WeaponDef = getWeapon(this.nation.weapons.lmg);
     const up = this.spec.coaxUpgrade;
-    this.coax = createWeaponState({
+    const mg = def.mg;
+    // A tankette's machine-gun mount is its main weapon: one belt-fed state firing every gun in turn.
+    this.coax = mg ? createWeaponState({
+      ...lmg,
+      id: `${lmg.id}_mount`,
+      name: mg.name,
+      magazine: mg.belt,
+      reserveMags: mg.spareBelts,
+      reloadSec: mg.reloadSec,
+      rpm: mg.rpm * mg.count,
+      muzzleVelocity: def.mainGun.muzzleVelocity,
+    }) : createWeaponState({
       ...lmg,
       id: `${lmg.id}_coax`,
       name: `Coax ${lmg.name}`,
@@ -289,7 +302,9 @@ export class Tank implements Damageable {
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(pos.x, pos.y, pos.z).setRotation(this.yawQuat(yaw)),
     );
     this.moveCollider = world.physics.createCollider(
-      RAPIER.ColliderDesc.cuboid(hw / 2, bodyH / 2 - 0.1, hl / 2).setTranslation(0, bodyH / 2 + 0.1, 0).setCollisionGroups(GROUPS.mover),
+      // Bottom just under the origin: with the controller's 5 cm skin the tracks rest on the
+      // ground instead of sinking 20 cm into it (which buried the small tankettes).
+      RAPIER.ColliderDesc.cuboid(hw / 2, bodyH / 2 - 0.05, hl / 2).setTranslation(0, bodyH / 2 - 0.1, 0).setCollisionGroups(GROUPS.mover),
       this.body,
     );
     this.controller = world.physics.createCharacterController(0.05);
@@ -799,8 +814,13 @@ export class Tank implements Damageable {
     this.reloadLeft = this.reloadTotal;
   }
 
-  /** A SPAAG starts with flak up the spout and a full clip. */
+  /** A SPAAG starts with flak up the spout and a full clip; a tankette has no shells at all. */
   private armAA() {
+    if (this.def.mg) {
+      this.ammo.AP = this.ammo.HE = this.ammo.APCR = 0;
+      this.loadedAmmo = null;
+      return;
+    }
     const a = this.def.aa;
     if (!a) return;
     this.aaClip = a.clip;
@@ -845,8 +865,21 @@ export class Tank implements Damageable {
       this.onFired?.(this);
     }
 
-    const shots = updateWeapon(this.coax, dt, intent.fireCoax);
-    for (let i = 0; i < shots; i++) {
+    const mg = this.def.mg;
+    const shots = updateWeapon(this.coax, dt, intent.fireCoax || (!!mg && intent.fireMain && this.mods.canFireMain));
+    if (mg) {
+      // Tankette: the guns fire in turn from the mount at the muzzle.
+      for (let i = 0; i < shots; i++) {
+        const gunDir = this.gunDirection(new THREE.Vector3());
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(this.model.gun.getWorldQuaternion(new THREE.Quaternion()));
+        const k = this.aaBarrel++ % mg.count;
+        const origin = this.muzzlePosition(new THREE.Vector3()).addScaledVector(side, (k - (mg.count - 1) / 2) * 0.18);
+        const d = randomInCone(gunDir, BALANCE.tank.coaxSpreadDeg);
+        const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
+        this.combat.fire(this, this.coax.def, origin.clone().addScaledVector(dir, -0.3), dir, origin);
+      }
+    }
+    for (let i = 0; i < (mg ? 0 : shots); i++) {
       const gunDir = this.gunDirection(new THREE.Vector3());
       const right = new THREE.Vector3().crossVectors(gunDir, UP).normalize();
       const origin = this.gunPivot(new THREE.Vector3()).addScaledVector(right, 0.25).addScaledVector(gunDir, 0.4);
@@ -1069,6 +1102,7 @@ export class Tank implements Damageable {
       hatch: this.hatchT >= 1 ? "open" : this.hatchT <= 0 ? "closed" : "moving",
       exposed: this.commanderExposed(),
       turretYawDeg: this.turretYaw / DEG,
+      mgOnly: !!this.def.mg,
       coaxName: this.coax.def.name,
       coaxMag: this.coax.mag,
       coaxReserve: this.coax.reserve,

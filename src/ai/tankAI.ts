@@ -41,6 +41,7 @@ export class TankBrain {
   private detourSide = 1;
   private intent: TankIntent = emptyTankIntent();
   private tmp = new THREE.Vector3();
+  private lastPos = new THREE.Vector3();
 
   constructor(
     readonly tank: Tank,
@@ -63,6 +64,7 @@ export class TankBrain {
     this.visible = false;
     this.lastSeenAt = -1e9;
     this.stuck = this.reverseFor = 0;
+    this.lastPos.copy(this.tank.position);
   }
 
   /** Current target (for tests / debugging). */
@@ -115,7 +117,8 @@ export class TankBrain {
       if (dist > range) continue;
       if (!this.canSee(eye, c)) continue;
       // Armour first (it is the threat), then whatever is closest; stick with the current target.
-      const score = dist * (d.isVehicle ? 0.5 : 1) * (d === this.target ? 0.7 : 1);
+      // A tankette's machine guns can't hurt armour: it hunts infantry.
+      const score = dist * (d.isVehicle ? (t.def.mg ? 6 : 0.5) : 1) * (d === this.target ? 0.7 : 1);
       if (score < bestScore) {
         bestScore = score;
         best = d;
@@ -153,6 +156,9 @@ export class TankBrain {
     Object.assign(i, emptyTankIntent());
     if (!t.alive || t.abandoned) return i;
     const now = this.world.time;
+    // Ground covered since the last update (the tank moved between the two).
+    const progress = Math.hypot(t.position.x - this.lastPos.x, t.position.z - this.lastPos.z) / Math.max(1e-4, dt);
+    this.lastPos.copy(t.position);
 
     this.thinkTimer -= dt;
     if (this.thinkTimer <= 0) {
@@ -200,8 +206,9 @@ export class TankBrain {
       const diff = angleDiff(want, t.hullYaw);
       i.steer = Math.max(-1, Math.min(1, -diff * 2));
       i.throttle = Math.abs(diff) < 0.6 ? 1 : Math.abs(diff) < 1.4 ? 0.3 : 0;
-      // Stuck against something: reverse out.
-      this.stuck = Math.abs(t.speed) < 0.4 && i.throttle > 0 ? this.stuck + dt : 0;
+      // Stuck against something: reverse out. Judged by actual progress over the ground, not
+      // the commanded speed (a light vehicle pinned against a wall keeps "speed" near 1 m/s).
+      this.stuck = progress < 0.4 && i.throttle > 0 ? this.stuck + dt : 0;
       if (this.stuck > 2) {
         // Blocked (a wall, a tent, soldiers, another tank): back off and go round to one side,
         // alternating sides if it happens again.
@@ -232,7 +239,7 @@ export class TankBrain {
     const shell = t.shell(t.loadedAmmo ?? kind);
     const aim = this.visible ? (this.target.aimPoint ? this.target.aimPoint(new THREE.Vector3()) : this.target.centre(new THREE.Vector3())) : this.lastSeen.clone();
     // HE at infantry: aim at their feet so the burst catches them.
-    if (!isArmor) aim.y = Math.max(0.1, aim.y - 0.8);
+    if (!isArmor && !t.def.mg) aim.y = Math.max(0.1, aim.y - 0.8);
     const dist = Math.max(1, aim.distanceTo(pivot));
     const tof = dist / shell.muzzleVelocity;
     if (this.visible) aim.addScaledVector(this.targetVel, tof);
