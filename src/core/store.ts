@@ -20,7 +20,7 @@ import type { ParaHud } from "./ParaController";
  * except through `pendingCommands`-style setters (input → commands → simulation).
  */
 
-export type Screen = "menu" | "vote" | "loading" | "playing" | "report";
+export type Screen = "menu" | "vote" | "lobby" | "loading" | "playing" | "report";
 
 export type Difficulty = "easy" | "normal" | "hard";
 

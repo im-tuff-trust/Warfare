@@ -10,6 +10,8 @@ import { Command, type CommandEvent } from "../systems/command";
 import { Battle, type BattleEvent, type ObjectiveState } from "../systems/objectives";
 import { ObjectiveMarkers } from "../render/objectiveMarkers";
 import { AircraftMarkers, type MarkedAircraft } from "../render/aircraftMarkers";
+import { HostBridge } from "../net/hostBridge";
+import { net } from "../net/session";
 import { buildHeadquarters, campExitRoute, campSpawnPoint, type CampData, type HeadquartersLayout } from "../maps/camp";
 import { SniperTeam } from "../systems/sniperTeam";
 import { HeliOps } from "../systems/heliOps";
@@ -47,7 +49,7 @@ import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type After
 import { GROUPS, World, type Damageable } from "./World";
 
 let rapierReady: Promise<void> | null = null;
-function initRapier() {
+export function initRapier() {
   rapierReady ??= RAPIER.init();
   return rapierReady;
 }
@@ -138,6 +140,8 @@ export class Game {
   private battle!: Battle;
   private objectiveMarkers: ObjectiveMarkers | null = null;
   private aircraftMarkers: AircraftMarkers | null = null;
+  /** Multiplayer host: remote players' avatars and the stream to their browsers. */
+  private mp: HostBridge | null = null;
   private battleTimer = 0;
   private directorTimer = 3;
   private ticketDeaths: [number, number] = [0, 0];
@@ -155,6 +159,8 @@ export class Game {
   private sun?: THREE.DirectionalLight;
   private running = false;
   private rafId = 0;
+  /** Hosting: keeps the battle running when the browser stops animation frames (hidden tab). */
+  private hiddenTimer = 0;
   private lastTime = 0;
   private accumulator = 0;
   private hudTimer = 0;
@@ -491,6 +497,30 @@ export class Game {
       if (!locked) this.closeWheel(false);
     };
 
+    if (net.isHost) {
+      this.mp = new HostBridge({
+        world: this.world,
+        combat: this.combat,
+        effects: this.effects,
+        battle: this.battle,
+        nations: [sel.nation, this.enemyNation],
+        soldiers: () => [...this.squad.members, ...this.allies.all(), ...this.hostiles.all()],
+        tanks: () => this.tanks.map((t) => t.tank),
+        planes: () => [...this.air.slots.map((s) => s.plane), ...this.para.runs.map((r) => r.plane)],
+        helis: () => this.heliOps.all(),
+        campSpawn: (team, i) => {
+          const camp = this.campOf(team);
+          return camp ? { pos: campSpawnPoint(camp, i, "infantry"), yaw: camp.yaw } : { pos: new THREE.Vector3(...map.spawn.pos), yaw: map.spawn.yaw };
+        },
+        canReinforce: (t) => this.command.canReinforce(t),
+      });
+      // DESIGN-NOTE: a hidden tab gets no animation frames, which would freeze the battle for
+      // every client; a timer steps it instead (browsers may still slow timers in hidden tabs).
+      this.hiddenTimer = window.setInterval(() => {
+        if (performance.now() - this.lastTime > 150) this.frame(performance.now());
+      }, 50);
+    }
+
     if (import.meta.env.DEV) Object.assign(window, { __game: this, __store: useGameStore });
 
     useGameStore.getState().setScreen("playing");
@@ -527,8 +557,11 @@ export class Game {
     SoldierModel.detachLod();
     this.glints?.dispose();
     this.aircraftMarkers?.dispose();
+    this.mp?.dispose();
+    this.mp = null;
     this.running = false;
     cancelAnimationFrame(this.rafId);
+    clearInterval(this.hiddenTimer);
     window.removeEventListener("resize", this.onResize);
     this.input?.dispose();
     this.renderer?.dispose();
@@ -575,6 +608,7 @@ export class Game {
 
   private frame = (now: number) => {
     if (!this.running) return;
+    cancelAnimationFrame(this.rafId);
     this.rafId = requestAnimationFrame(this.frame);
     // Never negative: the first frame's timestamp can predate the end of a long load.
     const dt = Math.max(0, Math.min(0.1, (now - this.lastTime) / 1000));
@@ -608,7 +642,8 @@ export class Game {
       this.handleCommandInput();
     }
 
-    if (!paused) {
+    // Hosting: the battle goes on for everyone else while the host's menu is open.
+    if (!paused || this.mp) {
       const step = 1 / BALANCE.physics.fixedStepHz;
       this.accumulator += dt;
       let steps = 0;
@@ -946,6 +981,7 @@ export class Game {
       if (B.result && !this.command.result) {
         this.command.end(B.result.winner, B.result.reason);
         useGameStore.getState().setBattleResult({ won: B.result.winner === 0, reason: B.result.reason });
+        this.mp?.end(B.result.winner, B.result.reason);
       }
     }
     this.directorTimer -= dt;
@@ -1019,6 +1055,7 @@ export class Game {
   }
 
   private onBattleEvent(e: BattleEvent) {
+    this.mp?.battleEvent(e);
     const st = useGameStore.getState();
     if (e.kind === "captured") st.pushFeed(`${e.team === 0 ? "We captured" : "The enemy captured"} ${e.point.id} · ${e.point.name}`);
     else if (e.kind === "neutralised") st.pushFeed(`${e.point.id} · ${e.point.name} ${e.from === 0 ? "lost — the enemy is taking it" : "neutralised"}`);
@@ -1071,7 +1108,7 @@ export class Game {
 
   /** Everyone still fighting for a side (for the chain of command). */
   private fightingMen(team: number): Soldier[] {
-    const list = team === 0 ? [...this.allies.all(), ...this.squad.members] : this.hostiles.all();
+    const list = [...(team === 0 ? [...this.allies.all(), ...this.squad.members] : this.hostiles.all()), ...(this.mp?.avatars(team) ?? [])];
     return list.filter((s) => s.isAlive() && s.team === team);
   }
 
@@ -1723,6 +1760,7 @@ export class Game {
     this.hostiles.focus = this.allies.focus = this.player.position;
     this.hostiles.update(dt);
     this.allies.update(dt);
+    this.mp?.tick(dt);
     this.spotting.update(dt, this.spotters());
     this.updateCrewExits();
     if (useGameStore.getState().selection.deployAs === "sniper") {
@@ -1785,7 +1823,10 @@ export class Game {
         (t) => this.tanks.filter((s) => s.tank.team === t && s.tank.alive && !s.tank.abandoned && (!!s.brain || s.tank === this.playerTank)).length,
       );
       const res = this.command.result as Command["result"];
-      if (res) useGameStore.getState().setBattleResult({ won: res.winner === 0, reason: res.reason });
+      if (res) {
+        useGameStore.getState().setBattleResult({ won: res.winner === 0, reason: res.reason });
+        this.mp?.end(res.winner === 0 ? 0 : 1, res.reason);
+      }
       else this.chargeTickets();
     }
     this.updateObjectives(dt);

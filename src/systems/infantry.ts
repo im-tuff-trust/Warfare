@@ -504,6 +504,68 @@ export class Soldier implements Damageable {
     an.chute = this.chute;
   }
 
+  // ── Multiplayer: remote players' soldiers on the host ────────────────
+
+  private lastRemoteShot = 0;
+
+  /**
+   * A remote player's soldier on the host: placed where their client says it is (their own
+   * browser runs the movement), posed for everyone else to see, hitboxes following.
+   */
+  applyRemote(st: { p: [number, number, number]; yaw: number; pitch: number; stance: Stance; vx: number; vz: number; vy: number; grounded: boolean; sprint: boolean; aim: boolean; reload: boolean; weapon: number }) {
+    if (!this.health.alive || this.vehicle) return;
+    this.position.set(st.p[0], st.p[1], st.p[2]);
+    this.yaw = st.yaw;
+    this.pitch = st.pitch;
+    if (st.stance !== this.stance) this.setStance(st.stance);
+    this.horizVel.set(st.vx, 0, st.vz);
+    this.vy = st.vy;
+    this.grounded = st.grounded;
+    this.sprinting = st.sprint;
+    this.aiming = st.aim;
+    if (st.weapon !== this.weaponIndex && st.weapon >= 0 && st.weapon < this.weapons.length) {
+      this.weaponIndex = st.weapon;
+      this.model.setWeaponClass(this.weapon.def.class, this.scopeOnPrimary && this.weaponIndex === 0);
+    }
+    this.body.setNextKinematicTranslation(this.position);
+    this.hitboxes.follow(this.position, this.yaw);
+    this.model.root.position.copy(this.position);
+    this.model.root.rotation.y = this.yaw;
+    this.model.setAimPitch(this.pitch);
+    const an = this.model.anim;
+    an.velX = st.vx;
+    an.velZ = st.vz;
+    an.vy = st.vy;
+    an.grounded = st.grounded;
+    an.sprinting = st.sprint;
+    an.aiming = st.aim;
+    an.reloading = st.reload;
+  }
+
+  /** Per-tick upkeep for a remote soldier (bleeding, suppression wearing off). */
+  tickRemote(dt: number) {
+    if (!this.health.alive) return;
+    tickHealthEffects(this.health, dt);
+    this.suppression = Math.max(0, this.suppression - BALANCE.infantry.suppressionDecayPerSec * dt);
+  }
+
+  /**
+   * A remote player fired: resolve the shot on the host from what their client aimed. Shots
+   * faster than the weapon can fire are dropped.
+   */
+  fireRemote(origin: THREE.Vector3, dir: THREE.Vector3, muzzle: THREE.Vector3) {
+    if (!this.health.alive || this.vehicle) return false;
+    const def = this.weapon.def;
+    const now = this.world.time;
+    if (now - this.lastRemoteShot < (60 / def.rpm) * 0.7) return false;
+    // The origin must be at the soldier (a few metres of slack for lag).
+    if (origin.distanceTo(this.position) > 4) return false;
+    this.lastRemoteShot = now;
+    this.combat.fire(this, def, origin, dir.clone().normalize(), muzzle);
+    this.model.fired();
+    return true;
+  }
+
   private fireOne(intent: SoldierIntent) {
     const def = this.weapon.def;
     const eye = this.eye(new THREE.Vector3());

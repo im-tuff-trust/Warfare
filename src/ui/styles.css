@@ -394,3 +394,19 @@ label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .vote-log { list-style: none; padding: 0; margin: 0 auto; max-width: 420px; font-size: 12px; color: #a59e85; }
 .vote-log li { padding: 2px 0; }
 .vote-actions { display: flex; gap: 16px; justify-content: center; align-items: baseline; }
+
+/* Multiplayer */
+.mp-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.mp-row input { background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.2); color: #f4eedc; padding: 6px 8px; border-radius: 3px; width: 150px; font: inherit; }
+.mp-row .code-input { width: 80px; letter-spacing: 3px; text-transform: uppercase; }
+.mp-row .hint { flex-basis: 100%; }
+.room-code { font-size: 20px; letter-spacing: 4px; color: #f4eedc; user-select: all; }
+.lobby-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.lobby-side { background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 4px 16px 14px; }
+.lobby-side ul { list-style: none; padding: 0; margin: 0 0 10px; }
+.lobby-side li { padding: 4px 0; font-size: 15px; }
+.lobby-side li.me { color: var(--accent); font-weight: bold; }
+.lobby-side li.ai { opacity: 0.5; font-size: 12px; }
+.lobby-side small { opacity: 0.7; font-weight: normal; }
+.lobby .row-buttons { display: flex; gap: 14px; align-items: center; margin-top: 18px; }
+.lobby .error-text { color: #ff8a70; }

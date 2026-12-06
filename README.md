@@ -69,7 +69,7 @@ Main Menu
 - **Objectives:** 3–5 capture points. Holding more points than the enemy drains enemy tickets slowly.
 - **Redeploy:** when the player dies (and has no squad members left to switch to), they return to the Deploy Screen after a 10-second respawn timer.
 
-Multiplayer is **out of scope** for v1 (Vercel static hosting has no persistent game server). The code should still separate input → commands → simulation, so networking could be added later.
+Multiplayer (added after v1 on request): **team PvP + AI** over peer-to-peer WebRTC. Vercel static hosting has no game server, so one player's browser hosts the authoritative battle and the free PeerJS service only introduces browsers by a five-letter room code (`src/net/`). Players split across the two sides, AI fills the ranks, and the real players vote on the map in the lobby. Clients move their own soldier locally and send its state and shots; the host decides hits, deaths, captures and tickets, and streams snapshots, effects and sounds at 20 Hz. Stage 1 covers remote infantry; remote players driving vehicles comes later.
 
 ---
 
@@ -583,7 +583,7 @@ Each milestone ends with a playable build deployed to Vercel.
 
 ## 14. Out of Scope for v1
 
-- Online multiplayer
+- Dedicated-server online multiplayer (peer-to-peer team play exists, see §1)
 - Campaign / story missions
 - Player-controlled transports and bombers with multiple turret positions
 - Naval units

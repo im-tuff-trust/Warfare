@@ -21,6 +21,7 @@
   "homepage": "https://github.com/im-tuff-trust/Warfare#readme",
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
+    "peerjs": "^1.5.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",

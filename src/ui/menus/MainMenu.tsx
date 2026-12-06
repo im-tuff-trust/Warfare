@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { BALANCE } from "../../config/balance";
 import { NATIONS, NATION_IDS } from "../../data/nations";
 import { ROLES, ROLE_IDS, resolveLoadout } from "../../data/roles";
@@ -65,7 +66,48 @@ function FlightHelp() {
   );
 }
 
-export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
+const NAME_KEY = "ca44.name";
+
+/** Host a room or join one by its code (team PvP + AI, peer-to-peer). */
+function Multiplayer({ onHost, onJoin }: { onHost: (name: string) => void; onJoin: (name: string, code: string) => void }) {
+  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? "");
+  const [code, setCode] = useState("");
+  const who = () => {
+    const n = name.trim().slice(0, 20) || "Soldier";
+    localStorage.setItem(NAME_KEY, n);
+    return n;
+  };
+  return (
+    <div className="mp-row">
+      <label>
+        Name <input value={name} maxLength={20} placeholder="Soldier" onChange={(e) => setName(e.target.value)} />
+      </label>
+      <button className="secondary" onClick={() => onHost(who())}>
+        Host a game
+      </button>
+      <label>
+        Code{" "}
+        <input className="code-input" value={code} maxLength={5} placeholder="ABCDE" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+      </label>
+      <button className="secondary" disabled={code.trim().length < 5} onClick={() => onJoin(who(), code)}>
+        Join
+      </button>
+      <small className="hint">
+        Players split across both sides, AI fills the ranks. The host picks nations and difficulty here; your soldier is your squad&apos;s first slot.
+      </small>
+    </div>
+  );
+}
+
+export function MainMenu({
+  onDeploy,
+  onHost,
+  onJoin,
+}: {
+  onDeploy: () => void;
+  onHost: (name: string) => void;
+  onJoin: (name: string, code: string) => void;
+}) {
   const selection = useGameStore((s) => s.selection);
   const settings = useGameStore((s) => s.settings);
   const updateSelection = useGameStore((s) => s.updateSelection);
@@ -262,6 +304,11 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
 
       <section>
         <KeyBindings />
+      </section>
+
+      <section>
+        <h2>Multiplayer</h2>
+        <Multiplayer onHost={onHost} onJoin={onJoin} />
       </section>
 
       <button className="deploy" onClick={onDeploy}>
