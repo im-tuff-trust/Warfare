@@ -1,4 +1,5 @@
 import { MAPS } from "../data/maps";
+import { MapVote } from "./menus/MapVote";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { audio } from "../audio/audio";
 import { AfterActionReport } from "./menus/AfterActionReport";
@@ -144,15 +145,22 @@ export function App() {
     st.setScreen(report ? "report" : "menu");
   }, []);
 
+  if (screen === "vote") return <MapVote onDeploy={deploy} onBack={() => useGameStore.getState().setScreen("menu")} />;
   if (screen === "menu")
     return (
       <>
-        <MainMenu onDeploy={deploy} />
+        <MainMenu
+          onDeploy={() => {
+            // Inside the click: browsers only let audio start from a user gesture.
+            audio.unlock();
+            useGameStore.getState().setScreen("vote");
+          }}
+        />
         {error && <div className="error">Failed to start: {error}</div>}
       </>
     );
   if (screen === "report" && report) return <AfterActionReport report={report} onClose={() => useGameStore.getState().setScreen("menu")} />;
-  if (screen === "loading") return <div className="loading">Loading proving ground…</div>;
+  if (screen === "loading") return <div className="loading">Loading {MAPS.find((m) => m.id === useGameStore.getState().selection.map)?.name}…</div>;
 
   if (result)
     return (

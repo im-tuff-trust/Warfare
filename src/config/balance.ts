@@ -22,6 +22,15 @@ export const BALANCE = {
     friendlyFire: false,
   },
 
+  /** The map vote before each battle. */
+  mapVote: {
+    durationSec: 20,
+    /** Stand-in voters until multiplayer lobbies bring real ones. */
+    botVoters: 7,
+    /** How long the result shows before deploying. */
+    resultHoldSec: 2.5,
+  },
+
   /** AI soldiers far from the player update less often (README §12.5). */
   aiLod: {
     /** Beyond this, every 2nd tick… */

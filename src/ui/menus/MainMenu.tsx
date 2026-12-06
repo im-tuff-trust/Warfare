@@ -1,4 +1,3 @@
-import { MAPS } from "../../data/maps";
 import { BALANCE } from "../../config/balance";
 import { NATIONS, NATION_IDS } from "../../data/nations";
 import { ROLES, ROLE_IDS, resolveLoadout } from "../../data/roles";
@@ -7,8 +6,6 @@ import { DEFAULT_SQUAD, useGameStore, type SquadSlotSelection } from "../../core
 import { NationMark } from "./NationMark";
 import { Garage } from "./Garage";
 import { Hangar } from "./Hangar";
-import { DropZonePicker } from "./DropZonePicker";
-import { SniperSetup } from "./SniperSetup";
 import { KeyBindings } from "./KeyBindings";
 
 const DEPLOY_OPTIONS = [
@@ -79,7 +76,7 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
     <div className="menu" style={{ ["--accent" as string]: nation.themeColor }}>
       <header className="menu-header">
         <h1>Combined Arms '44</h1>
-        <p className="subtitle">Skirmish vs AI · {MAPS.find((m) => m.id === selection.map)?.name}</p>
+        <p className="subtitle">Skirmish vs AI · the map is put to a vote when you deploy</p>
       </header>
 
       <section>
@@ -99,18 +96,6 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
               </button>
             );
           })}
-        </div>
-      </section>
-
-      <section>
-        <h2>Map</h2>
-        <div className="cards map-cards">
-          {MAPS.map((m) => (
-            <button key={m.id} className={`card map-card ${selection.map === m.id ? "selected" : ""}`} onClick={() => updateSelection({ map: m.id })}>
-              <b>{m.name}</b>
-              <small>{m.blurb}</small>
-            </button>
-          ))}
         </div>
       </section>
 
@@ -194,14 +179,14 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
       {selection.deployAs === "sniper" && (
         <section>
           <h2>Sniper team</h2>
-          <SniperSetup />
+          <p className="hint">Team size, camouflage and the firing position are set once the map vote is decided.</p>
         </section>
       )}
 
       {(selection.deployAs === "para" || selection.deployAs === "glider") && (
         <section>
           <h2>{selection.deployAs === "glider" ? "Landing zone" : "Drop zone"}</h2>
-          <DropZonePicker />
+          <p className="hint">You pick it on the map that wins the vote.</p>
         </section>
       )}
 

@@ -9,6 +9,7 @@ import { buildMap, fetchMap, labelSprite } from "../maps/loader";
 import { Command, type CommandEvent } from "../systems/command";
 import { Battle, type BattleEvent, type ObjectiveState } from "../systems/objectives";
 import { ObjectiveMarkers } from "../render/objectiveMarkers";
+import { AircraftMarkers, type MarkedAircraft } from "../render/aircraftMarkers";
 import { buildHeadquarters, campExitRoute, campSpawnPoint, type CampData, type HeadquartersLayout } from "../maps/camp";
 import { SniperTeam } from "../systems/sniperTeam";
 import { HeliOps } from "../systems/heliOps";
@@ -136,6 +137,7 @@ export class Game {
   /** Capture points and tickets (README §2). */
   private battle!: Battle;
   private objectiveMarkers: ObjectiveMarkers | null = null;
+  private aircraftMarkers: AircraftMarkers | null = null;
   private battleTimer = 0;
   private directorTimer = 3;
   private ticketDeaths: [number, number] = [0, 0];
@@ -524,6 +526,7 @@ export class Game {
     audio.stopAll();
     SoldierModel.detachLod();
     this.glints?.dispose();
+    this.aircraftMarkers?.dispose();
     this.running = false;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener("resize", this.onResize);
@@ -951,6 +954,17 @@ export class Game {
       this.directObjectives(0);
       this.directObjectives(1);
     }
+  }
+
+  /** Everything airborne and alive, except what the player is flying or riding in. */
+  private flyingAircraft(): MarkedAircraft[] {
+    const out: MarkedAircraft[] = [];
+    const mine = this.playerPlane;
+    const myHeli = this.heliOps.heliOf(this.player);
+    for (const { plane } of this.air.slots) if (plane.alive && !plane.state.onGround && plane !== mine) out.push({ key: plane, pos: plane.state.pos, team: plane.team });
+    for (const run of this.para.runs) if (run.plane.alive && run !== this.playerRun) out.push({ key: run.plane, pos: run.plane.state.pos, team: run.team });
+    for (const h of this.heliOps.all()) if (h.alive && !h.landed && h !== myHeli) out.push({ key: h, pos: h.pos, team: h.team });
+    return out;
   }
 
   /** Deaths, tanks and planes lost since the last check cost tickets (README §2). */
@@ -1864,6 +1878,8 @@ export class Game {
 
     this.effects.update(dt);
     this.objectiveMarkers?.update(this.battle.points, this.world.time);
+    this.aircraftMarkers ??= new AircraftMarkers(this.world.scene);
+    this.aircraftMarkers.update(this.flyingAircraft(), this.camera);
     cullDetail(this.world.scene, this.camera, this.renderer.domElement.height, this.world.time);
     this.renderer.render(this.world.scene, this.camera);
     this.updateAudio();
