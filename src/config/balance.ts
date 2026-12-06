@@ -549,6 +549,13 @@ export const BALANCE = {
     campLoadRadiusM: 80,
     /** Landed elsewhere: R picks up friendly soldiers within this radius (wounded first). */
     pickupRadiusM: 35,
+    /** AI pilot (the player in another seat or another soldier): cruise height, gunship orbit. */
+    aiCruiseAltM: 60,
+    aiOrbitRadiusM: 140,
+    aiOrbitAltM: 45,
+    aiOrbitThrottle: 0.55,
+    /** Airframe or rotor below this share: the AI pilot heads home to the pad. */
+    aiRetreatHealth: 0.35,
   },
   /** Rivers and ponds. */
   water: {

@@ -24,6 +24,8 @@ export class HeliOps {
   private aiScan = 0;
   private aiTarget: Damageable | null = null;
   feed: (text: string) => void = () => {};
+  /** Where an AI pilot should take the fight with no target in sight (set by the Game). */
+  goal?: (team: number) => THREE.Vector3 | null;
   /** A passenger just got out (dropped, hopped out or unloaded). */
   onDropped?: (s: Soldier, h: Helicopter) => void;
 
@@ -203,8 +205,86 @@ export class HeliOps {
     h.update(dt, null);
   }
 
+  /**
+   * AI pilot (user request: it flies by itself while the player is in another seat or controls
+   * someone else). With a target: a gunship orbit at door-gun range, right side (the door) toward
+   * it. Without: on to the nearest objective the side doesn't hold. Badly hurt: home to the pad.
+   */
+  // DESIGN-NOTE: the AI pilot only takes off once someone else is aboard to fight or ride; an
+  // empty-crewed heli sitting on the pad stays put.
+  private aiPilot(h: Helicopter, ground: number): HeliIntent {
+    const H = BALANCE.heli;
+    const i = emptyHeliIntent();
+    const steer = (to: THREE.Vector3, yawOffset = 0) => {
+      const want = Math.atan2(-(to.x - h.pos.x), -(to.z - h.pos.z)) + yawOffset;
+      let d = want - h.yaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      i.yaw = THREE.MathUtils.clamp(d * 2, -1, 1);
+      return d;
+    };
+    const holdAlt = (alt: number) => {
+      i.climb = THREE.MathUtils.clamp((ground + alt - h.pos.y) * 0.25, -1, 1);
+    };
+    const hurt = h.health.airframe / h.def.health < H.aiRetreatHealth || h.health.rotor / H.rotorHealth < H.aiRetreatHealth;
+    if (hurt) {
+      const home = this.pad.pos;
+      const dist = Math.hypot(home.x - h.pos.x, home.z - h.pos.z);
+      const d = steer(home);
+      i.forward = dist > 30 ? (Math.abs(d) < 0.6 ? 1 : 0.2) : THREE.MathUtils.clamp(dist / 30, 0, 0.6);
+      if (dist < 14) i.climb = h.agl() > 0.3 ? -0.5 : 0;
+      else holdAlt(H.aiCruiseAltM);
+      return i;
+    }
+    const t = this.aiTarget?.isAlive() ? this.aiTarget : null;
+    if (t) {
+      // Orbit: fly tangentially (counter-clockwise keeps the right-hand door facing in), easing
+      // in or out toward the orbit radius.
+      const c = t.centre(new THREE.Vector3());
+      const dx = c.x - h.pos.x;
+      const dz = c.z - h.pos.z;
+      const dist = Math.hypot(dx, dz);
+      const radial = THREE.MathUtils.clamp((dist - H.aiOrbitRadiusM) / H.aiOrbitRadiusM, -0.6, 0.6);
+      const ux = dx / Math.max(1, dist);
+      const uz = dz / Math.max(1, dist);
+      // Tangent with the target on the right: rotate the inward direction 90° to the left.
+      const aim = new THREE.Vector3(h.pos.x + (uz + ux * radial) * 50, 0, h.pos.z + (-ux + uz * radial) * 50);
+      const d = steer(aim);
+      i.forward = Math.abs(d) < 0.8 ? H.aiOrbitThrottle : 0.25;
+      holdAlt(H.aiOrbitAltM);
+      return i;
+    }
+    const goal = this.goal?.(h.team);
+    if (goal) {
+      const dist = Math.hypot(goal.x - h.pos.x, goal.z - h.pos.z);
+      const d = steer(goal);
+      // Over the objective with nothing to shoot: circle it slowly.
+      i.forward = dist > H.aiOrbitRadiusM ? (Math.abs(d) < 0.6 ? 1 : 0.2) : 0.4;
+      if (dist <= H.aiOrbitRadiusM) i.yaw = 0.35;
+    } else i.forward = 0;
+    holdAlt(H.aiCruiseAltM);
+    return i;
+  }
+
   /** AI in the gun seats: the door gunner and co-pilot engage what they can see. */
   private aiGunners(h: Helicopter, player: Soldier | null, dt: number, intent: HeliIntent) {
+    this.scanTargets(h, dt);
+    const t = this.aiTarget;
+    if (!t || !t.isAlive()) return;
+    const c = t.centre(new THREE.Vector3());
+    const gunner = h.seats.gunner;
+    if (gunner && gunner !== player && gunner.isAlive()) {
+      intent.doorDir = c.clone().sub(h.seatPoint("door", new THREE.Vector3())).normalize();
+      const local = intent.doorDir.clone().applyQuaternion(h.quat().invert());
+      intent.fireDoor = local.x > 0.15;
+    }
+    const cop = h.seats.copilot;
+    if (cop && cop !== player && cop.isAlive()) {
+      const fwd = h.forward(new THREE.Vector3());
+      intent.fireNose = fwd.angleTo(c.clone().sub(h.pos)) < 0.12;
+    }
+  }
+
+  private scanTargets(h: Helicopter, dt: number) {
     this.aiScan -= dt;
     if (this.aiScan <= 0) {
       this.aiScan = 0.6;
@@ -222,20 +302,6 @@ export class HeliOps {
         this.aiTarget = d;
       }
     }
-    const t = this.aiTarget;
-    if (!t || !t.isAlive()) return;
-    const c = t.centre(new THREE.Vector3());
-    const gunner = h.seats.gunner;
-    if (gunner && gunner !== player && gunner.isAlive()) {
-      intent.doorDir = c.clone().sub(h.seatPoint("door", new THREE.Vector3())).normalize();
-      const local = intent.doorDir.clone().applyQuaternion(h.quat().invert());
-      intent.fireDoor = local.x > 0.15;
-    }
-    const cop = h.seats.copilot;
-    if (cop && cop !== player && cop.isAlive()) {
-      const fwd = h.forward(new THREE.Vector3());
-      intent.fireNose = fwd.angleTo(c.clone().sub(h.pos)) < 0.12;
-    }
   }
 
   /**
@@ -248,9 +314,16 @@ export class HeliOps {
       const seat = h.seatOf(player);
       let intent: HeliIntent | null = seat === "pilot" ? playerIntent : null;
       if (!intent) {
-        // AI pilot: hold a hover (or stay put on the ground until someone flies).
-        intent = emptyHeliIntent();
-        intent.climb = h.agl() < 0.3 ? 0 : -h.vel.y * 0.3;
+        const aiFlies = !!h.seats.pilot?.isAlive() && h.seats.pilot !== player && (h.aboard().length > 1 || h.agl() > 1);
+        if (aiFlies) {
+          // AI pilot flies the mission (targets are scanned first so the orbit has one).
+          this.scanTargets(h, 0);
+          intent = this.aiPilot(h, this.world.terrainHeight(h.pos.x, h.pos.z));
+        } else {
+          // Nobody flying: hold a hover (or stay put on the ground).
+          intent = emptyHeliIntent();
+          intent.climb = h.agl() < 0.3 ? 0 : -h.vel.y * 0.3;
+        }
         if (seat === "copilot" || seat === "gunner") {
           intent.fireNose = seat === "copilot" && !!playerIntent?.fireNose;
           intent.fireDoor = seat === "gunner" && !!playerIntent?.fireDoor;

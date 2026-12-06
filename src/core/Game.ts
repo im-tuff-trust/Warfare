@@ -308,6 +308,21 @@ export class Game {
     if (sniping) for (const m of this.squad.members) m.setCamo(sel.camo);
     this.heliOps = new HeliOps(this.world, this.combat, this.effects, pad);
     this.heliOps.feed = (t) => useGameStore.getState().pushFeed(t);
+    // AI pilots with nothing to shoot fly to the nearest objective their side doesn't hold.
+    this.heliOps.goal = (team) => {
+      const from = this.heliOps.heli?.pos ?? this.player.position;
+      let best: THREE.Vector3 | null = null;
+      let bestD = Infinity;
+      for (const p of this.battle?.points ?? []) {
+        if (p.owner === team && p.control === (team === 0 ? 1 : -1)) continue;
+        const d = Math.hypot(p.x - from.x, p.z - from.z);
+        if (d < bestD) {
+          bestD = d;
+          best = new THREE.Vector3(p.x, 0, p.z);
+        }
+      }
+      return best;
+    };
     this.heliOps.onDropped = (s, h) => this.onHeliDropped(s, h);
     this.heliPadPos = pad.pos.clone();
     if (heliDeploy) this.heliOps.deploy(sel.nation, 0, this.squad.members);
