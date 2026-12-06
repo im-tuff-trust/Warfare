@@ -75,8 +75,15 @@ export class Combat {
 
   constructor(
     private world: World,
-    private effects: Effects,
+    readonly effects: Effects,
   ) {}
+
+  /** Someone alight: burn damage, the kill credited to whoever set them on fire. */
+  burnDamage(target: Damageable & { applyExplosion(damage: number): boolean }, attackerId: number, damage: number) {
+    if (!target.isAlive()) return;
+    const killed = target.applyExplosion(damage);
+    if (killed) this.emit({ attackerId, target, result: { zone: "torso", damage, killed, headshot: false }, distance: 0, weaponName: "Fire" });
+  }
 
   /** A rifle-calibre round chipped an armoured target (what it hurt, for the shooter's feedback). */
   onSmallArmsChip?: (attackerId: number, target: Damageable, what: string, sniper: boolean) => void;
@@ -164,6 +171,45 @@ export class Combat {
       }
     } else {
       this.effects.impact(hit.point, hit.normal, false);
+    }
+    if (weapon.incendiary) this.incendiaryRound(shooter, hit);
+  }
+
+  /** Small fires started by incendiary rounds in the ground (they burn whoever stands in them). */
+  private groundFires: { at: THREE.Vector3; left: number; by: number; puff: number }[] = [];
+
+  /** An incendiary round struck something: it may catch fire (README: Spitfire de Wilde rounds). */
+  private incendiaryRound(shooter: Damageable, hit: RayHit) {
+    const owner = hit.hitbox?.owner;
+    if (owner) {
+      if (this.canDamage(shooter, owner)) owner.incendiaryHit?.(shooter.id, hit.hitbox?.component);
+      return;
+    }
+    const I = BALANCE.incendiary;
+    if (Math.random() >= I.groundFireChance || this.world.waterDepth(hit.point.x, hit.point.z) > 0.05) return;
+    if (this.groundFires.length >= I.maxGroundFires) this.groundFires.shift();
+    this.groundFires.push({ at: hit.point.clone(), left: I.groundFireSec, by: shooter.id, puff: 0 });
+  }
+
+  /** Ground fires: flames and smoke, and anyone standing in one catches alight. */
+  private tickGroundFires(dt: number) {
+    const I = BALANCE.incendiary;
+    for (let i = this.groundFires.length - 1; i >= 0; i--) {
+      const f = this.groundFires[i];
+      f.left -= dt;
+      if (f.left <= 0) {
+        this.groundFires.splice(i, 1);
+        continue;
+      }
+      f.puff -= dt;
+      if (f.puff > 0) continue;
+      f.puff = 0.3;
+      this.effects.flames(f.at, Math.min(1, f.left / 3) * 1.2);
+      for (const d of this.world.allDamageables()) {
+        if (d.isVehicle || d.isAircraft || !d.isAlive() || !d.incendiaryHit) continue;
+        const c = d.centre(this.tmpC);
+        if (Math.abs(c.x - f.at.x) < I.groundFireRadiusM && Math.abs(c.z - f.at.z) < I.groundFireRadiusM && Math.abs(c.y - f.at.y) < 2) d.incendiaryHit(f.by, "flames");
+      }
     }
   }
 
@@ -396,6 +442,7 @@ export class Combat {
   }
 
   update(dt: number) {
+    if (this.groundFires.length) this.tickGroundFires(dt);
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;

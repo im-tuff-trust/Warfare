@@ -212,6 +212,21 @@ export class Effects {
     this.active.push({ obj: s, life: 2.2, maxLife: 2.2, kind: "impact", vel: new THREE.Vector3((Math.random() - 0.5) * 1.5, 5, (Math.random() - 0.5) * 1.5), rise: true });
   }
 
+  /** A small fire (a burning soldier, a patch of ground lit by incendiaries): flame and a wisp of smoke. Call repeatedly. */
+  flames(at: THREE.Vector3, size = 1) {
+    if (size <= 0.05) return;
+    const f = this.take("impact") as THREE.Mesh;
+    (f.material as THREE.MeshBasicMaterial).color.setHSL(0.06 + Math.random() * 0.05, 1, 0.55);
+    f.position.copy(at).add(new THREE.Vector3((Math.random() - 0.5) * 0.6 * size, 0.2, (Math.random() - 0.5) * 0.6 * size));
+    f.scale.setScalar((5 + Math.random() * 4) * size);
+    this.active.push({ obj: f, life: 0.45, maxLife: 0.45, kind: "impact", vel: new THREE.Vector3(0, 2.2, 0), rise: true });
+    const s = this.take("impact") as THREE.Mesh;
+    (s.material as THREE.MeshBasicMaterial).color.set(0x3a3632);
+    s.position.copy(at).add(new THREE.Vector3(0, 0.8 * size, 0));
+    s.scale.setScalar((8 + Math.random() * 6) * size);
+    this.active.push({ obj: s, life: 1.4, maxLife: 1.4, kind: "impact", vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 2.5, (Math.random() - 0.5) * 0.8), rise: true });
+  }
+
   /** Thick smoke screen (tank smoke dischargers): a cluster of slow puffs that fade at the end. */
   smokeCloud(at: THREE.Vector3, radius: number, durationSec: number, color = 0xd8d6d0) {
     for (let i = 0; i < 9; i++) {

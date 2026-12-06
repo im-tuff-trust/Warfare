@@ -243,7 +243,7 @@ export function MainMenu({
                 : selection.boat === "landing"
                 ? "Your squad is aboard, far out at sea with the fleet. Run her onto the beach (W to full ahead, A/D to steer) and press G: the ramp drops and the men storm ashore. E gets you off too."
                 : "Fast and armed: R fires a torpedo straight ahead (lead your target), LMB the cannon at what you aim at, G rolls a depth charge off the stern onto a submarine."}{" "}
-            W/S set the engine telegraph, which stays where you leave it. Needs a map with a sea (Normandy Bocage) — elsewhere you go in on foot.
+            Drive it like a car: hold W to go forward, S to go back, A/D to steer. Needs a map with a sea (Normandy Bocage) — elsewhere you go in on foot.
           </p>
         </section>
       )}

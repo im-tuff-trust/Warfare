@@ -687,6 +687,11 @@ export class Tank implements Damageable {
     return res.knockedOut;
   }
 
+  /** Incendiary rounds on the outside: now and then the engine deck catches. */
+  incendiaryHit() {
+    if (this.alive && Math.random() < BALANCE.incendiary.tankFireChance) this.startFire();
+  }
+
   private startFire() {
     if (this.damage.onFire) return;
     this.damage.onFire = true;

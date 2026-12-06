@@ -161,7 +161,7 @@ export class Game {
   private difficulty: Difficulty = "normal";
   private startedAt = 0;
   private navy: Navy | null = null;
-  /** Engine telegraph the player has set on their boat (−1 astern … 1 full ahead). */
+  /** The player's boat engines this tick (−1 astern … 1 ahead), from W/S held. */
   /** The player's sub when the camera is under water with her. */
   private underwaterSub: Boat | null = null;
   private boatThrottle = 0;
@@ -1840,10 +1840,10 @@ export class Game {
   }
 
   /**
-   * At the helm: W/S move the engine telegraph (it stays where you leave it), A/D rudder, C dive /
+   * At the helm: hold W to go ahead, S to go astern (let go and she slows to a stop), A/D steer, C dive /
    * Space surface (submarines), LMB the gun at what you look at, R torpedo, G depth charge.
    */
-  private buildBoatIntent(dt: number): BoatIntent {
+  private buildBoatIntent(): BoatIntent {
     const i = emptyBoatIntent();
     const b = this.navy?.boatOf(this.player);
     const inp = this.input;
@@ -1851,10 +1851,8 @@ export class Game {
       i.throttle = this.boatThrottle;
       return i;
     }
-    const tele = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
-    this.boatThrottle = THREE.MathUtils.clamp(this.boatThrottle + tele * dt * 0.7, -1, 1);
-    // Snap to stop when passing through zero.
-    if (tele !== 0 && Math.abs(this.boatThrottle) < 0.02) this.boatThrottle = 0;
+    // User request: plain WASD like driving — W ahead, S astern, nothing held: engines stop.
+    this.boatThrottle = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
     i.throttle = this.boatThrottle;
     i.rudder = (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
     i.dive = (inp.isDown("jump") ? 1 : 0) - (inp.isDown("crouch") ? 1 : 0);
@@ -2036,7 +2034,7 @@ export class Game {
         this.pendingArmour = [];
         useGameStore.getState().pushFeed(this.assault.attacker === 0 ? "Our tanks are coming ashore" : "Enemy tanks are coming ashore!");
       }
-      this.navy?.tick(dt, this.world.time, this.player, this.navy.boatOf(this.player)?.captain === this.player ? this.buildBoatIntent(dt) : null);
+      this.navy?.tick(dt, this.world.time, this.player, this.navy.boatOf(this.player)?.captain === this.player ? this.buildBoatIntent() : null);
       const camp = this.campOf(0);
       if (camp && this.command.canReinforce(0)) {
         const back = this.squad.reinforce(dt, (i) => campSpawnPoint(camp, i, "infantry"), camp.yaw, BALANCE.battle.memberRespawnSec);

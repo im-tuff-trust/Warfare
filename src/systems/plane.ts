@@ -227,6 +227,7 @@ export class Plane implements Damageable {
         aimZoom: 1,
         penetrationMm: group.gun.penetrationMm,
         tracer: group.incendiary ? "fire" : undefined,
+        incendiary: group.incendiary,
       },
       ammo: group.ammo,
       cooldown: 0,
@@ -329,6 +330,14 @@ export class Plane implements Damageable {
     this.onEvent?.(this, `Collided with a ${byName}!`);
     this.damage(Math.random() < 0.5 ? "wingL" : "wingR", 1e6, byId, 999);
     if (Math.random() < 0.5) this.ignite();
+  }
+
+  /** Incendiary rounds: the fuel tanks and engine catch readily, the rest now and then. */
+  incendiaryHit(_attackerId: number, component?: string) {
+    if (!this.alive) return;
+    const I = BALANCE.incendiary;
+    const chance = component === "fuel" ? I.planeFuelFireChance : component === "engine" ? I.planeEngineFireChance : I.planeOtherFireChance;
+    if (Math.random() < chance) this.ignite();
   }
 
   private ignite() {

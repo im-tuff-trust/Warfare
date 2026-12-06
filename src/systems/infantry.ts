@@ -270,6 +270,36 @@ export class Soldier implements Damageable {
     return r;
   }
 
+  /** Seconds this soldier still burns (incendiary rounds, a burning patch of ground). */
+  burning = 0;
+  private burnBy = -1;
+  private burnPuff = 0;
+
+  /** Hit by an incendiary round (or walked into flames): may catch alight. */
+  incendiaryHit(attackerId: number, component?: string) {
+    if (!this.health.alive || this.vehicle || this.waterDepth > 0.4) return;
+    if (component !== "flames" && Math.random() >= BALANCE.incendiary.soldierFireChance) return;
+    if (this.burning <= 0) this.burnPuff = 0;
+    this.burning = BALANCE.incendiary.soldierBurnSec;
+    this.burnBy = attackerId;
+  }
+
+  /** Burning: hurts until it goes out; wading in puts it out at once. */
+  private tickBurning(dt: number) {
+    if (this.burning <= 0) return;
+    if (this.waterDepth > 0.4 || this.vehicle) {
+      this.burning = 0;
+      return;
+    }
+    this.burning -= dt;
+    this.burnPuff -= dt;
+    if (this.burnPuff <= 0) {
+      this.burnPuff = 0.25;
+      this.combat.effects.flames(this.tmpB.copy(this.position).setY(this.position.y + this.height * 0.45), 0.55);
+    }
+    this.combat.burnDamage(this, this.burnBy, BALANCE.incendiary.soldierBurnDps * dt);
+  }
+
   applyExplosion(damage: number) {
     const killed = applyRawDamage(this.health, damage);
     if (killed) this.die();
@@ -366,6 +396,8 @@ export class Soldier implements Damageable {
     if (under) this.breath = Math.max(0, this.breath - dt);
     else this.breath = Math.min(Wt.breathSec, this.breath + dt * Wt.breathRegenPerSec);
     if (this.breath <= 0 && this.isAlive()) this.applyExplosion(Wt.drownDps * dt);
+    this.tickBurning(dt);
+    if (!this.health.alive) return;
     const sinkTo = this.swimming ? Wt.swimSinkM + (this.stamina <= 0 ? 0.35 : 0) : Math.min(this.waterDepth, Wt.swimDepthM) * 0.9;
     this.sink += (sinkTo - this.sink) * Math.min(1, dt * 4);
 

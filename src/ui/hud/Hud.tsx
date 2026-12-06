@@ -153,8 +153,8 @@ export function Hud() {
         <div className="heli-hud boat-hud">
           <b>{hud.boat.name}</b>
           <span>
-            {hud.boat.seat === "captain" ? "AT THE HELM" : "ABOARD"} · {hud.boat.speedKts} kn{hud.boat.astern ? " astern" : ""} · telegraph{" "}
-            {hud.boat.throttle === 0 ? "STOP" : `${hud.boat.throttle > 0 ? "ahead" : "astern"} ${Math.abs(hud.boat.throttle)}%`}
+            {hud.boat.seat === "captain" ? "AT THE HELM" : "ABOARD"} · {hud.boat.speedKts} kn{hud.boat.astern ? " astern" : ""} · engines{" "}
+            {hud.boat.throttle === 0 ? "STOP" : hud.boat.throttle > 0 ? "AHEAD" : "ASTERN"}
           </span>
           {hud.boat.depthState && (
             <span className={hud.boat.depthState === "DEEP" ? "deep" : ""}>
@@ -174,7 +174,7 @@ export function Hud() {
           {hud.boat.beached && <span>BEACHED{hud.boat.kind === "landing" ? " — G: ramp down, troops out" : ""}</span>}
           {hud.boat.seat === "captain" && (
             <small>
-              W/S telegraph · A/D rudder · mouse look{hud.boat.kind === "submarine" ? " · C dive · Space surface" : ""}
+              W forward · S back · A/D steer · mouse look{hud.boat.kind === "submarine" ? " · C dive · Space surface" : ""}
               {hud.boat.gun ? " · hold Shift aim guns · LMB fire" : ""}
               {hud.boat.torpedoes !== null ? " · R torpedo" : ""}
               {hud.boat.depthCharges !== null ? " · G depth charge" : ""}

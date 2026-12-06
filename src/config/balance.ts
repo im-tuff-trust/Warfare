@@ -2,6 +2,31 @@
  * Every tunable number lives here (README §0.5). Systems import from this file only.
  */
 export const BALANCE = {
+  /**
+   * Incendiary rounds (RAF de Wilde in the Spitfire's guns; user request: "make the Spitfire's
+   * bullets actually cause fire"). Chances are per round that hits.
+   */
+  incendiary: {
+    planeFuelFireChance: 0.35,
+    planeEngineFireChance: 0.2,
+    planeOtherFireChance: 0.05,
+    /** Small arms on a tank's outside: only the engine deck really catches. */
+    tankFireChance: 0.02,
+    boatFireChance: 0.05,
+    soldierFireChance: 0.3,
+    /** Rounds into the ground, grass or a wall start a small fire this often. */
+    groundFireChance: 0.06,
+    groundFireSec: 9,
+    groundFireRadiusM: 1.6,
+    /** At most this many ground fires burn at once (oldest go out first). */
+    maxGroundFires: 24,
+    /** A soldier alight: damage per second, for this long (wading into water puts it out). */
+    soldierBurnDps: 14,
+    soldierBurnSec: 4,
+    /** A burning boat: this share of its full hull burnt away per second, for boatBurnSec. */
+    boatBurnHullPerSec: 0.012,
+    boatBurnSec: 25,
+  },
   /** Performance pass (README §12.5). */
   perf: {
     /** A soldier standing still re-runs the character controller only this often. */
@@ -604,7 +629,7 @@ export const BALANCE = {
     /** Speed change per second (share of top speed), and how fast the rudder takes effect. */
     accelShare: 0.18,
     /** Turning still works at this share of the turn rate when stopped (thrusters/rudder wash). */
-    minTurnShare: 0.25,
+    minTurnShare: 0.45,
     /** Reverse top speed as a share of forward. */
     reverseShare: 0.3,
     /** Waves: bob height (m) and roll/pitch (rad) at rest; small boats bob more. */

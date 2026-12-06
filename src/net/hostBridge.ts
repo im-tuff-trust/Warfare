@@ -46,7 +46,7 @@ interface Remote {
   lastYou: number;
 }
 
-const FX = ["tracer", "fireTracer", "impact", "explosion", "spark", "penetration", "dust", "muzzleBlast", "burn", "smokeCloud", "flakBurst", "muzzleFlash", "splash", "wake"] as const;
+const FX = ["tracer", "fireTracer", "impact", "explosion", "spark", "penetration", "dust", "muzzleBlast", "burn", "flames", "smokeCloud", "flakBurst", "muzzleFlash", "splash", "wake"] as const;
 
 /**
  * Host side of a multiplayer battle: an avatar soldier for each remote player, driven by what

@@ -96,6 +96,8 @@ export interface Damageable {
   applyArmorHit?(hit: ArmorHit): ArmorResult;
   /** Aircraft: a round hitting a component. Returns true if it destroyed the aircraft. */
   applyComponentHit?(component: string, damage: number, attackerId: number, penetrationMm: number): boolean;
+  /** Hit by an incendiary round (and damaged): may catch fire. `component` for aircraft and boats. */
+  incendiaryHit?(attackerId: number, component?: string): void;
   /** Aircraft are not ground targets for infantry AI. */
   readonly isAircraft?: boolean;
 }

@@ -213,6 +213,35 @@ export class Boat implements Damageable {
     return !this.alive;
   }
 
+  /** Seconds a fire aboard still burns (incendiary rounds). */
+  fireLeft = 0;
+  private fireBy = -1;
+  private firePuff = 0;
+
+  /** Incendiary rounds: a hit may set the boat alight (submerged boats can't burn). */
+  incendiaryHit(attackerId: number) {
+    if (!this.alive || this.submerged || this.fireLeft > 0 || Math.random() >= BALANCE.incendiary.boatFireChance) return;
+    this.fireLeft = BALANCE.incendiary.boatBurnSec;
+    this.fireBy = attackerId;
+    this.onEvent?.(this, `${this.def.name}: FIRE aboard`);
+  }
+
+  /** A fire aboard eats at the hull until it burns out (diving puts it out). */
+  private tickFire(dt: number) {
+    if (this.fireLeft <= 0) return;
+    if (this.submerged) {
+      this.fireLeft = 0;
+      return;
+    }
+    this.fireLeft -= dt;
+    this.damage("hull", BALANCE.incendiary.boatBurnHullPerSec * this.def.health * dt, this.fireBy);
+    this.firePuff -= dt;
+    if (this.firePuff <= 0) {
+      this.firePuff = 0.35;
+      this.effects.flames(this.centre(new THREE.Vector3()).add(new THREE.Vector3(0, 0.8, 0)), Math.min(2, 0.8 + this.def.lengthM / 40));
+    }
+  }
+
   private damage(c: Component, dmg: number, attackerId: number) {
     if (!this.alive || dmg <= 0) return;
     this.lastAttacker = attackerId;
@@ -260,6 +289,7 @@ export class Boat implements Damageable {
       this.sync(dt);
       return;
     }
+    this.tickFire(dt);
     // Helm.
     const engineOk = this.health.engine > 0;
     this.throttle = THREE.MathUtils.clamp(i.throttle, -1, 1);

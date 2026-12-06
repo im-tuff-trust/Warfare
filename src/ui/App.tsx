@@ -71,8 +71,8 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
     id: "boat",
     name: "Boat",
     keys: [
-      ["W / S", "Engine telegraph (stays set)"],
-      ["A / D · mouse", "Rudder · look around"],
+      ["W / S", "Ahead · astern (let go to stop)"],
+      ["A / D · mouse", "Steer left / right · look around"],
       ["Hold Shift", "Gun sight: the guns follow the mouse (they stay laid when you let go)"],
       ["LMB · R", "Fire the guns · torpedo ahead"],
       ["G", "Depth charge · landing craft: ramp down"],
