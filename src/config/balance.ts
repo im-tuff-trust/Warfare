@@ -463,6 +463,14 @@ export const BALANCE = {
   tankDamage: {
     crewHealth: 100,
     componentHealth: 100,
+    /**
+     * Sniper rounds on armour (user request: snipers can wear a tank down a little): each hit
+     * chips the nearest outside part (tracks, engine deck, gun) by this much, and this share of
+     * hits finds a vision slit and wounds the crewman behind it.
+     */
+    sniperChipDamage: 7,
+    sniperSlitChance: 0.08,
+    sniperSlitDamage: 25,
     /** Shell travel inside the tank after penetrating: base + excess penetration / divisor (m). */
     traceBaseM: 1.6,
     traceExcessDivisor: 25,
@@ -556,6 +564,56 @@ export const BALANCE = {
     aiOrbitThrottle: 0.55,
     /** Airframe or rotor below this share: the AI pilot heads home to the pad. */
     aiRetreatHealth: 0.35,
+  },
+  /** Boats and submarines on the sea (src/systems/boat.ts, src/systems/navy.ts). */
+  naval: {
+    /** Speed change per second (share of top speed), and how fast the rudder takes effect. */
+    accelShare: 0.18,
+    /** Turning still works at this share of the turn rate when stopped (thrusters/rudder wash). */
+    minTurnShare: 0.25,
+    /** Reverse top speed as a share of forward. */
+    reverseShare: 0.3,
+    /** Waves: bob height (m) and roll/pitch (rad) at rest; small boats bob more. */
+    bobM: 0.25,
+    rollRad: 0.05,
+    /** Submarine depths (m, keel below the surface): periscope depth, and how fast it dives. */
+    periscopeDepthM: 11,
+    diveRateMs: 1.6,
+    /** Torpedoes: speed, range, arming distance, damage, blast radius, how many can be in the water from one boat at once. */
+    torpedoSpeedMs: 22,
+    torpedoRangeM: 2200,
+    torpedoArmM: 45,
+    torpedoDamage: 2600,
+    torpedoRadiusM: 9,
+    torpedoReloadSec: 4,
+    /** Torpedoes run this deep: they pass over submarines deeper than this. */
+    torpedoRunDepthM: 3,
+    /** Depth charges: sink rate, burst depth set by the thrower, damage, radius. */
+    depthChargeSinkMs: 2.5,
+    depthChargeDamage: 2400,
+    depthChargeRadiusM: 14,
+    depthChargeIntervalSec: 1.2,
+    /** Sonar (ASDIC/hydrophones): AI boats hear a submerged sub within this range if it's moving. */
+    sonarRangeM: 380,
+    /** A sub at periscope depth or shallower can be seen like a ship within this range. */
+    periscopeSpotM: 260,
+    /** AI: how far each side's boats range from their dock, how far they look for targets. */
+    patrolRadiusM: 900,
+    engageRangeM: 900,
+    gunRangeM: 700,
+    torpedoAttackRangeM: 900,
+    /** AI fleet per side: torpedo boats and submarines kept at sea, replaced after this delay. */
+    aiPatrolBoats: 2,
+    aiSubmarines: 1,
+    aiRespawnSec: 60,
+    /** Board from the jetty or a friendly boat's side within this distance. */
+    boardRadiusM: 9,
+    /** Landing craft: unload when the water at the bow is this shallow or less. */
+    beachDepthM: 1.2,
+    /** Damage per km/h of closing speed when two boats collide (each). */
+    rammingDamagePerKmh: 12,
+    /** Sinking: how long a wreck takes to go under. */
+    sinkSec: 14,
   },
   /** Rivers and ponds. */
   water: {

@@ -547,6 +547,54 @@ export class Tank implements Damageable {
     return out.copy(p).sub(this.position).applyAxisAngle(UP, -this.hullYaw);
   }
 
+  /**
+   * A sniper round on the armour: it can't get through, but it chips the nearest outside part
+   * (a track link, the engine deck, the gun) and now and then goes through a vision slit.
+   */
+  // DESIGN-NOTE: deliberately small — around 14 hits wreck a track or the engine, and only slit
+  // shots hurt the crew — so a sniper can cripple a careless tank but not hunt armour.
+  applySniperHit(point: THREE.Vector3, attackerId: number): string | null {
+    if (!this.alive) return null;
+    const K = BALANCE.tankDamage;
+    const at = this.toHull(point, new THREE.Vector3());
+    const parts = partSpheres(this.def, this.dims, this.model.hullY, this.turretYaw);
+    const nearest = (kind: "crew" | "component") => {
+      let best: (typeof parts)[number] | null = null;
+      let bestD = Infinity;
+      for (const p of parts) {
+        if (p.key.kind !== kind) continue;
+        if (p.key.kind === "crew" && crewOut(this.damage.crew[p.key.index])) continue;
+        const d = Math.hypot(p.centre.x - at.x, p.centre.y - at.y, p.centre.z - at.z) - p.radius;
+        if (d < bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+      return best;
+    };
+    if (Math.random() < K.sniperSlitChance) {
+      const c = nearest("crew");
+      if (c) {
+        const out = this.applyTrace([{ key: c.key, damage: K.sniperSlitDamage, direct: true }], attackerId);
+        return out.length ? out.join(", ") : "Vision slit — crewman wounded";
+      }
+    }
+    const c = nearest("component");
+    if (!c || c.key.kind !== "component") return null;
+    // Chip damage starts no fires and sets off no ammunition.
+    const comp = componentOf(this.damage, c.key.id);
+    if (!comp || comp.health <= 0) return null;
+    comp.health = Math.max(0, comp.health - K.sniperChipDamage);
+    this.mods = this.computeMods();
+    if (comp.health <= 0) {
+      const name = COMPONENT_NAMES[c.key.id];
+      this.onDamageEvent?.(this, `${name} knocked out`);
+      this.checkKnockout(attackerId);
+      return `${name} knocked out`;
+    }
+    return `${COMPONENT_NAMES[c.key.id]} chipped (${Math.round(comp.health)}%)`;
+  }
+
   private penetrate(hit: ArmorHit, excessMm: number): string[] {
     const K = BALANCE.tankDamage;
     const entry = this.toHull(hit.point, new THREE.Vector3());

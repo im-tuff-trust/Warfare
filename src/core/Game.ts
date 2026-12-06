@@ -452,6 +452,13 @@ export class Game {
       st.pushFeed(`${pl.def.name} ${cause === "rammed" ? "rammed — it's going down" : "shot down"}`);
     };
 
+    // Our sniper chipping a tank: what the round hurt.
+    this.combat.onSniperChip = (attackerId, target, what) => {
+      if (attackerId !== this.player.id) return;
+      const out = what.includes("knocked out") || what.includes("wounded") || !target.isAlive();
+      useGameStore.getState().pushShotResult(!target.isAlive() ? "TARGET DESTROYED" : out ? "SNIPER HIT" : "ARMOUR CHIPPED", out ? "penetrated" : "blocked", what, out ? [what] : []);
+    };
+
     this.combat.onArmorHit((e) => {
       const mine = this.playerTank && e.attackerId === this.playerTank.id;
       const store = useGameStore.getState();

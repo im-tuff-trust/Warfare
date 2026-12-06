@@ -76,6 +76,9 @@ export class Combat {
     private effects: Effects,
   ) {}
 
+  /** A sniper round chipped an armoured target (what it hurt, for the shooter's feedback). */
+  onSniperChip?: (attackerId: number, target: Damageable, what: string) => void;
+
   onHit(l: HitListener) {
     this.listeners.push(l);
   }
@@ -149,6 +152,10 @@ export class Combat {
       this.effects.spark(hit.point, hit.normal);
       if (weapon.penetrationMm && this.canDamage(shooter, ref.owner)) {
         this.armorImpact(hit, dir, shooter, weapon.name, weapon.penetrationMm, false, 0, weapon.damage * 0.4);
+      } else if ((shooter as { role?: { id?: string } }).role?.id === "sniper" && ref.owner.applySniperHit && this.canDamage(shooter, ref.owner)) {
+        // Sniper rounds chip the outside of armour (tracks, engine deck, gun, vision slits).
+        const what = ref.owner.applySniperHit(hit.point, shooter.id);
+        if (what) this.onSniperChip?.(shooter.id, ref.owner, what);
       }
     } else {
       this.effects.impact(hit.point, hit.normal, false);

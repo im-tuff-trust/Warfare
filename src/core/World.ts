@@ -86,6 +86,8 @@ export interface Damageable {
   readonly isVehicle?: boolean;
   /** Best point to shoot at (e.g. an exposed tank commander). Defaults to centre(). */
   aimPoint?(out: THREE.Vector3): THREE.Vector3;
+  /** Armoured targets: a sniper round chipping the outside (small damage). Returns what it hurt. */
+  applySniperHit?(point: THREE.Vector3, attackerId: number): string | null;
   /** Armoured targets: resolve a projectile hitting an armour part. */
   applyArmorHit?(hit: ArmorHit): ArmorResult;
   /** Aircraft: a round hitting a component. Returns true if it destroyed the aircraft. */
