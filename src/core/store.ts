@@ -195,6 +195,8 @@ export interface HudState {
   marks: { x: number; y: number; dist: number; by: "spotter" | "you"; tank: boolean }[];
   spreadDeg: number;
   medkits: number;
+  /** Grenades left: frag, smoke, anti-tank. */
+  grenades: { frag: number; smoke: number; at: number };
   medkitProgress: number;
   legWounded: boolean;
   armWounded: boolean;
@@ -419,6 +421,7 @@ const defaultHud: HudState = {
   marks: [],
   spreadDeg: 0,
   medkits: 1,
+  grenades: { frag: 0, smoke: 0, at: 0 },
   medkitProgress: 0,
   legWounded: false,
   armWounded: false,

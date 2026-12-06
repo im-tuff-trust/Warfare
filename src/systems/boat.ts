@@ -293,11 +293,13 @@ export class Boat implements Damageable {
     // Helm.
     const engineOk = this.health.engine > 0;
     this.throttle = THREE.MathUtils.clamp(i.throttle, -1, 1);
-    const top = ((this.submerged ? (this.def.submergedKmh ?? this.def.maxSpeedKmh) : this.def.maxSpeedKmh) / 3.6) * (engineOk ? 1 : 0);
+    // User request: submarines go many times faster than the real thing (BALANCE.naval.subSpeedMult).
+    const speedMult = this.isSub ? N.subSpeedMult : 1;
+    const top = ((this.submerged ? (this.def.submergedKmh ?? this.def.maxSpeedKmh) : this.def.maxSpeedKmh) / 3.6) * speedMult * (engineOk ? 1 : 0);
     const want = this.throttle >= 0 ? this.throttle * top : this.throttle * top * N.reverseShare;
-    const acc = N.accelShare * (this.def.maxSpeedKmh / 3.6) * dt;
+    const acc = N.accelShare * ((this.def.maxSpeedKmh * speedMult) / 3.6) * dt;
     this.speed += THREE.MathUtils.clamp(want - this.speed, -acc * 1.5, acc);
-    const max = this.def.maxSpeedKmh / 3.6;
+    const max = (this.def.maxSpeedKmh * speedMult) / 3.6;
     const turnShare = Math.max(N.minTurnShare, Math.min(1, Math.abs(this.speed) / (max * 0.6)));
     this.yaw += -i.rudder * this.def.turnRate * turnShare * Math.sign(this.speed || 1) * dt;
 

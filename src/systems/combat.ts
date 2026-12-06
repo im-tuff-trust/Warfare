@@ -6,7 +6,10 @@ import type { Effects } from "../render/effects";
 import { damageAtDistance, splashDamage } from "./ballistics";
 import { audio, shotSound } from "../audio/audio";
 import type { HitResult } from "./damage";
-import type { ArmorHit, ArmorResult, Damageable, RayHit, World } from "../core/World";
+import { GROUPS, type ArmorHit, type ArmorResult, type Damageable, type RayHit, type World } from "../core/World";
+import { GRENADES, type GrenadeDef, type GrenadeKind } from "../data/grenades";
+import type { NationId } from "../data/nations";
+import { grenadeMesh } from "../render/grenadeModel";
 
 export interface HitEvent {
   attackerId: number;
@@ -173,6 +176,139 @@ export class Combat {
       this.effects.impact(hit.point, hit.normal, false);
     }
     if (weapon.incendiary) this.incendiaryRound(shooter, hit);
+  }
+
+  // ── Grenades (user request) ─────────────────────────────────────────
+
+  /** Frag and smoke grenades in flight or rolling: they bounce, then go off when the fuse runs out. */
+  private grenades: { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; kind: "frag" | "smoke"; def: GrenadeDef; shooter: Damageable; spin: THREE.Vector3 }[] = [];
+
+  /**
+   * Throw a grenade from `origin` with velocity `vel`. Frag and smoke grenades bounce and go off
+   * on a fuse; an anti-tank grenade flies on an impact fuse and punches armour on a direct hit.
+   */
+  throwGrenade(shooter: Damageable, nation: NationId, kind: GrenadeKind, origin: THREE.Vector3, vel: THREE.Vector3) {
+    const G = BALANCE.grenades;
+    const set = GRENADES[nation];
+    if (kind === "at") {
+      this.launch({
+        antiTank: true,
+        pos: origin.clone(),
+        start: origin.clone(),
+        vel: vel.clone(),
+        life: 6,
+        gravityMult: 1,
+        shooter,
+        mesh: grenadeMesh(set.at),
+        name: set.at.name,
+        damage: G.atDamage,
+        penetrationMm: set.at.penetrationMm,
+        heat: true,
+        extraLossPer100m: 0,
+        splashRadiusM: G.atSplashRadiusM,
+        splashDamage: G.atSplashDamage,
+        suppression: 1,
+      });
+      return;
+    }
+    const def = kind === "frag" ? set.frag : set.smoke;
+    const mesh = grenadeMesh(def);
+    mesh.position.copy(origin);
+    this.world.scene.add(mesh);
+    this.grenades.push({
+      mesh,
+      pos: origin.clone(),
+      vel: vel.clone(),
+      fuse: kind === "frag" ? G.fragFuseSec : G.smokeFuseSec,
+      kind,
+      def,
+      shooter,
+      spin: new THREE.Vector3(Math.random() * 12 - 6, Math.random() * 6 - 3, Math.random() * 12 - 6),
+    });
+  }
+
+  /** Grenades live in the world (AI soldiers look for them to get away). */
+  liveGrenades(): readonly { pos: THREE.Vector3; kind: "frag" | "smoke"; fuse: number }[] {
+    return this.grenades;
+  }
+
+  private tickGrenades(dt: number) {
+    const G = BALANCE.grenades;
+    const dir = new THREE.Vector3();
+    for (let i = this.grenades.length - 1; i >= 0; i--) {
+      const g = this.grenades[i];
+      g.fuse -= dt;
+      if (g.fuse <= 0) {
+        this.world.scene.remove(g.mesh);
+        this.grenades.splice(i, 1);
+        if (g.kind === "frag") this.grenadeBlast(g.shooter, g.pos, g.def.name);
+        else {
+          const at = g.pos.clone().setY(Math.max(g.pos.y, 0));
+          this.world.addSmoke(at.clone().add(new THREE.Vector3(0, G.smokeRadiusM * 0.5, 0)), G.smokeRadiusM, G.smokeDurationSec);
+          this.effects.smokeCloud(at, G.smokeRadiusM, G.smokeDurationSec);
+        }
+        continue;
+      }
+      const wet = this.world.waterDepth(g.pos.x, g.pos.z) > 0.3 && g.pos.y < 0.05;
+      if (wet) {
+        // In the water: sinks slowly and stops.
+        g.vel.multiplyScalar(Math.max(0, 1 - dt * 4));
+        g.vel.y = -0.6;
+      } else g.vel.y += BALANCE.physics.gravity * dt;
+      const speed = g.vel.length();
+      if (speed > 1e-3) {
+        dir.copy(g.vel).divideScalar(speed);
+        const step = speed * dt;
+        const hit = wet ? null : this.world.raycast(g.pos, dir, step + 0.04, GROUPS.cameraQuery);
+        if (hit) {
+          // Bounce: lose most of the speed into the surface, some along it.
+          const n = hit.normal;
+          const vn = g.vel.dot(n);
+          if (vn < 0) g.vel.addScaledVector(n, -(1 + G.bounce) * vn);
+          g.vel.multiplyScalar(G.bounceKeep);
+          g.pos.copy(hit.point).addScaledVector(n, 0.04);
+          if (n.y > 0.6 && g.vel.length() < 0.8) g.vel.set(0, 0, 0);
+          g.spin.multiplyScalar(0.6);
+        } else g.pos.addScaledVector(g.vel, dt);
+      }
+      g.mesh.position.copy(g.pos);
+      g.mesh.rotation.x += g.spin.x * dt;
+      g.mesh.rotation.y += g.spin.y * dt;
+      g.mesh.rotation.z += g.spin.z * dt;
+    }
+  }
+
+  /** A frag grenade goes off: fragments in a few metres, and solid cover between you and it saves you. */
+  private grenadeBlast(shooter: Damageable, at: THREE.Vector3, name: string) {
+    const G = BALANCE.grenades;
+    const wet = this.world.waterDepth(at.x, at.z) > 0.3 && at.y < 0.1;
+    if (wet) {
+      this.effects.splash(at.clone().setY(0), 1.5);
+      audio.play("explosion", at, 0.5);
+    } else this.effects.explosion(at.clone().setY(at.y + 0.2), G.fragFlashM);
+    const c = new THREE.Vector3();
+    const from = at.clone().setY(at.y + 0.25);
+    const dir = new THREE.Vector3();
+    for (const d of this.world.allDamageables()) {
+      if (!d.isAlive()) continue;
+      const dist = d.blastDistance ? d.blastDistance(at) : d.centre(c).distanceTo(at);
+      if (dist > G.fragRadiusM * 2) continue;
+      if (d.team !== shooter.team) d.addSuppression?.(2.5, at, this.world.time);
+      if (!this.canDamage(shooter, d)) continue;
+      let dmg = splashDamage(G.fragDamage, dist, G.fragRadiusM) * (wet ? 0.3 : 1);
+      if (dmg <= 0) continue;
+      // Behind a wall, a bank or a hull: the fragments mostly miss you.
+      d.centre(c);
+      const len = c.distanceTo(from);
+      if (len > 0.5) {
+        dir.copy(c).sub(from).divideScalar(len);
+        const block = this.world.raycast(from, dir, len - 0.4, GROUPS.cameraQuery);
+        if (block) dmg *= G.coverMult;
+      }
+      if (d.isVehicle) dmg *= G.vehicleMult;
+      const killed = d.applyExplosion(dmg, shooter.id);
+      this.emit({ attackerId: shooter.id, target: d, result: { zone: "torso", damage: dmg, killed, headshot: false }, distance: at.distanceTo(from), weaponName: name });
+    }
   }
 
   /** Small fires started by incendiary rounds in the ground (they burn whoever stands in them). */
@@ -443,6 +579,7 @@ export class Combat {
 
   update(dt: number) {
     if (this.groundFires.length) this.tickGroundFires(dt);
+    if (this.grenades.length) this.tickGrenades(dt);
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;

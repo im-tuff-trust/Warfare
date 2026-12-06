@@ -27,6 +27,42 @@ export const BALANCE = {
     boatBurnHullPerSec: 0.012,
     boatBurnSec: 25,
   },
+  /** Hand grenades (user request). Counts carried come from the role's equipment. */
+  grenades: {
+    /** Throw speed (m/s) and how far above the aim line it leaves the hand (degrees). */
+    throwSpeed: 17,
+    throwLiftDeg: 10,
+    /** Lying prone you can only lob it. */
+    proneSpeedMult: 0.6,
+    /** Time between throws. */
+    throwCooldownSec: 1.1,
+    fragFuseSec: 4,
+    fragRadiusM: 7,
+    fragDamage: 170,
+    /** Size of the flash (explosion effect). */
+    fragFlashM: 2.5,
+    /** Damage through solid cover (the line to the blast blocked). */
+    coverMult: 0.2,
+    /** Frags do little to armour. */
+    vehicleMult: 0.15,
+    /** Bounce: share of the into-surface speed returned, and of all speed kept. */
+    bounce: 0.3,
+    bounceKeep: 0.55,
+    smokeFuseSec: 1.5,
+    smokeRadiusM: 6,
+    smokeDurationSec: 28,
+    /** Anti-tank grenades: impact fuse, shorter throw. */
+    atSpeedMult: 0.75,
+    atDamage: 220,
+    atSplashRadiusM: 2.5,
+    atSplashDamage: 120,
+    /** AI: throws at enemies this far away (m), now and then, and not into its own men. */
+    aiMinRangeM: 10,
+    aiMaxRangeM: 30,
+    aiChancePerThink: 0.06,
+    aiCooldownSec: 14,
+    aiFriendlyClearM: 8,
+  },
   /** Performance pass (README §12.5). */
   perf: {
     /** A soldier standing still re-runs the character controller only this often. */
@@ -630,6 +666,8 @@ export const BALANCE = {
     accelShare: 0.18,
     /** Turning still works at this share of the turn rate when stopped (thrusters/rudder wash). */
     minTurnShare: 0.45,
+    /** Submarines' speed (surfaced and submerged) × this (user request: "like 10 times faster"). */
+    subSpeedMult: 10,
     /** Reverse top speed as a share of forward. */
     reverseShare: 0.3,
     /** Waves: bob height (m) and roll/pitch (rad) at rest; small boats bob more. */

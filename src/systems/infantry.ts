@@ -1,4 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
+import type { GrenadeKind } from "../data/grenades";
 import type { Boat } from "./boat";
 import type { Helicopter } from "./helicopter";
 import * as THREE from "three";
@@ -51,6 +52,10 @@ export interface SoldierIntent {
   binoculars: boolean;
   /** AI only: set this stance directly instead of toggling. */
   stance?: Stance;
+  /** Throw a grenade of this kind this tick (if any are left). */
+  grenade?: GrenadeKind | null;
+  /** AI: the throw's unit direction (else along yaw/pitch, lifted a little). */
+  throwDir?: THREE.Vector3;
   yaw: number;
   pitch: number;
   /** Optional camera ray used to find the aim point (third-person aiming). */
@@ -160,6 +165,7 @@ export class Soldier implements Damageable {
     this.label = opts.label ?? `${this.nation.adjective} ${this.role.name}`;
     this.health = createHealth(this.role.health);
     this.medkits = this.role.equipment.medkit ?? 0;
+    this.grenades = { frag: this.role.equipment.grenade ?? 0, smoke: this.role.equipment.smoke ?? 0, at: this.role.equipment.at_grenades ?? 0 };
     this.scopeOnPrimary = (this.role.equipment.scope ?? 0) > 0 && opts.fireMode === "semi";
 
     const loadout = resolveLoadout(opts.nation, opts.role, opts.fireMode);
@@ -510,6 +516,10 @@ export class Soldier implements Damageable {
     }
     this.switchTimer = Math.max(0, this.switchTimer - dt);
 
+    // ── Grenades ──
+    this.throwCooldown = Math.max(0, this.throwCooldown - dt);
+    if (intent.grenade) this.throwGrenade(intent.grenade, intent.throwDir);
+
     const w = this.weapon;
     if (intent.reload && this.medkitTimer <= 0) startReload(w);
     const canFire = !this.sprinting && this.switchTimer <= 0 && this.medkitTimer <= 0 && !this.usingBinoculars && !this.swimming;
@@ -635,6 +645,34 @@ export class Soldier implements Damageable {
    * into the ground keeps sinking. Lift the feet back onto whatever surface they're in (ground,
    * roof, box top — up to a step's height) every tick.
    */
+  /** Grenades left (frag, smoke, anti-tank). */
+  grenades = { frag: 0, smoke: 0, at: 0 };
+  private throwCooldown = 0;
+  /** Told when a grenade leaves the hand (first-person arm swing). */
+  onThrew?: (s: Soldier, kind: GrenadeKind) => void;
+
+  /** Throw one: along the aim, lifted a little (or along `dir`, for the AI's lobs). */
+  throwGrenade(kind: GrenadeKind, dir?: THREE.Vector3): boolean {
+    const G = BALANCE.grenades;
+    if (!this.health.alive || this.vehicle || this.swimming || this.chute !== "none" || this.medkitTimer > 0 || this.throwCooldown > 0) return false;
+    if (this.grenades[kind] <= 0) return false;
+    this.grenades[kind] -= 1;
+    this.throwCooldown = G.throwCooldownSec;
+    const lift = (G.throwLiftDeg * Math.PI) / 180;
+    const p = Math.min(Math.PI / 2 - 0.05, this.pitch + lift);
+    const d = dir?.clone() ?? new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(p), Math.sin(p), -Math.cos(this.yaw) * Math.cos(p));
+    let speed = G.throwSpeed * (this.stance === "prone" ? G.proneSpeedMult : 1) * (kind === "at" ? G.atSpeedMult : 1);
+    if (dir) speed = dir.length() > 1.01 ? dir.length() : speed;
+    d.normalize();
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const origin = this.eye(new THREE.Vector3()).addScaledVector(right, 0.2).addScaledVector(d, 0.45);
+    const vel = d.multiplyScalar(speed).addScaledVector(this.horizVel, 0.5);
+    this.combat.throwGrenade(this, this.nation.id, kind, origin, vel);
+    this.lastShotAt = performance.now();
+    this.onThrew?.(this, kind);
+    return true;
+  }
+
   /** How long this soldier has stood still (see update: the controller is skipped meanwhile). */
   private idleFor = 0;
   private stillAt = new THREE.Vector3(NaN, 0, 0);
@@ -853,6 +891,7 @@ export class Soldier implements Damageable {
       zoom: this.zoom(),
       spreadDeg: this.spreadDeg(),
       medkits: this.medkits,
+      grenades: { ...this.grenades },
       medkitProgress: this.medkitProgress(),
       legWounded: this.health.legSlowSec > 0,
       armWounded: this.health.armSwaySec > 0,

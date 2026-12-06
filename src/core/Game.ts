@@ -1959,6 +1959,10 @@ export class Game {
     i.switchWeapon = scoped ? 0 : wheel;
     i.medkit = inp.wasPressed("medkit");
     i.binoculars = inp.isDown("binoculars");
+    // G: a frag grenade (an anti-tank grenade if that's all you carry); T: smoke.
+    const gr = this.player.grenades;
+    i.grenade = inp.wasPressed("grenade") ? (gr.frag > 0 ? "frag" : gr.at > 0 ? "at" : null) : inp.wasPressed("smoke") ? "smoke" : null;
+    i.throwDir = undefined;
     i.stance = undefined;
     i.yaw = this.rig.aimYaw();
     i.pitch = this.rig.aimPitch();

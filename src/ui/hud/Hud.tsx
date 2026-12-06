@@ -238,6 +238,9 @@ export function Hud() {
         <div className="status" style={{ display: hud.mode !== "infantry" ? "none" : undefined }}>
           <span className="chip">{hud.stance.toUpperCase()}</span>
           <span className="chip">MEDKIT ×{hud.medkits}</span>
+          {hud.grenades.frag > 0 && <span className="chip">G FRAG ×{hud.grenades.frag}</span>}
+          {hud.grenades.frag === 0 && hud.grenades.at > 0 && <span className="chip">G AT GRENADE ×{hud.grenades.at}</span>}
+          {hud.grenades.smoke > 0 && <span className="chip">T SMOKE ×{hud.grenades.smoke}</span>}
           {hud.legWounded && <span className="chip warn">LEG HIT</span>}
           {hud.armWounded && <span className="chip warn">ARM HIT</span>}
           <span className="chip">{hud.thirdPerson ? "3RD PERSON" : "1ST PERSON"}</span>

@@ -72,6 +72,9 @@ export class SoldierBrain {
   private pitch = 0;
   private arrived = false;
   private intent: SoldierIntent = emptyIntent();
+  /** A grenade throw decided at the last think (velocity), thrown this tick. */
+  private pendingThrow: THREE.Vector3 | null = null;
+  private nextGrenadeAt = 5 + Math.random() * 10;
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
 
@@ -228,6 +231,12 @@ export class SoldierBrain {
     i.aim = aimAt !== null && !moveDir;
     i.trigger = canShoot && this.pullTrigger(dt);
 
+    if (this.pendingThrow) {
+      i.grenade = "frag";
+      i.throwDir = this.pendingThrow;
+      this.pendingThrow = null;
+    }
+
     // Reload when idle and the magazine is low.
     const w = s.weapon;
     if (!engaging && !w.reloading && w.mag < w.def.magazine * 0.5 && w.reserve > 0) {
@@ -235,6 +244,39 @@ export class SoldierBrain {
       if (Math.random() < 0.3) ctx.callout(s, s.nation.callouts.reloading);
     }
     return i;
+  }
+
+  /**
+   * Lob a frag at an enemy soldier 10–30 m off now and then (not when our own men are near
+   * where it will land). Low arc, aimed a little short for the roll.
+   */
+  private considerGrenade(ctx: SquadContext) {
+    const G = BALANCE.grenades;
+    const s = this.soldier;
+    const t = this.target;
+    const now = ctx.world.time;
+    if (!t || !this.targetVisible || s.grenades.frag <= 0 || now < this.nextGrenadeAt || t.isVehicle || t.isAircraft) return;
+    if (Math.random() >= G.aiChancePerThink) return;
+    const at = t.centre(this.tmp2).clone();
+    const eye = s.eye(new THREE.Vector3());
+    const dx = at.x - eye.x;
+    const dz = at.z - eye.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < G.aiMinRangeM || dist > G.aiMaxRangeM) return;
+    for (const d of ctx.world.allDamageables()) {
+      if (d.team !== s.team || d === s || !d.isAlive()) continue;
+      if (d.centre(this.tmp).distanceTo(at) < G.aiFriendlyClearM) return;
+    }
+    this.nextGrenadeAt = now + G.aiCooldownSec * (0.7 + Math.random() * 0.6);
+    const d = dist * 0.85;
+    const h = at.y - 0.8 - eye.y;
+    const v = G.throwSpeed * (s.stance === "prone" ? G.proneSpeedMult : 1);
+    const g = -BALANCE.physics.gravity;
+    const disc = v ** 4 - g * (g * d * d + 2 * h * v * v);
+    const angle = disc < 0 ? Math.PI / 4 : Math.atan((v * v - Math.sqrt(disc)) / (g * d));
+    const k = Math.cos(angle) / dist;
+    this.pendingThrow = new THREE.Vector3(dx * k, Math.sin(angle), dz * k).multiplyScalar(v);
+    ctx.callout(s, "Grenade!");
   }
 
   /** Where we're aiming this tick, or null. */
@@ -314,6 +356,7 @@ export class SoldierBrain {
       const hit = ctx.world.raycast(eye, dir.divideScalar(dist), dist, GROUPS.bulletQuery, { owner: s });
       this.friendlyInLine = !!hit?.hitbox && hit.hitbox.owner.team === s.team;
     }
+    this.considerGrenade(ctx);
     if (this.target !== prevTarget) {
       this.targetAcquiredAt = now;
       this.trackedFor = 0;
