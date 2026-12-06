@@ -474,6 +474,9 @@ export const BALANCE = {
     atRifleKillChance: 0.3,
     sniperSlitChance: 0.08,
     sniperSlitDamage: 25,
+    /** Any gun (user request): a round striking within this of a track chips it by this much. */
+    trackChipDamage: 3,
+    trackHitReachM: 0.6,
     /** Shell travel inside the tank after penetrating: base + excess penetration / divisor (m). */
     traceBaseM: 1.6,
     traceExcessDivisor: 25,

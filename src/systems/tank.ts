@@ -557,12 +557,13 @@ export class Tank implements Damageable {
   }
 
   /**
-   * A sniper round on the armour: it can't get through, but it chips the nearest outside part
-   * (a track link, the engine deck, the gun) and now and then goes through a vision slit.
+   * A rifle-calibre round on the armour: it can't get through, but it chips the outside. Any gun
+   * can shoot a track off (user request), a few points a hit; a sniper's aimed round also chips
+   * the engine deck, the gun and the ammunition stowage, and now and then finds a vision slit.
    */
-  // DESIGN-NOTE: deliberately small — around 14 hits wreck a track or the engine, and only slit
-  // shots hurt the crew — so a sniper can cripple a careless tank but not hunt armour.
-  applySniperHit(point: THREE.Vector3, attackerId: number): string | null {
+  // DESIGN-NOTE: deliberately small — around 14 sniper hits or 34 machine-gun hits wreck a track,
+  // and only slit shots hurt the crew — so small arms can cripple a careless tank, not kill it.
+  applySmallArmsHit(point: THREE.Vector3, attackerId: number, sniper: boolean): string | null {
     if (!this.alive) return null;
     const K = BALANCE.tankDamage;
     const at = this.toHull(point, new THREE.Vector3());
@@ -579,29 +580,33 @@ export class Tank implements Damageable {
           best = p;
         }
       }
-      return best;
+      return best ? { part: best, dist: bestD } : null;
     };
-    if (Math.random() < K.sniperSlitChance) {
+    if (sniper && Math.random() < K.sniperSlitChance) {
       const c = nearest("crew");
       if (c) {
-        const out = this.applyTrace([{ key: c.key, damage: K.sniperSlitDamage, direct: true }], attackerId);
+        const out = this.applyTrace([{ key: c.part.key, damage: K.sniperSlitDamage, direct: true }], attackerId);
         return out.length ? out.join(", ") : "Vision slit — crewman wounded";
       }
     }
-    const c = nearest("component");
-    if (!c || c.key.kind !== "component") return null;
+    const n = nearest("component");
+    if (!n || n.part.key.kind !== "component") return null;
+    const id = n.part.key.id;
+    const track = id === "trackL" || id === "trackR";
+    // Ordinary guns only hurt a track, and only when the round strikes right by it.
+    if (!sniper && (!track || n.dist > K.trackHitReachM)) return null;
     // Chip damage starts no fires and sets off no ammunition.
-    const comp = componentOf(this.damage, c.key.id);
+    const comp = componentOf(this.damage, id);
     if (!comp || comp.health <= 0) return null;
-    comp.health = Math.max(0, comp.health - K.sniperChipDamage);
+    comp.health = Math.max(0, comp.health - (sniper ? K.sniperChipDamage : K.trackChipDamage));
     this.mods = this.computeMods();
     if (comp.health <= 0) {
-      const name = COMPONENT_NAMES[c.key.id];
+      const name = COMPONENT_NAMES[id];
       this.onDamageEvent?.(this, `${name} knocked out`);
       this.checkKnockout(attackerId);
       return `${name} knocked out`;
     }
-    return `${COMPONENT_NAMES[c.key.id]} chipped (${Math.round(comp.health)}%)`;
+    return `${COMPONENT_NAMES[id]} chipped (${Math.round(comp.health)}%)`;
   }
 
   private penetrate(hit: ArmorHit, excessMm: number): string[] {
