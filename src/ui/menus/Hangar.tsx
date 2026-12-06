@@ -25,6 +25,7 @@ import { applyPlaneItems, canAddItem } from "../../systems/planeLoadout";
 const ROLE_NAMES = {
   fighter: "Fighter",
   attacker: "Ground attack",
+  rammer: "Ramming",
   transport: "Transport",
   glider: "Glider",
 } as const;

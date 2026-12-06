@@ -67,18 +67,24 @@ export const PLANE_LOOKS: Record<string, PlaneLook> = {
   de_fw190a: { ...fighterRad, wing: "taper", taper: 0.5, dihedral: 6, canopy: "bubble", camo: "mottle", top: [RLM.c75, RLM.c74, RLM.c02], under: RLM.c76, spinner: 0x1f2220, tailBand: 0xb3332c, fat: 1.12 },
   de_ju87d: { ...fighterIn, wing: "invgull", taper: 0.55, canopy: "long", fin: "square", gear: "spats", radiator: "chin", camo: "splinter", top: [RLM.c70, RLM.c71], under: RLM.c65, spinner: 0x2d3a2b, fat: 1.1 },
   de_fw190r8: { ...fighterRad, wing: "taper", taper: 0.5, dihedral: 6, canopy: "bubble", camo: "mottle", top: [RLM.c75, RLM.c74, RLM.c02], under: RLM.c76, spinner: 0x1f2220, tailBand: 0x2f5a9a, noseBand: 0x1f2220, fat: 1.18 },
+  de_ta152h: { ...fighterIn, wing: "taper", taper: 0.45, dihedral: 6, canopy: "bubble", radiator: "chin", blades: 3, camo: "mottle", top: [RLM.c75, 0x5c6348, RLM.c02], under: RLM.c76, spinner: 0x1f2220, tailBand: 0xb3332c, fat: 1.05 },
+  de_hs129b: { ...fighterRad, engine: "twin_radial", wing: "taper", taper: 0.5, dihedral: 4, canopy: "framed", fin: "square", camo: "splinter", top: [RLM.c70, RLM.c71], under: RLM.c65, spinner: 0x2d3a2b, fat: 0.9 },
   de_ju52: { ...transport, engine: "tri_radial", wing: "taper", taper: 0.45, fin: "square", gear: "fixed", camo: "splinter", top: [RLM.c70, RLM.c71], under: RLM.c65, spinner: 0x2d3a2b, corrugated: true, fat: 1.35 },
   // USSR: two-tone greys on fighters, green/black on the Il-2.
   su_yak9: { ...fighterIn, wing: "taper", taper: 0.5, dihedral: 7, canopy: "framed", radiator: "belly", camo: "wave", top: [VVS.blueGrey, VVS.darkGrey], under: VVS.light, spinner: 0xa62e25 },
   su_la5: { ...fighterRad, wing: "taper", taper: 0.5, dihedral: 6, canopy: "framed", camo: "wave", top: [VVS.blueGrey, VVS.darkGrey], under: VVS.light, spinner: 0xe8e4d8, noseBand: 0xa62e25, fat: 1.05 },
   su_il2: { ...fighterIn, wing: "taper", taper: 0.45, sweep: 0.25, dihedral: 5, canopy: "long", radiator: "chin", camo: "blotch", top: [VVS.green, VVS.black, 0x5e5a3a], under: VVS.light, spinner: 0x24261f, fat: 1.2 },
   su_i16: { ...fighterRad, wing: "taper", taper: 0.6, dihedral: 5, canopy: "framed", fin: "round", blades: 2, camo: "plain", top: [VVS.green], under: VVS.light, spinner: 0xa62e25, noseBand: 0xa62e25, fat: 1.45 },
+  su_yak3: { ...fighterIn, wing: "taper", taper: 0.5, dihedral: 7, canopy: "bubble", radiator: "belly", camo: "wave", top: [VVS.blueGrey, VVS.darkGrey], under: VVS.light, spinner: 0xe8e4d8, noseBand: 0xa62e25 },
+  su_pe2: { ...fighterIn, engine: "twin_inline", wing: "taper", taper: 0.45, dihedral: 6, canopy: "long", fin: "twin", camo: "wave", top: [VVS.green, VVS.black], under: VVS.light, spinner: 0x24261f, fat: 1.1 },
   su_li2: { ...transport, camo: "blotch", top: [VVS.green, VVS.black, 0x5e5a3a], under: VVS.light, spinner: 0x24261f },
   // Britain: dark green / ocean grey with sky bands and invasion stripes.
   uk_spitfire9: { ...fighterIn, wing: "elliptic", dihedral: 6, canopy: "framed", radiator: "wing", blades: 4, camo: "wave", top: [RAF.green, RAF.ocean], under: RAF.seaGrey, spinner: RAF.sky, tailBand: RAF.sky, stripes: true, flash: "raf", propTips: true, fat: 0.92 },
   uk_hurricane2: { ...fighterIn, wing: "taper", taper: 0.6, dihedral: 6, canopy: "framed", radiator: "belly", camo: "wave", top: [RAF.green, RAF.earth], under: RAF.seaGrey, spinner: RAF.sky, tailBand: RAF.sky, flash: "raf", propTips: true, fat: 1.15 },
   uk_typhoon: { ...fighterIn, wing: "taper", taper: 0.55, dihedral: 5, canopy: "bubble", radiator: "chin", blades: 4, camo: "wave", top: [RAF.green, RAF.ocean], under: RAF.seaGrey, spinner: RAF.sky, tailBand: RAF.sky, stripes: true, flash: "raf", propTips: true, fat: 1.2 },
   uk_hurricane1r: { ...fighterIn, wing: "taper", taper: 0.6, dihedral: 6, canopy: "framed", radiator: "belly", camo: "wave", top: [RAF.green, RAF.earth], under: 0x1a1a1a, spinner: 0x1a1a1a, flash: "raf", propTips: true, fat: 1.15 },
+  uk_tempest5: { ...fighterIn, wing: "elliptic", dihedral: 5, canopy: "bubble", radiator: "chin", blades: 4, camo: "wave", top: [RAF.green, RAF.ocean], under: RAF.seaGrey, spinner: RAF.sky, tailBand: RAF.sky, stripes: true, flash: "raf", propTips: true, fat: 1.15 },
+  uk_mosquito6: { ...fighterIn, engine: "twin_inline", wing: "taper", taper: 0.45, dihedral: 4, wingPos: "mid", canopy: "framed", camo: "wave", top: [RAF.green, RAF.ocean], under: RAF.seaGrey, spinner: RAF.sky, stripes: true, flash: "raf", propTips: true, fat: 1.1 },
   uk_dakota: { ...transport, camo: "wave", top: [RAF.green, RAF.earth], under: RAF.seaGrey, spinner: 0x222222, stripes: true, flash: "raf", propTips: true },
   // France: three-tone khaki / green / brown, tricolour rudders.
   fr_d520: { ...fighterIn, wing: "taper", taper: 0.5, dihedral: 6, canopy: "framed", radiator: "belly", camo: "blotch", top: [FR.khaki, FR.green, FR.brown], under: FR.under, spinner: FR.blueGrey, flash: "french", fat: 0.95 },
@@ -86,6 +92,8 @@ export const PLANE_LOOKS: Record<string, PlaneLook> = {
   fr_mb152: { ...fighterRad, wing: "rect", taper: 0.8, dihedral: 6, canopy: "framed", fin: "square", camo: "blotch", top: [FR.khaki, FR.brown, FR.green], under: FR.under, spinner: FR.brown, flash: "french", fat: 1.1 },
   fr_br693: { ...fighterRad, engine: "twin_radial", wing: "taper", taper: 0.5, dihedral: 5, canopy: "glazed_nose", fin: "twin", camo: "blotch", top: [FR.green, FR.brown, FR.blueGrey], under: FR.under, spinner: FR.blueGrey, flash: "french" },
   fr_vg33r: { ...fighterIn, wing: "taper", taper: 0.5, dihedral: 6, canopy: "framed", radiator: "belly", camo: "blotch", top: [FR.green, FR.brown, FR.khaki], under: FR.under, spinner: FR.brown, noseBand: 0xc9c9c0, flash: "french" },
+  fr_h75: { ...fighterRad, wing: "taper", taper: 0.55, dihedral: 6, canopy: "framed", camo: "blotch", top: [FR.khaki, FR.green, FR.brown], under: FR.under, spinner: FR.khaki, flash: "french" },
+  fr_ln411: { ...fighterRad, wing: "invgull", taper: 0.6, canopy: "framed", fin: "square", gear: "retract", camo: "blotch", top: [FR.blueGrey, FR.green, FR.khaki], under: FR.under, spinner: FR.blueGrey, flash: "french", fat: 1.05 },
   fr_mb220: { ...transport, camo: "blotch", top: [FR.khaki, FR.green, FR.brown], under: FR.under, spinner: 0x222222, flash: "french" },
   // USA: olive drab over neutral grey, bare metal Mustang and Lightning.
   us_p51d: { ...fighterIn, wing: "taper", taper: 0.45, dihedral: 6, canopy: "bubble", radiator: "belly", fin: "square", blades: 4, camo: "metal", top: [US.metal, US.metal], under: US.metal, spinner: 0xb2342a, noseBand: 0xd5b52d, stripes: true, propTips: true },
@@ -93,6 +101,8 @@ export const PLANE_LOOKS: Record<string, PlaneLook> = {
   us_p38l: { ...fighterIn, engine: "twin_inline", twinBoom: true, wing: "taper", taper: 0.45, dihedral: 3, canopy: "bubble", fin: "twin", gear: "tricycle", camo: "metal", top: [US.metal, US.metal], under: US.metal, spinner: US.metal, noseBand: 0x2a2a2a, stripes: true, propTips: true },
   us_f6f5: { ...fighterRad, wing: "taper", taper: 0.6, dihedral: 7, wingPos: "mid", canopy: "framed", fin: "round", blades: 3, camo: "plain", top: [0x1d2840], under: 0x1d2840, spinner: 0x1d2840, gloss: true, fat: 1.35 },
   us_p39q: { ...fighterIn, wing: "taper", taper: 0.55, dihedral: 4, canopy: "framed", fin: "round", gear: "tricycle", radiator: "wing", camo: "plain", top: [US.od], under: US.grey, spinner: US.od, noseBand: 0xb2342a, propTips: true, fat: 1.05 },
+  us_f4u1d: { ...fighterRad, wing: "invgull", taper: 0.55, canopy: "bubble", fin: "round", blades: 3, camo: "plain", top: [0x1d2840], under: 0x1d2840, spinner: 0x1d2840, gloss: true, fat: 1.25 },
+  us_p40n: { ...fighterIn, wing: "taper", taper: 0.5, dihedral: 6, canopy: "framed", radiator: "chin", camo: "plain", top: [US.od], under: US.grey, spinner: 0xe6e3d8, noseBand: 0xe6e3d8, propTips: true, fat: 1.05 },
   us_c47: { ...transport, camo: "plain", top: [US.od], under: US.grey, spinner: 0x222222, stripes: true, propTips: true },
   // Gliders.
   us_cg4a: { ...glider, camo: "plain", top: [US.od], under: US.grey, spinner: 0, stripes: true },

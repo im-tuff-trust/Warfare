@@ -71,7 +71,7 @@ Main Menu
 
 Multiplayer (added after v1 on request): **team PvP + AI** over peer-to-peer WebRTC. Vercel static hosting has no game server, so one player's browser hosts the authoritative battle and the free PeerJS service only introduces browsers by a five-letter room code (`src/net/`). Players split across the two sides, AI fills the ranks, and the real players vote on the map in the lobby. Clients move their own soldier locally and send its state and shots; the host decides hits, deaths, captures and tickets, and streams snapshots, effects and sounds at 20 Hz. Stage 1 covers remote infantry; remote players driving vehicles comes later.
 
-Naval (added after v1 on request): Normandy has the Channel along its west edge, with a beach and a jetty for each side. Deploy as **Navy** to take a torpedo boat (torpedoes, autocannon, depth charges), a landing craft (your squad aboard: beach it and drop the ramp) or a submarine (periscope depth or deep, where guns can't reach; torpedoes; deck gun). Destroyers (several turrets that fire in turn, a torpedo launcher, depth charges and sonar, AA guns) hunt submarines, fight ships and shell enemies ashore. Boats start far out at sea. At the helm you drive like a car: hold **W** to go ahead, **S** to go astern (let go and she slows to a stop), **A/D** to steer. Hold **Shift** for the gun sight: the guns follow the mouse and stay laid on that bearing when you let go; LMB fires. Submerged, the camera goes under water with your boat and you see nothing but her. Each side also keeps AI torpedo boats, a submarine and a destroyer at sea, and spare boats at its jetty for anyone to take (E). Data in `src/data/boats.ts`, tunables in `BALANCE.naval`, systems in `src/systems/boat.ts` and `src/systems/navy.ts`.
+Naval (added after v1 on request): Normandy has the Channel along its west edge, with a beach and a jetty for each side. Deploy as **Navy** to take a torpedo boat (torpedoes, autocannon, depth charges), a landing craft (your squad aboard: beach it and drop the ramp) or a submarine (periscope depth or deep, where guns can't reach; torpedoes; deck gun). Destroyers (several turrets that fire in turn, a torpedo launcher, depth charges and sonar, AA guns) hunt submarines, fight ships and shell enemies ashore. Boats start far out at sea. At the helm you drive like a car: hold **W** to go ahead, **S** to go astern (let go and she slows to a stop), **A/D** to steer. Hold **Shift** for the gun sight: the guns follow the mouse and stay laid on that bearing when you let go; LMB fires. Submerged, the camera goes under water: you see your own boat and the hulls of the boats overhead against the bright surface, and nothing else. Each side also keeps AI torpedo boats, a submarine and a destroyer at sea, and spare boats at its jetty for anyone to take (E). Each nation has two types of most kinds (e.g. PT boat Elco or Higgins, Gato or Balao, Fletcher or Gleaves), picked under the kind in the Navy menu; helicopters likewise have two types per nation. Data in `src/data/boats.ts`, tunables in `BALANCE.naval`, systems in `src/systems/boat.ts` and `src/systems/navy.ts`.
 
 Beach assault (Normandy): Germany holds the Atlantic Wall — concrete bunkers with firing slits, machine-gun nests, sandbagged trenches and steel hedgehogs on the sand — and the other side comes ashore. Every attacking infantryman, the player's squad and every reinforcement included, starts in a landing craft far out at sea; the craft run in, beach and drop their ramps, escorted by their side's warships (the defenders' fleet comes up from down the coast). Its armour (the player's tank too) is put ashore in the cleared lanes and pushes up to the beach exits. If you play Germany, you defend from behind the bunkers. Map data in `scripts/gen-normandy.mjs` (`assault`, `npcs[].side`), system in `src/systems/beachAssault.ts`, tunables in `BALANCE.beachAssault`.
 
@@ -159,11 +159,11 @@ Weapon stats (per entry): damage, rate of fire, magazine size, reload time, effe
 
 | Nation | Light / Medium | Heavy / Other |
 |---|---|---|
-| Germany | Panzer III Ausf. J, Panzer IV Ausf. H, Panther Ausf. G | Tiger I, StuG III Ausf. G |
-| USSR | T-34/76, T-34-85 | KV-1, IS-2, SU-100 |
-| UK | Cromwell, Sherman Firefly, Matilda II | Churchill Mk VII |
-| France | Renault R35, Hotchkiss H39, Somua S35 | Char B1 bis |
-| USA | M24 Chaffee, M4A3 Sherman, M4A3E8 Sherman | M26 Pershing, M10 Wolverine |
+| Germany | Panzer II Ausf. F, Panzer III Ausf. J, Panzer IV Ausf. H, Panther Ausf. G | Tiger I, Tiger II, StuG III Ausf. G, Jagdpanzer IV/70 |
+| USSR | T-70, T-34/76, T-34-85 | KV-1, IS-2, SU-100, ISU-152 |
+| UK | Cromwell, Comet I, Sherman Firefly, Matilda II | Churchill Mk VII, Achilles |
+| France | Renault R35, Hotchkiss H39, FCM 36, Somua S35, Char D2 | Char B1 bis |
+| USA | M5A1 Stuart, M24 Chaffee, M4A3 Sherman, M4A3E8 Sherman | M26 Pershing, M10 Wolverine, M18 Hellcat |
 
 Each tank data entry: hull and turret armor (front/side/rear in mm), main gun (caliber, penetration, reload), top speed, turret traverse speed, crew positions, base module slots, minimap/radio availability.
 
@@ -259,13 +259,15 @@ Penetration math: compare shell penetration (adjusted for distance) vs. effectiv
 
 ### 5.1 Aircraft roster (all available at start)
 
-| Nation | Fighter | Ground attack / Bomber | Transport (paratroopers) |
-|---|---|---|---|
-| Germany | Bf 109 G, Fw 190 A | Ju 87 Stuka | Ju 52 |
-| USSR | Yak-9, La-5 | Il-2 Sturmovik | Li-2 |
-| UK | Spitfire Mk IX, Hurricane Mk II | Hawker Typhoon | C-47 Dakota |
-| France | Dewoitine D.520, Morane-Saulnier MS.406 | Bloch MB.152, Breguet 693 | Bloch MB.220 *(stand-in)* |
-| USA | P-51D Mustang | P-47D Thunderbolt, P-38 Lightning | C-47 Skytrain |
+| Nation | Fighter | Ground attack / Bomber | Ramming | Transport (paratroopers) |
+|---|---|---|---|---|
+| Germany | Bf 109 G, Fw 190 A, Ta 152 H | Ju 87 Stuka, Hs 129 B | Fw 190 A-8/R8 Sturmbock | Ju 52 |
+| USSR | Yak-9, La-5, Yak-3 | Il-2 Sturmovik, Pe-2 | I-16 (taran) | Li-2 |
+| UK | Spitfire Mk IX, Hurricane Mk II, Tempest V | Hawker Typhoon, Mosquito FB.VI | Hurricane Mk I (reinforced) | C-47 Dakota |
+| France | Dewoitine D.520, Morane-Saulnier MS.406, Curtiss H-75A | Bloch MB.152, Breguet 693, Loire-Nieuport LN.411 | Arsenal VG.33 (renforcé) | Bloch MB.220 *(stand-in)* |
+| USA | P-51D Mustang, F6F Hellcat, P-40N Warhawk | P-47D Thunderbolt, P-38 Lightning, F4U-1D Corsair | P-39Q Airacobra (ram) | C-47 Skytrain |
+
+**Ramming planes** (their own role, user request): an armoured nose that **destroys any aircraft it flies into** outright, plane or helicopter, whatever the speeds; it flies on with light damage. Two rammers meeting: the slower one goes down. Other collisions: the slower aircraft loses.
 
 Transports are AI-flown in v1 (used for the paratrooper spawn). The player flies fighters and ground-attack planes.
 

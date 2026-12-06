@@ -82,6 +82,10 @@ export interface Selection {
   heliParas: boolean;
   /** Navy: which boat you take out (maps with a sea only). */
   boat: BoatKind;
+  /** Navy: which type of that kind (boat id; the nation's first if unset or not theirs). */
+  boatModel?: string;
+  /** Helicopter: which type (heli id; the nation's first if unset or not theirs). */
+  heli?: string;
   /** Who you fight ("auto": a nation other than yours). */
   enemy: NationId | "auto";
   difficulty: Difficulty;
@@ -510,7 +514,7 @@ function sanitizeSelection(s: Selection): Selection {
   const difficulty: Difficulty = s.difficulty === "easy" || s.difficulty === "hard" ? s.difficulty : "normal";
   const map: MapId = MAPS.some((m) => m.id === s.map) ? s.map : DEFAULT_MAP;
   const boat: BoatKind = s.boat === "landing" || s.boat === "submarine" || s.boat === "destroyer" ? s.boat : "patrol";
-  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, boat, enemy, difficulty, map };
+  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, boat, boatModel: typeof s.boatModel === "string" ? s.boatModel : undefined, heli: typeof s.heli === "string" ? s.heli : undefined, enemy, difficulty, map };
 }
 
 let nextId = 1;

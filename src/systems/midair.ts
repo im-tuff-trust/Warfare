@@ -38,10 +38,12 @@ export function sweptContacts(f: readonly Flier[]): [number, number][] {
 }
 
 /**
- * Which of two colliding aircraft goes down (user request: one goes down, not both). The slower
- * one loses; a rammer counts as faster by `rammerEdge`. At near-equal speeds a coin decides.
+ * Which of two colliding aircraft goes down (user request: one goes down, not both). A ramming
+ * plane always wins against anything that isn't one (user request: it destroys any plane it rams).
+ * Otherwise the slower one loses (two rammers count the same edge); at near-equal speeds a coin decides.
  */
 export function collisionLoser(speedA: number, speedB: number, rammerA: boolean, rammerB: boolean, rammerEdge: number, tieMps: number, rand = Math.random): 0 | 1 {
+  if (rammerA !== rammerB) return rammerA ? 1 : 0;
   const a = speedA / (rammerA ? rammerEdge : 1);
   const b = speedB / (rammerB ? rammerEdge : 1);
   if (Math.abs(a - b) < tieMps) return rand() < 0.5 ? 0 : 1;

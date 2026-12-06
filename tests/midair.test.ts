@@ -23,8 +23,12 @@ describe("mid-air collisions", () => {
   it("exactly one goes down: the slower, or a coin flip at equal speed", () => {
     expect(collisionLoser(80, 140, false, false, 0.85, 1.7)).toBe(0);
     expect(collisionLoser(140, 80, false, false, 0.85, 1.7)).toBe(1);
-    // A rammer wins at a little less speed.
+    // A ramming plane always wins against anything that isn't one, however slow it is.
     expect(collisionLoser(125, 140, true, false, 0.85, 1.7)).toBe(1);
+    expect(collisionLoser(40, 160, true, false, 0.85, 1.7)).toBe(1);
+    expect(collisionLoser(160, 40, false, true, 0.85, 1.7)).toBe(0);
+    // Two rammers: the slower loses (each counted with the same edge).
+    expect(collisionLoser(80, 140, true, true, 0.85, 1.7)).toBe(0);
     expect(collisionLoser(100, 100.5, false, false, 0.85, 1.7, () => 0.2)).toBe(0);
     expect(collisionLoser(100, 100.5, false, false, 0.85, 1.7, () => 0.8)).toBe(1);
   });

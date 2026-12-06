@@ -30,9 +30,9 @@ describe("aircraft roster & hangar data", () => {
     }
   });
 
-  it("gives fighters 2–3 hardpoints and attackers 4–6 (README §5.2)", () => {
+  it("gives fighters and rammers 2–3 hardpoints and attackers 4–6 (README §5.2)", () => {
     for (const p of PLANES.filter((x) => x.playable)) {
-      const [lo, hi] = p.role === "fighter" ? [2, 3] : [4, 6];
+      const [lo, hi] = p.role === "fighter" || p.role === "rammer" ? [2, 3] : [4, 6];
       expect(p.hardpoints, p.id).toBeGreaterThanOrEqual(lo);
       expect(p.hardpoints, p.id).toBeLessThanOrEqual(hi);
     }

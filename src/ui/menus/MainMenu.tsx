@@ -8,7 +8,8 @@ import { NationMark } from "./NationMark";
 import { Garage } from "./Garage";
 import { Hangar } from "./Hangar";
 import { KeyBindings } from "./KeyBindings";
-import { BOAT_KIND_NAMES, boatOf } from "../../data/boats";
+import { BOAT_KIND_NAMES, boatOf, boatsOf } from "../../data/boats";
+import { heliOf, helisOf } from "../../data/helicopters";
 
 const DEPLOY_OPTIONS = [
   { id: "infantry", name: "Infantry squad", sub: "Commander + 5 soldiers on foot", icon: "⚔" },
@@ -209,6 +210,17 @@ export function MainMenu({
       {selection.deployAs === "heli" && (
         <section>
           <h2>Helicopter</h2>
+          <div className="cards boat-cards">
+            {helisOf(selection.nation).map((h) => (
+              <button key={h.id} className={`card ${heliOf(selection.nation, selection.heli).id === h.id ? "selected" : ""}`} onClick={() => updateSelection({ heli: h.id })}>
+                <span className="icon">✇</span>
+                <span>{h.name}</span>
+                <small>
+                  {h.maxSpeedKmh} km/h · {h.layout === "twin" ? "twin rotors" : "single rotor"} · armour {h.health}
+                </small>
+              </button>
+            ))}
+          </div>
           <label className="check">
             <input type="checkbox" checked={selection.heliParas} onChange={(e) => updateSelection({ heliParas: e.target.checked })} /> Carry paratroopers in the back (3 men)
           </label>
@@ -225,7 +237,7 @@ export function MainMenu({
           <h2>Navy</h2>
           <div className="cards boat-cards">
             {(["patrol", "destroyer", "landing", "submarine"] as const).map((k) => {
-              const b = boatOf(selection.nation, k);
+              const b = boatOf(selection.nation, k, selection.boatModel);
               return (
                 <button key={k} className={`card ${selection.boat === k ? "selected" : ""}`} onClick={() => updateSelection({ boat: k })}>
                   <span className="icon">{k === "submarine" ? "◒" : k === "landing" ? "⛴" : k === "destroyer" ? "🚢" : "⚓"}</span>
@@ -235,6 +247,19 @@ export function MainMenu({
               );
             })}
           </div>
+          {boatsOf(selection.nation, selection.boat).length > 1 && (
+            <div className="cards boat-cards">
+              {boatsOf(selection.nation, selection.boat).map((b) => (
+                <button key={b.id} className={`card ${boatOf(selection.nation, selection.boat, selection.boatModel).id === b.id ? "selected" : ""}`} onClick={() => updateSelection({ boatModel: b.id })}>
+                  <span>{b.name}</span>
+                  <small>
+                    {b.maxSpeedKmh} km/h · {b.gun?.name ?? `${b.mgs} MGs`}
+                    {b.torpedoes ? ` · ${b.torpedoes} torpedoes` : ""}
+                  </small>
+                </button>
+              ))}
+            </div>
+          )}
           <p className="hint">
             {selection.boat === "submarine"
               ? "You start at sea off your dock. C dives (periscope depth, then deep, where guns can't reach you), Space surfaces. R fires a torpedo along your heading; LMB the deck gun when surfaced; hold B for the periscope. Enemy torpedo boats hunt you with sonar and depth charges."

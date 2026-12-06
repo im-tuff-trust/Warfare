@@ -48,9 +48,15 @@ export class HeliOps {
   }
 
   /** Deploy: crew in seats (members 0–2), the rest in the back. */
-  deploy(nation: NationId, team: number, members: Soldier[]) {
+  deploy(nation: NationId, team: number, members: Soldier[], id?: string) {
+    const def = heliOf(nation, id);
+    if (this.heli && this.heli.def !== def) {
+      for (const s of this.heli.aboard()) this.heli.unboard(s);
+      this.heli.dispose();
+      this.heli = null;
+    }
     if (!this.heli) {
-      this.heli = new Helicopter(this.world, this.combat, this.effects, heliOf(nation), team, this.pad.pos, this.pad.yaw);
+      this.heli = new Helicopter(this.world, this.combat, this.effects, def, team, this.pad.pos, this.pad.yaw);
       this.heli.onEvent = (_h, t) => this.feed(t);
     } else this.heli.reset(this.pad.pos, this.pad.yaw);
     for (const s of this.heli.aboard()) this.heli.unboard(s);

@@ -366,7 +366,7 @@ export class Game {
     };
     this.heliOps.onDropped = (s, h) => this.onHeliDropped(s, h);
     this.heliPadPos = pad.pos.clone();
-    if (heliDeploy) this.heliOps.deploy(sel.nation, 0, this.squad.members);
+    if (heliDeploy) this.heliOps.deploy(sel.nation, 0, this.squad.members, sel.heli);
     this.sniper = new SniperTeam(this.world);
     this.sniper.onCallout = (s, text) => this.callout(s, text);
     this.rig.yaw = this.spawn.yaw;
@@ -391,7 +391,7 @@ export class Game {
       this.navy = new Navy(this.world, this.combat, this.effects, map.sea, [sel.nation, this.enemyNation], stations);
       this.navy.feed = (t) => useGameStore.getState().pushFeed(t);
       this.navy.onSunk = (b, attackerId) => this.onBoatSunk(b, attackerId);
-      if (sel.deployAs === "navy") this.navy.deployPlayer(sel.boat, 0, this.player, this.squad.members);
+      if (sel.deployAs === "navy") this.navy.deployPlayer(sel.boat, 0, this.player, this.squad.members, sel.boatModel);
       if (assault) {
         this.assault = new BeachAssault(this.navy, assault, assaultDefender === 0 ? 1 : 0);
         // Ashore: AI soldiers make for their posts.
@@ -677,8 +677,11 @@ export class Game {
     const fog = scene.fog;
     const bg = scene.background;
     const hidden: THREE.Object3D[] = [];
+    // Under water you see your own boat and the hulls of the others overhead (user request), the
+    // bright surface above them, and nothing else.
+    const keep = new Set<THREE.Object3D>(this.navy?.boats.map((b) => b.model.root) ?? [sub.model.root]);
     for (const o of scene.children) {
-      if (o === sub.model.root || (o as THREE.Light).isLight || !o.visible) continue;
+      if (keep.has(o) || (o as THREE.Light).isLight || !o.visible) continue;
       o.visible = false;
       hidden.push(o);
     }
@@ -686,11 +689,25 @@ export class Game {
     const water = new THREE.Color(0x1d4a52).lerp(new THREE.Color(0x07161b), depth);
     scene.fog = new THREE.Fog(water, 4, 150 - depth * 60);
     scene.background = water;
+    this.waterCeiling ??= new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x5aa6ad, fog: true }),
+    );
+    // The surface seen from below: a lighter sheet the hulls stand out against (fogged with distance).
+    const ceiling = this.waterCeiling;
+    ceiling.scale.setScalar(2000);
+    ceiling.position.set(this.camera.position.x, -0.05, this.camera.position.z);
+    (ceiling.material as THREE.MeshBasicMaterial).color.set(0x5aa6ad).lerp(water, 0.35 + depth * 0.4);
+    scene.add(ceiling);
     this.renderer.render(scene, this.camera);
+    scene.remove(ceiling);
     scene.fog = fog;
     scene.background = bg;
     for (const o of hidden) o.visible = true;
   }
+
+  /** The sea surface seen from under water (renderUnderwater). */
+  private waterCeiling: THREE.Mesh | null = null;
 
   private airborne(): ({ kind: "plane"; craft: Plane } | { kind: "heli"; craft: Helicopter })[] {
     const out: ({ kind: "plane"; craft: Plane } | { kind: "heli"; craft: Helicopter })[] = [];
@@ -725,7 +742,13 @@ export class Game {
       down.add(lose);
       const L = list[lose][0];
       const W = list[win][0];
+      // Rammed by a ramming plane: destroyed on the spot (user request), not just sent down.
+      const rammed = W.kind === "plane" && !!W.craft.def.rammer && !(L.kind === "plane" && L.craft.def.rammer);
       L.craft.rammedBy(W.craft.id, W.craft.def.name);
+      if (rammed) {
+        if (L.kind === "plane") L.craft.destroy(W.craft.id, "rammed");
+        else L.craft.applyComponentHit("airframe", 1e6, W.craft.id);
+      }
       if (W.kind === "plane") {
         const dmg = BALANCE.air.componentHealth * R.winnerDamage * (W.craft.def.rammer ? R.rammerDamageMult : 1);
         W.craft.applyComponentHit("engine", dmg, L.craft.id, 0);
@@ -2072,12 +2095,12 @@ export class Game {
         this.clearGlider();
         if (useGameStore.getState().selection.deployAs === "glider") this.boardGlider();
         this.heliOps.clear();
-        if (useGameStore.getState().selection.deployAs === "heli") this.heliOps.deploy(useGameStore.getState().selection.nation, 0, this.squad.members);
+        if (useGameStore.getState().selection.deployAs === "heli") this.heliOps.deploy(useGameStore.getState().selection.nation, 0, this.squad.members, useGameStore.getState().selection.heli);
         if (this.assault?.attacker === 0 && useGameStore.getState().selection.deployAs === "infantry") this.assault.embarkGroup(this.squad.members);
         if (useGameStore.getState().selection.deployAs === "navy" && this.navy) {
           this.boatThrottle = 0;
           this.boatGunLocal = null;
-          this.navy.deployPlayer(useGameStore.getState().selection.boat, 0, this.player, this.squad.members);
+          this.navy.deployPlayer(useGameStore.getState().selection.boat, 0, this.player, this.squad.members, useGameStore.getState().selection.boatModel);
         }
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;

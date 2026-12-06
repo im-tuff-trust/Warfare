@@ -175,7 +175,7 @@ export class BoatModel {
       turret(this.gunMount, this.gunBarrel, this.gunTip, -L * 0.36, 0);
       this.gunPos.set(0, F + 1.4, -L * 0.36 - 7.8);
       const extra: [number, number, boolean][] = [[-L * 0.29, 1.6, false]];
-      const aftZ = aftN === 3 ? [L * 0.22, L * 0.31, L * 0.39] : [L * 0.32, L * 0.4];
+      const aftZ = aftN >= 3 ? [L * 0.22, L * 0.31, L * 0.39] : aftN === 2 ? [L * 0.32, L * 0.4] : aftN === 1 ? [L * 0.37] : [];
       aftZ.forEach((z, k) => extra.push([z, k === aftN - 2 ? 2.2 : 0, true]));
       for (const [z, raise, aft] of extra) {
         const t = { mount: new THREE.Group(), barrel: new THREE.Group(), tip: new THREE.Object3D(), aft };

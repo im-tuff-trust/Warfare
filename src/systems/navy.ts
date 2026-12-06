@@ -131,8 +131,8 @@ export class Navy {
     return { pos: new THREE.Vector3(d.x + f.x * out + r.x * side, 0, d.z + f.z * out + r.z * side), yaw: d.yaw + Math.PI };
   }
 
-  private spawn(team: number, kind: BoatKind, at: { pos: THREE.Vector3; yaw: number }): Boat {
-    const b = new Boat(this.world, this.combat, this.effects, boatOf(this.nations[team], kind), team, at.pos, at.yaw);
+  private spawn(team: number, kind: BoatKind, at: { pos: THREE.Vector3; yaw: number }, id?: string): Boat {
+    const b = new Boat(this.world, this.combat, this.effects, boatOf(this.nations[team], kind, id), team, at.pos, at.yaw);
     b.onEvent = (_b, t) => {
       if (this.isPlayerBoat(b)) this.feed(t);
     };
@@ -211,24 +211,24 @@ export class Navy {
    * Deploy option "Navy": a fresh boat of the chosen kind for the player — tied up at the jetty
    * (torpedo boat, landing craft), or out at sea off the dock (submarine). The squad rides along.
    */
-  deployPlayer(kind: BoatKind, team: number, player: Soldier, squad: readonly Soldier[]): Boat {
+  deployPlayer(kind: BoatKind, team: number, player: Soldier, squad: readonly Soldier[], id?: string): Boat {
     for (const m of squad) {
       const b = this.boatOf(m);
       if (b) b.unboard(m);
     }
     const at = this.offshore(team, kind === "destroyer" ? 9 : kind === "submarine" ? 7 : kind === "landing" ? 6 : 8);
-    const b = this.spawn(team, kind, at);
+    const b = this.spawn(team, kind, at, id);
     b.board(player, true);
     for (const m of squad) if (m !== player && m.isAlive()) b.board(m, false);
     this.playerRef = player;
     this.feed(
       kind === "submarine"
-        ? `Captain of the ${b.def.name} — W/S telegraph, A/D rudder, C dive, Space surface, R torpedo, LMB deck gun (surfaced)`
+        ? `Captain of the ${b.def.name} — W forward, S back, A/D steer, C dive, Space surface, R torpedo, LMB deck gun (surfaced)`
         : kind === "destroyer"
-          ? `Captain of the ${b.def.name} — W/S telegraph, A/D rudder, LMB main guns (turrets that bear fire in turn), R torpedo, G depth charge`
+          ? `Captain of the ${b.def.name} — W forward, S back, A/D steer, LMB main guns (turrets that bear fire in turn), R torpedo, G depth charge`
           : kind === "landing"
           ? `At the helm of the ${b.def.name} with ${b.passengers.length} men — run her onto the beach and press G to drop the ramp`
-          : `Captain of the ${b.def.name} — W/S telegraph, A/D rudder, R torpedo, G depth charge, LMB ${b.def.gun?.name ?? "gun"}`,
+          : `Captain of the ${b.def.name} — W forward, S back, A/D steer, R torpedo, G depth charge, LMB ${b.def.gun?.name ?? "gun"}`,
     );
     return b;
   }

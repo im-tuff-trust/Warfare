@@ -35,8 +35,19 @@ export const HELICOPTERS: HeliDef[] = [
   { id: "uk_hoverfly", nation: "uk", name: "Hoverfly III", layout: "single", maxSpeedKmh: 160, climbMs: 6, yawRate: 1.1, health: 460, passengers: 5, rotorR: 7, lengthM: 13, color: 0x4e4c34, noseGun: "lmg" },
   { id: "su_omega", nation: "ussr", name: "Bratukhin Omega II", layout: "twin", maxSpeedKmh: 165, climbMs: 5.5, yawRate: 0.9, health: 540, passengers: 5, rotorR: 5.5, lengthM: 11, color: 0x4f5a32, noseGun: "lmg" },
   { id: "fr_se3101", nation: "france", name: "SE.3101 Libération", layout: "single", maxSpeedKmh: 155, climbMs: 6, yawRate: 1.2, health: 440, passengers: 5, rotorR: 6.5, lengthM: 12, color: 0x6b6a45, noseGun: "lmg" },
+  // A second type each (user request: more helicopters) — lighter and quicker, or bigger.
+  { id: "de_fl282", nation: "germany", name: "Fl 282 Kolibri (armed)", layout: "single", maxSpeedKmh: 185, climbMs: 7.5, yawRate: 1.35, health: 380, passengers: 5, rotorR: 6, lengthM: 9.5, color: 0x6c7276, noseGun: "smg" },
+  { id: "us_r6", nation: "usa", name: "Sikorsky R-6 Hoverfly II (armed)", layout: "single", maxSpeedKmh: 190, climbMs: 7, yawRate: 1.25, health: 420, passengers: 5, rotorR: 7.6, lengthM: 11.5, color: 0x5a5f3c, noseGun: "lmg" },
+  { id: "uk_w9", nation: "uk", name: "Cierva W.9 (armed)", layout: "single", maxSpeedKmh: 180, climbMs: 6.5, yawRate: 1.2, health: 440, passengers: 5, rotorR: 7, lengthM: 12, color: 0x5c6264, noseGun: "lmg" },
+  { id: "su_g4", nation: "ussr", name: "Bratukhin G-4", layout: "twin", maxSpeedKmh: 180, climbMs: 6.5, yawRate: 1, health: 560, passengers: 5, rotorR: 5.8, lengthM: 11.5, color: 0x6f7c82, noseGun: "lmg" },
+  { id: "fr_se3000", nation: "france", name: "SNCASE SE.3000", layout: "twin", maxSpeedKmh: 170, climbMs: 5.5, yawRate: 0.95, health: 560, passengers: 5, rotorR: 6, lengthM: 12.5, color: 0x5f6c75, noseGun: "lmg" },
 ];
 
-export function heliOf(nation: NationId): HeliDef {
-  return HELICOPTERS.find((h) => h.nation === nation) ?? HELICOPTERS[0];
+/** The nation's helicopter: the one picked (by id) if it's theirs, else their first. */
+export function heliOf(nation: NationId, id?: string): HeliDef {
+  return HELICOPTERS.find((h) => h.nation === nation && h.id === id) ?? HELICOPTERS.find((h) => h.nation === nation) ?? HELICOPTERS[0];
+}
+
+export function helisOf(nation: NationId): HeliDef[] {
+  return HELICOPTERS.filter((h) => h.nation === nation);
 }
