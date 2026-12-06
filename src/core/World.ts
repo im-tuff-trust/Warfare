@@ -52,6 +52,8 @@ export interface ArmorHit {
   attackerId: number;
   /** HE: bursts inside on penetration, and can wreck tracks even when it does not. */
   splashRadiusM?: number;
+  /** Infantry anti-tank weapon (rocket launcher, anti-tank rifle): punches through any armour. */
+  antiTank?: boolean;
 }
 
 export interface ArmorResult {
@@ -76,6 +78,8 @@ export interface Damageable {
   applyExplosion(damage: number, attackerId: number): boolean;
   /** World position of the centre of mass, for splash damage. */
   centre(out: THREE.Vector3): THREE.Vector3;
+  /** Long targets (ships): distance from a blast to the nearest point of the hull, used instead of the centre. */
+  blastDistance?(at: THREE.Vector3): number;
   /** Multiplier on suppression this entity's shots cause (role-based). */
   readonly suppressionMult?: number;
   /** Optional: receives suppression from near misses. */

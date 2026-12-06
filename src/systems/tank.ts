@@ -525,14 +525,23 @@ export class Tank implements Damageable {
     const penetrationMm = roundPenetrationAt(hit.penetrationMm, hit.distance, hit.heat, hit.extraLossPer100m);
     const effectiveArmorMm = effectiveArmor(armorMm, angleDeg);
     let outcome: ArmorResult["outcome"];
-    if (!hit.heat && isRicochet(angleDeg)) outcome = "ricochet";
+    // DESIGN-NOTE: infantry anti-tank weapons (Bazooka, Panzerschreck, PIAT, VB, PTRD) punch
+    // through any armour, at any angle (user request) — the armour model still decides for guns.
+    if (hit.antiTank) outcome = "penetrated";
+    else if (!hit.heat && isRicochet(angleDeg)) outcome = "ricochet";
     else outcome = penetrationMm >= effectiveArmorMm ? "penetrated" : "blocked";
     let killed = false;
     let knockedOut: string[] = [];
     if (this.alive) {
       this.lastAttackerId = hit.attackerId;
       if (outcome === "penetrated") {
-        knockedOut = this.penetrate(hit, penetrationMm - effectiveArmorMm);
+        knockedOut = this.penetrate(hit, Math.max(penetrationMm - effectiveArmorMm, hit.antiTank ? 60 : 0));
+        // Anti-tank rounds that get inside usually finish it: ammunition or fuel goes up.
+        const K = BALANCE.tankDamage;
+        if (hit.antiTank && this.alive && Math.random() < (hit.heat ? K.atRocketKillChance : K.atRifleKillChance)) {
+          this.knockOut(hit.attackerId, Math.random() < 0.5 ? "ammo" : "fire");
+          knockedOut = [...knockedOut, "TANK DESTROYED"];
+        }
       } else if ((hit.splashRadiusM ?? 0) > 0) {
         // HE that doesn't get through can still break a track.
         knockedOut = this.blastTracks(hit);
@@ -709,9 +718,15 @@ export class Tank implements Damageable {
     this.damage.onFire = false;
     for (const c of this.damage.crew) c.health = 0;
     this.model.setDestroyed(true, this.nation.vehicleColor);
+    // It goes up: a fireball and a pall of black smoke (the ammunition blows the hatches out).
     const centre = this.centre(new THREE.Vector3());
-    this.effects.explosion(centre, cause === "ammo" ? 7 : 3);
-    if (cause === "ammo") this.effects.explosion(this.model.turret.getWorldPosition(new THREE.Vector3()), 5);
+    const big = cause === "ammo" || cause === "fire";
+    this.effects.explosion(centre, cause === "ammo" ? 10 : big ? 7 : 4);
+    if (cause === "ammo") this.effects.explosion(this.model.turret.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 1.5, 0)), 6);
+    if (big) {
+      this.effects.burn(centre.clone());
+      this.effects.smokeCloud(centre.clone().add(new THREE.Vector3(0, 2, 0)), 5, 25, 0x1c1b1a);
+    }
     const s = this.occupant;
     if (s) {
       this.dismount();

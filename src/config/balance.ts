@@ -469,6 +469,9 @@ export const BALANCE = {
      * hits finds a vision slit and wounds the crewman behind it.
      */
     sniperChipDamage: 7,
+    /** Infantry anti-tank weapons always get through; then this share of rocket / AT-rifle hits knock the tank out at once. */
+    atRocketKillChance: 0.75,
+    atRifleKillChance: 0.3,
     sniperSlitChance: 0.08,
     sniperSlitDamage: 25,
     /** Shell travel inside the tank after penetrating: base + excess penetration / divisor (m). */

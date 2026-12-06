@@ -30,6 +30,8 @@ export type ArmorListener = (e: ArmorEvent) => void;
 
 /** Something in flight: an infantry rocket or a tank shell. */
 interface Projectile {
+  /** Fired from an infantry anti-tank weapon (punches through armour). */
+  antiTank?: boolean;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   start: THREE.Vector3;
@@ -105,6 +107,7 @@ export class Combat {
     audio.play(shotSound(weapon), muzzle);
     if (weapon.projectile === "rocket") {
       this.launch({
+        antiTank: weapon.class === "anti_tank",
         pos: muzzle.clone(),
         start: muzzle.clone(),
         vel: dir.clone().multiplyScalar(weapon.muzzleVelocity),
@@ -151,7 +154,7 @@ export class Combat {
       // Small arms on armour: sparks. Anti-tank rifles (with penetration) get a real armour check.
       this.effects.spark(hit.point, hit.normal);
       if (weapon.penetrationMm && this.canDamage(shooter, ref.owner)) {
-        this.armorImpact(hit, dir, shooter, weapon.name, weapon.penetrationMm, false, 0, weapon.damage * 0.4);
+        this.armorImpact(hit, dir, shooter, weapon.name, weapon.penetrationMm, false, 0, weapon.damage * 0.4, undefined, 0, weapon.class === "anti_tank");
       } else if ((shooter as { role?: { id?: string } }).role?.id === "sniper" && ref.owner.applySniperHit && this.canDamage(shooter, ref.owner)) {
         // Sniper rounds chip the outside of armour (tracks, engine deck, gun, vision slits).
         const what = ref.owner.applySniperHit(hit.point, shooter.id);
@@ -159,6 +162,30 @@ export class Combat {
       }
     } else {
       this.effects.impact(hit.point, hit.normal, false);
+    }
+  }
+
+  /**
+   * A blast that isn't a projectile: torpedoes, depth charges. Under water it throws up a column
+   * of spray instead of a fireball.
+   */
+  blast(shooter: Damageable, at: THREE.Vector3, radiusM: number, damage: number, name: string) {
+    const wet = this.world.waterDepth(at.x, at.z) > 1 && at.y < 1;
+    if (wet) {
+      this.effects.splash(at.clone().setY(0), radiusM / 2);
+      audio.play("explosion", at, radiusM / 6);
+      if (at.y > -2) this.effects.explosion(at.clone().setY(0.5), radiusM * 0.4);
+    } else this.effects.explosion(at, radiusM);
+    const c = new THREE.Vector3();
+    for (const d of this.world.allDamageables()) {
+      if (!d.isAlive()) continue;
+      const dist = d.blastDistance ? d.blastDistance(at) : d.centre(c).distanceTo(at);
+      if (dist < radiusM * 2 && d.team !== shooter.team) d.addSuppression?.(2, at, this.world.time);
+      if (!this.canDamage(shooter, d)) continue;
+      const dmg = splashDamage(damage, dist, radiusM);
+      if (dmg <= 0) continue;
+      const killed = d.applyExplosion(dmg, shooter.id);
+      this.emit({ attackerId: shooter.id, target: d, result: { zone: "torso", damage: dmg, killed, headshot: false }, distance: 0, weaponName: name });
     }
   }
 
@@ -322,6 +349,7 @@ export class Combat {
     damage: number,
     distanceFrom?: THREE.Vector3,
     splashRadiusM = 0,
+    antiTank = false,
   ): ArmorResult | null {
     const target = hit.hitbox!.owner;
     if (!target.applyArmorHit || !hit.hitbox!.part) return null;
@@ -338,6 +366,7 @@ export class Combat {
       damage,
       attackerId: shooter.id,
       splashRadiusM,
+      antiTank,
     };
     const result = target.applyArmorHit(ah);
     if (result.outcome === "ricochet") this.effects.spark(hit.point, hit.normal, 3);
@@ -409,7 +438,7 @@ export class Combat {
     } else if (hit && ref?.part) {
       directTarget = ref.owner;
       if (this.canDamage(p.shooter, ref.owner)) {
-        this.armorImpact(hit, dir, p.shooter, p.name, p.penetrationMm, p.heat, p.extraLossPer100m, p.damage, p.start, p.splashRadiusM);
+        this.armorImpact(hit, dir, p.shooter, p.name, p.penetrationMm, p.heat, p.extraLossPer100m, p.damage, p.start, p.splashRadiusM, !!p.antiTank);
       }
     } else if (hit && ref?.zone) {
       directTarget = ref.owner;
@@ -419,9 +448,11 @@ export class Combat {
       }
       this.effects.impact(at, hit.normal, true);
     } else if (hit && p.splashRadiusM <= 0) {
-      // Solid shot into the ground or a wall.
-      this.effects.dust(at, 1.2);
+      // Solid shot into the ground or a wall (or the sea).
+      if (this.world.waterDepth(at.x, at.z) > 1 && at.y < 0.5) this.effects.splash(at, 0.6);
+      else this.effects.dust(at, 1.2);
     }
+    if (p.splashRadiusM > 0 && this.world.waterDepth(at.x, at.z) > 1 && at.y < 0.5) this.effects.splash(at, Math.min(4, 0.4 + p.splashRadiusM / 3));
     if (p.splashRadiusM > 0) this.explode(at, p, directTarget);
   }
 
@@ -435,7 +466,7 @@ export class Combat {
     const c = new THREE.Vector3();
     for (const d of this.world.allDamageables()) {
       if (d === alreadyHit || !d.isAlive()) continue;
-      const dist = d.centre(c).distanceTo(at);
+      const dist = d.blastDistance ? d.blastDistance(at) : d.centre(c).distanceTo(at);
       if (dist < radius * 2 && d.team !== p.shooter.team) d.addSuppression?.(p.suppression, at, this.world.time);
       if (!this.canDamage(p.shooter, d)) continue;
       const dmg = splashDamage(p.splashDamage, dist, radius);

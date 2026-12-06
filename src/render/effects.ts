@@ -242,6 +242,28 @@ export class Effects {
     }
   }
 
+  /** A column of spray where something big hits or bursts in the water (size ~1 for a shell, 4+ for a torpedo). */
+  splash(at: THREE.Vector3, size: number) {
+    const n = Math.min(16, 4 + Math.round(size * 3));
+    for (let i = 0; i < n; i++) {
+      const d = this.take("impact") as THREE.Mesh;
+      (d.material as THREE.MeshBasicMaterial).color.set(0xe6eeee);
+      d.position.set(at.x + (Math.random() - 0.5) * size, 0.2, at.z + (Math.random() - 0.5) * size);
+      d.scale.setScalar(1.2 * size * (0.6 + Math.random() * 0.6));
+      const vel = new THREE.Vector3((Math.random() - 0.5) * 3 * size, (6 + Math.random() * 8) * Math.sqrt(size), (Math.random() - 0.5) * 3 * size);
+      this.active.push({ obj: d, life: 1.1, maxLife: 1.1, kind: "impact", vel });
+    }
+  }
+
+  /** Foam behind a moving boat or above a running torpedo. */
+  wake(at: THREE.Vector3, size: number) {
+    const d = this.take("impact") as THREE.Mesh;
+    (d.material as THREE.MeshBasicMaterial).color.set(0xdfe8e8);
+    d.position.set(at.x + (Math.random() - 0.5) * size, 0.12, at.z + (Math.random() - 0.5) * size);
+    d.scale.set(size * 1.6, 0.25, size * 1.6);
+    this.active.push({ obj: d, life: 1.6, maxLife: 1.6, kind: "impact", vel: new THREE.Vector3(0, 0, 0), rise: true });
+  }
+
   muzzleFlash(at: THREE.Vector3) {
     const m = this.take("flash") as THREE.Mesh;
     m.position.copy(at);
