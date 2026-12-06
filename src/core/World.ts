@@ -318,7 +318,8 @@ export class World {
     const groups = new Map<string, THREE.Mesh[]>();
     for (const o of this.scene.children) {
       const m = o as THREE.Mesh;
-      if (before.has(o) || !m.isMesh || m.type !== "Mesh" || m.name || m.children.length || Array.isArray(m.material)) continue;
+      // (InstancedMesh reports type "Mesh" too: its instances would be lost.)
+      if (before.has(o) || !m.isMesh || m.type !== "Mesh" || (m as THREE.InstancedMesh).isInstancedMesh || m.name || m.children.length || Array.isArray(m.material)) continue;
       const mat = m.material as THREE.Material;
       if (mat.transparent) continue;
       const attrs = Object.keys(m.geometry.attributes).sort().join(",");

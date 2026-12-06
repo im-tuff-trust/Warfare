@@ -1,3 +1,4 @@
+import { MAPS } from "../data/maps";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { audio } from "../audio/audio";
 import { AfterActionReport } from "./menus/AfterActionReport";
@@ -204,7 +205,7 @@ export function App() {
       {paused && !hangarOpen && (
         <div className="pause" onClick={() => gameRef.current?.requestPointerLock()}>
           <div className="pause-box" onClick={(e) => e.stopPropagation()}>
-            <h2>Proving Ground</h2>
+            <h2>{MAPS.find((m) => m.id === useGameStore.getState().selection.map)?.name}</h2>
             <button className="deploy" onClick={() => gameRef.current?.requestPointerLock()}>
               Click to play
             </button>

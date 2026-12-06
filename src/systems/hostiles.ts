@@ -3,6 +3,7 @@ import { SoldierBrain, type SquadContext } from "../ai/squadAI";
 import type { CoverBox, CoverSpot } from "../ai/tactics";
 import type { World } from "../core/World";
 import type { Soldier } from "./infantry";
+import { BALANCE } from "../config/balance";
 
 interface Hostile {
   soldier: Soldier;
@@ -10,6 +11,8 @@ interface Hostile {
   /** What they came from (a tank whose hatch was forced), so a respawn can clear them. */
   origin: object | null;
   deadFor: number;
+  /** Time not yet simulated (far soldiers update every few ticks). */
+  pending: number;
   /** Garrison soldiers come back from their camp and return to their post. */
   respawn?: HostileRespawn;
 }
@@ -38,6 +41,9 @@ export class Hostiles {
   /** Difficulty: scales the respawn delays. */
   respawnMult = 1;
   private claimedCover = new Map<Soldier, CoverSpot>();
+  /** Where the player is: soldiers far from it think and move at a lower rate (README §12.5). */
+  focus: THREE.Vector3 | null = null;
+  private tickNo = 0;
 
   constructor(
     private world: World,
@@ -47,7 +53,7 @@ export class Hostiles {
   /** Add a soldier holding a point (default: where they stand) or rushing to it. */
   add(s: Soldier, origin: object | null = null, point?: THREE.Vector3, type: "hold" | "rush" = "hold", respawn?: HostileRespawn) {
     const brain = new SoldierBrain(s);
-    this.list.push({ soldier: s, brain, origin, deadFor: 0, respawn });
+    this.list.push({ soldier: s, brain, origin, deadFor: 0, pending: 0, respawn });
     brain.setOrder({ type, point: (point ?? s.position).clone(), issuedAt: this.world.time }, this.context(s));
   }
 
@@ -65,6 +71,8 @@ export class Hostiles {
   }
 
   update(dt: number, bodyLifeSec = 30) {
+    const L = BALANCE.aiLod;
+    this.tickNo++;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const h = this.list[i];
       const s = h.soldier;
@@ -90,7 +98,17 @@ export class Hostiles {
       }
       // Riding in a vehicle (a helicopter): the vehicle carries them.
       if (s.vehicle) continue;
-      s.update(dt, h.brain.update(dt, this.context(s)));
+      // Far from the player: every 2nd or 3rd tick with the time saved up (staggered so the
+      // work spreads evenly). Under fire they run every tick again.
+      h.pending += dt;
+      if (this.focus && s.suppression < 0.05) {
+        const d2 = s.position.distanceToSquared(this.focus);
+        const every = d2 > L.farM * L.farM ? 3 : d2 > L.midM * L.midM ? 2 : 1;
+        if ((this.tickNo + i) % every !== 0) continue;
+      }
+      const step = Math.min(h.pending, L.maxStepSec);
+      h.pending = 0;
+      s.update(step, h.brain.update(step, this.context(s)));
     }
   }
 

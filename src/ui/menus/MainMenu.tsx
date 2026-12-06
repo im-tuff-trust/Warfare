@@ -1,3 +1,4 @@
+import { MAPS } from "../../data/maps";
 import { BALANCE } from "../../config/balance";
 import { NATIONS, NATION_IDS } from "../../data/nations";
 import { ROLES, ROLE_IDS, resolveLoadout } from "../../data/roles";
@@ -78,7 +79,7 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
     <div className="menu" style={{ ["--accent" as string]: nation.themeColor }}>
       <header className="menu-header">
         <h1>Combined Arms '44</h1>
-        <p className="subtitle">Proving Ground · Milestone 11: Nations &amp; menus</p>
+        <p className="subtitle">Skirmish vs AI · {MAPS.find((m) => m.id === selection.map)?.name}</p>
       </header>
 
       <section>
@@ -98,6 +99,18 @@ export function MainMenu({ onDeploy }: { onDeploy: () => void }) {
               </button>
             );
           })}
+        </div>
+      </section>
+
+      <section>
+        <h2>Map</h2>
+        <div className="cards map-cards">
+          {MAPS.map((m) => (
+            <button key={m.id} className={`card map-card ${selection.map === m.id ? "selected" : ""}`} onClick={() => updateSelection({ map: m.id })}>
+              <b>{m.name}</b>
+              <small>{m.blurb}</small>
+            </button>
+          ))}
         </div>
       </section>
 

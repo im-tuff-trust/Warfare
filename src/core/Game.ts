@@ -225,7 +225,7 @@ export class Game {
     this.world.scene.add(this.camera);
     this.camera.add(this.viewModel.root);
 
-    const map = await fetchMap("test_range");
+    const map = await fetchMap(useGameStore.getState().selection.map);
     SoldierModel.attachLod(this.world.scene);
     this.mapData = map;
     const sceneBefore = new Set(this.world.scene.children);
@@ -887,8 +887,8 @@ export class Game {
       const into = team === 0 ? this.allies : this.hostiles;
       const make = (role: RoleId, at: THREE.Vector3, label: string, fireMode: "semi" | "auto" = "semi") =>
         new Soldier(this.world, this.combat, { nation, role, fireMode, team, position: at.clone().setY(0.1), yaw: 0, label });
-      const general = make("regular", hq.tent, `${side} general`);
-      into.add(general, hq, hq.tent, "hold");
+      const general = make("regular", hq.generalPost, `${side} general`);
+      into.add(general, hq, hq.generalPost, "hold");
       this.command.setGeneral(team, general);
       hq.mgNests.forEach((p) => {
         const mg = make("heavy", p, `${side} HQ machine gunner`, "auto");
@@ -1090,7 +1090,7 @@ export class Game {
     const check = checkDropZone(this.mapData, x, z, P.edgeMarginM);
     if (!check.ok) {
       st.pushFeed(`Drop zone refused (${check.reason}) — using the default`);
-      [x, z] = [160, 40];
+      [x, z] = this.mapData.defaultDropZone ?? DEFAULT_DROP_ZONE;
     }
     const dz = new THREE.Vector3(x, 0, z);
     const pad = this.mapData.airstrip?.pad;
@@ -1111,7 +1111,7 @@ export class Game {
     const check = checkDropZone(this.mapData, x, z, BALANCE.para.edgeMarginM);
     if (!check.ok) {
       st.pushFeed(`Zone refused (${check.reason}) — using the default`);
-      [x, z] = DEFAULT_DROP_ZONE;
+      [x, z] = this.mapData.defaultDropZone ?? DEFAULT_DROP_ZONE;
     }
     return new THREE.Vector3(x, 0, z);
   }
@@ -1706,6 +1706,7 @@ export class Game {
     this.updateGlider(dt);
     Soldier.tickFalling(dt);
     this.updateEnemyDrops(dt);
+    this.hostiles.focus = this.allies.focus = this.player.position;
     this.hostiles.update(dt);
     this.allies.update(dt);
     this.spotting.update(dt, this.spotters());

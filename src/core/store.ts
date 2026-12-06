@@ -1,3 +1,4 @@
+import { DEFAULT_MAP, MAPS, type MapId } from "../data/maps";
 import { create } from "zustand";
 import type { NationId } from "../data/nations";
 import { defaultTank, findTank, type TankDef } from "../data/tanks";
@@ -81,6 +82,7 @@ export interface Selection {
   /** Who you fight ("auto": a nation other than yours). */
   enemy: NationId | "auto";
   difficulty: Difficulty;
+  map: MapId;
 }
 
 export interface HeliHud {
@@ -362,7 +364,7 @@ export const DEFAULT_SQUAD: SquadSlotSelection[] = [
   { role: "heavy", fireMode: "semi" },
 ];
 
-const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true, enemy: "auto", difficulty: "normal" };
+const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true, enemy: "auto", difficulty: "normal", map: DEFAULT_MAP };
 
 const defaultHud: HudState = {
   health: 100,
@@ -478,7 +480,8 @@ function sanitizeSelection(s: Selection): Selection {
   const nation = nations.includes(s.nation) ? s.nation : "usa";
   const enemy = nations.includes(s.enemy) && s.enemy !== nation ? s.enemy : "auto";
   const difficulty: Difficulty = s.difficulty === "easy" || s.difficulty === "hard" ? s.difficulty : "normal";
-  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, enemy, difficulty };
+  const map: MapId = MAPS.some((m) => m.id === s.map) ? s.map : DEFAULT_MAP;
+  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, enemy, difficulty, map };
 }
 
 let nextId = 1;

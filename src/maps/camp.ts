@@ -120,6 +120,8 @@ export function buildCamp(world: World, camp: CampData, label: (text: string) =>
 /** Where a side's general sits, and the posts of the guard around the tent. */
 export interface HeadquartersLayout {
   tent: THREE.Vector3;
+  /** Where the general stands: behind the map table (not inside it). */
+  generalPost: THREE.Vector3;
   /** MG nests flanking the front of the tent (sandbagged). */
   mgNests: THREE.Vector3[];
   /** Riflemen posts around it. */
@@ -173,5 +175,5 @@ export function buildHeadquarters(world: World, camp: CampData, label: (text: st
   const sign = label(`${camp.team === 0 ? "Friendly" : "Enemy"} HQ`);
   sign.position.set(tent.x, 4.2, tent.z);
   world.scene.add(sign);
-  return { tent, mgNests, guardPosts, cover };
+  return { tent, generalPost: at(0, -2.3), mgNests, guardPosts, cover };
 }

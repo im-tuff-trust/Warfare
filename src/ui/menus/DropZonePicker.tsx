@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { mapUrl } from "../../data/maps";
 import { BALANCE } from "../../config/balance";
 import { DEFAULT_DROP_ZONE, useGameStore } from "../../core/store";
 import { checkDropZone } from "../../systems/dropZone";
@@ -31,16 +32,17 @@ export function DropZonePicker() {
   const updateSelection = useGameStore((s) => s.updateSelection);
   const [error, setError] = useState<string | null>(null);
 
+  const mapId = useGameStore((st) => st.selection.map);
   useEffect(() => {
     let live = true;
-    fetch(`${import.meta.env.BASE_URL}maps/test_range/map.json`)
+    fetch(mapUrl(mapId))
       .then((r) => r.json())
       .then((m: PickerMap) => live && setMap(m))
       .catch(() => live && setError("Map failed to load"));
     return () => {
       live = false;
     };
-  }, []);
+  }, [mapId]);
 
   const check = map ? checkDropZone(map, dz[0], dz[1], BALANCE.para.edgeMarginM) : null;
 

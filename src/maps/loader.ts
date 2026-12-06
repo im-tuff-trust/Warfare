@@ -7,6 +7,7 @@ import type { RoleId } from "../data/roles";
 import type { AirbaseData, AirstripData, TargetOrbit } from "../core/AirController";
 import { buildCamp, type CampData } from "./camp";
 import type { ObjectiveDef } from "../systems/objectives";
+import { mapUrl, type MapId } from "../data/maps";
 import { TownBuilder, type TownData } from "./town";
 import { WaterMap, type CrossingData, type RiverData } from "./water";
 import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
@@ -65,6 +66,10 @@ export interface MapData {
   camps?: CampData[];
   /** Capture points (README §2). */
   objectives?: ObjectiveDef[];
+  /** Dirt roads (visual only): centre-line points (x, z) and width. */
+  roads?: { width: number; points: [number, number][] }[];
+  /** Where paratroopers go if the chosen drop zone is refused on this map. */
+  defaultDropZone?: [number, number];
   /** A town of enterable buildings (README §8). */
   town?: TownData;
   /** AI infantry squads: each starts at its side's camp and holds this post. */
@@ -102,7 +107,7 @@ export interface CoverPoint {
 }
 
 export async function fetchMap(id: string): Promise<MapData> {
-  const res = await fetch(`${import.meta.env.BASE_URL}maps/${id}/map.json`);
+  const res = await fetch(mapUrl(id as MapId));
   if (!res.ok) throw new Error(`Failed to load map ${id}: ${res.status}`);
   return (await res.json()) as MapData;
 }
@@ -298,11 +303,10 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
-  const gBody = world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0));
-  world.physics.createCollider(
-    RAPIER.ColliderDesc.cuboid(map.size / 2, 0.5, map.size / 2).setCollisionGroups(GROUPS.world),
-    gBody,
-  );
+  // The ground is an infinite plane (half-space). A single map-sized cuboid made every character
+  // controller move ~20× slower (its contact queries scale badly with a 7 km box).
+  const gBody = world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.physics.createCollider(new RAPIER.ColliderDesc(new RAPIER.HalfSpace({ x: 0, y: 1, z: 0 })).setCollisionGroups(GROUPS.world), gBody);
 
   // Mountains, and the height query everything that needs ground height uses.
   const mountains = map.mountains ?? [];
@@ -388,6 +392,39 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
         for (let j = -1; j <= 1; j++) for (const [bx, bz, r] of grid.get(`${cx + i},${cz + j}`) ?? []) if ((x - bx) ** 2 + (z - bz) ** 2 < r * r) return true;
       return false;
     };
+  }
+
+  // Roads: packed-earth ribbons with a grassy crown down the middle, flush with the ground.
+  if (map.roads?.length) {
+    const dirt = new THREE.MeshStandardMaterial({ color: 0x7a6a4c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+    const crown = new THREE.MeshStandardMaterial({ color: 0x5f6a3c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+    for (const road of map.roads) {
+      for (const [mat, half, y] of [
+        [dirt, road.width / 2, 0.03],
+        [crown, road.width * 0.08, 0.035],
+      ] as const) {
+        const pos: number[] = [];
+        const idx: number[] = [];
+        const pts = road.points;
+        pts.forEach(([x, z], i) => {
+          const [px, pz] = pts[Math.max(0, i - 1)];
+          const [nx, nz] = pts[Math.min(pts.length - 1, i + 1)];
+          const l = Math.hypot(nx - px, nz - pz) || 1;
+          const ox = (-(nz - pz) / l) * half;
+          const oz = ((nx - px) / l) * half;
+          pos.push(x + ox, y, z + oz, x - ox, y, z - oz);
+          if (i > 0) idx.push((i - 1) * 2, i * 2, (i - 1) * 2 + 1, (i - 1) * 2 + 1, i * 2, i * 2 + 1);
+        });
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        const mesh = new THREE.Mesh(g, mat);
+        mesh.material.side = THREE.DoubleSide;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+      }
+    }
   }
 
   // Rivers: water ribbon over muddy banks; bridges get a plank deck.

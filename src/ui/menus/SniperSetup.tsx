@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { mapUrl } from "../../data/maps";
 import { useGameStore } from "../../core/store";
 import { CAMO_STEPS } from "../../data/buildSteps";
 import { Workshop } from "./Workshop";
@@ -29,16 +30,17 @@ export function SniperSetup() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const nests = map?.sniperNests ?? [];
 
+  const mapId = useGameStore((st) => st.selection.map);
   useEffect(() => {
     let live = true;
-    fetch(`${import.meta.env.BASE_URL}maps/test_range/map.json`)
+    fetch(mapUrl(mapId))
       .then((r) => r.json())
       .then((m: NestMap) => live && setMap(m))
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, []);
+  }, [mapId]);
 
   useEffect(() => {
     const c = canvas.current;

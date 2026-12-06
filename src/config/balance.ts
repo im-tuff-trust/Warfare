@@ -22,6 +22,16 @@ export const BALANCE = {
     friendlyFire: false,
   },
 
+  /** AI soldiers far from the player update less often (README §12.5). */
+  aiLod: {
+    /** Beyond this, every 2nd tick… */
+    midM: 70,
+    /** …and beyond this, every 3rd. */
+    farM: 160,
+    /** Never simulate more than this in one go (keeps movement and fire timing sane). */
+    maxStepSec: 0.06,
+  },
+
   /** Capture points and the battle clock (README §2). */
   objectives: {
     /** One man alone swings a point from neutral to held in this long (twice that from enemy-held). */
