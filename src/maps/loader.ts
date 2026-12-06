@@ -1,6 +1,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GROUPS, type World } from "../core/World";
 import type { Stance } from "../core/store";
 import type { RoleId } from "../data/roles";
@@ -251,6 +252,86 @@ float gNoise(vec2 p) {
   mat.customProgramCacheKey = () => "ground-variation";
 }
 
+/** Small deterministic random for building the foliage shapes. */
+function seeded(seed: number) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+}
+
+/**
+ * Light and shade baked into foliage vertex colours: dark underneath and deep in the crown,
+ * bright on the sunlit top (the instance colour then tints it per tree).
+ */
+function shadeFoliage(g: THREE.BufferGeometry, height: number, centre: THREE.Vector3) {
+  const p = g.getAttribute("position") as THREE.BufferAttribute;
+  const col = new Float32Array(p.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const up = THREE.MathUtils.clamp(v.y / height, 0, 1);
+    const out = THREE.MathUtils.clamp(Math.hypot(v.x - centre.x, v.z - centre.z) / 0.9, 0, 1);
+    const k = 0.55 + up * 0.45 + out * 0.12;
+    col[i * 3] = k * (0.95 + up * 0.1);
+    col[i * 3 + 1] = k;
+    col[i * 3 + 2] = k * (0.9 - up * 0.1);
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+}
+
+/**
+ * A broadleaf crown (or a bush): `lumps` overlapping, slightly irregular clumps around a core,
+ * fitting a unit sphere-ish volume from y = 0 to 1.
+ */
+function foliageGeometry(lumps: number, seed: number): THREE.BufferGeometry {
+  const rand = seeded(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  for (let k = 0; k <= lumps; k++) {
+    const core = k === 0;
+    const r = core ? 0.62 : 0.38 + rand() * 0.14;
+    const a = (k / lumps) * Math.PI * 2 + rand() * 0.6;
+    const out = core ? 0 : 0.42 + rand() * 0.1;
+    const g = new THREE.IcosahedronGeometry(r, 1);
+    // Roughen each clump so the facets don't read as a cut gem.
+    const p = g.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      // A function of position only: faces sharing a corner move it alike (no cracks).
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const s = 1 + Math.sin(x * 13.1 + seed + k) * Math.cos(z * 11.7 + k) * 0.1 + Math.sin(y * 9.3 + k * 2.1) * 0.05;
+      p.setXYZ(i, x * s, y * s * 0.9, z * s);
+    }
+    g.translate(Math.cos(a) * out, core ? 0.55 : 0.38 + rand() * 0.38, Math.sin(a) * out);
+    g.deleteAttribute("uv");
+    parts.push(g);
+  }
+  const merged = mergeGeometries(parts, false)!;
+  for (const g of parts) g.dispose();
+  merged.computeVertexNormals();
+  shadeFoliage(merged, 1.05, new THREE.Vector3(0, 0.5, 0));
+  return merged;
+}
+
+/** A conifer: three stacked tiers, each flaring at its base, from y = 0 to 1. */
+function coniferGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const tiers = [
+    [1.0, 0.5, 0.0],
+    [0.78, 0.42, 0.3],
+    [0.52, 0.4, 0.6],
+  ];
+  tiers.forEach(([r, h, y], i) => {
+    const g = new THREE.ConeGeometry(r, h, 9, 1).translate(0, y + h / 2, 0);
+    g.rotateY(i * 0.35);
+    g.deleteAttribute("uv");
+    parts.push(g);
+  });
+  const merged = mergeGeometries(parts, false)!;
+  for (const g of parts) g.dispose();
+  shadeFoliage(merged, 1.0, new THREE.Vector3(0, 0.5, 0));
+  return merged;
+}
+
 export function labelSprite(text: string): THREE.Sprite {
   const c = document.createElement("canvas");
   c.width = 128;
@@ -390,11 +471,13 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   };
   const UPY = new THREE.Vector3(0, 1, 0);
   const qa = new THREE.Quaternion();
-  const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 1, 5).translate(0, 0.5, 0);
-  const coniferGeo = new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
-  const broadGeo = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.85, 1).translate(0, 0.5, 0);
+  const rich = quality !== "low";
+  const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 1, rich ? 7 : 5).translate(0, 0.5, 0);
+  // Medium/high: clumped crowns with light and shade baked in (see foliageGeometry).
+  const coniferGeo = rich ? coniferGeometry() : new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
+  const broadGeo = rich ? foliageGeometry(4, 31) : new THREE.IcosahedronGeometry(1, 0).scale(1, 0.85, 1).translate(0, 0.5, 0);
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 1 });
-  const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+  const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, vertexColors: rich });
   const shadows = quality !== "low";
   for (const tile of tiles(trees, (t) => [t.x, t.z])) {
     instanced(trunkGeo, trunkMat, tile, (m, _c, t) => m.compose(new THREE.Vector3(t.x, 0, t.z), qa.identity(), new THREE.Vector3(1, t.h * (t.k === 1 ? 0.45 : 0.55), 1)), false);
@@ -419,8 +502,8 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   // Bushes: no collider, but they hide you (World.inBush).
   const bushes = map.bushes ?? [];
   if (bushes.length) {
-    const geo = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.7, 1).translate(0, 0.4, 0);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+    const geo = rich ? foliageGeometry(3, 7).scale(1, 0.8, 1).translate(0, -0.05, 0) : new THREE.IcosahedronGeometry(1, 0).scale(1, 0.7, 1).translate(0, 0.4, 0);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, vertexColors: rich });
     for (const tile of tiles(bushes, (b) => [b[0], b[1]]))
       instanced(geo, mat, tile, (m, c, [x, z, r]) => {
         m.compose(new THREE.Vector3(x, 0, z), qa.setFromAxisAngle(UPY, x * 0.37 + z), new THREE.Vector3(r, r * (0.8 + (Math.abs(x + z) % 5) / 10), r * 0.9));
