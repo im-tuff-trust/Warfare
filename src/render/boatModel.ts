@@ -21,6 +21,10 @@ export class BoatModel {
   readonly periscope = new THREE.Group();
   private paint: THREE.MeshStandardMaterial;
   private deckMat: THREE.MeshStandardMaterial;
+  /** The sailors on deck (hidden when the boat is under or sunk). */
+  private crew = new THREE.Group();
+  /** Landing craft: the troops standing in the well, shown as many as are aboard. */
+  private troops: THREE.Object3D[] = [];
   /** Where the gun's muzzle is, in body space. */
   readonly gunPos = new THREE.Vector3();
 
@@ -139,6 +143,55 @@ export class BoatModel {
       // Depth-charge racks on the stern.
       for (const sx of [-1, 1]) for (let k = 0; k < 2; k++) add(new THREE.CylinderGeometry(0.28, 0.28, 0.6, 8), dark, sx * (half - 0.6), F + 0.3, L / 2 - 1 - k * 0.8);
     }
+    // Crew: low-poly sailors at their stations, troops in a landing craft's well.
+    this.body.add(this.crew);
+    const sailor = sailorParts(nation);
+    const man = (x: number, y: number, z: number, opts: { yaw?: number; parent?: THREE.Object3D; soldier?: boolean; lean?: number } = {}) => {
+      const g = new THREE.Group();
+      const parts = opts.soldier ? sailor.troop : sailor.sailor;
+      for (const [geo, mat, py] of parts) {
+        const m = new THREE.Mesh(geo, mat);
+        m.userData.sharedGeo = true;
+        m.position.y = py;
+        m.castShadow = true;
+        g.add(m);
+      }
+      g.position.set(x, y, z);
+      g.rotation.set(opts.lean ?? 0, opts.yaw ?? 0, 0, "YXZ");
+      (opts.parent ?? this.crew).add(g);
+      return g;
+    };
+    if (def.kind === "patrol") {
+      const d = F + 0.08; // deck top
+      man(0, d, L * 0.01 + 0.45); // helmsman at the wheel behind the bridge
+      man(B * 0.3, d, L * 0.08, { yaw: -0.5 }); // MG gunners either side
+      man(-B * 0.3, d, L * 0.08, { yaw: 0.5 });
+      man(0, d, -L * 0.4, { lean: 0.1 }); // lookout in the bow
+      man(0.2, 0.05, 0.75, { parent: this.gunMount, lean: 0.25 }); // on the cannon
+      man(B * 0.25, d, L * 0.44, { yaw: Math.PI }); // depth charges aft
+    } else if (def.kind === "landing") {
+      man(B * 0.22, F + 0.3, L / 2 - 1.3, { yaw: 0 }); // coxswain in the stern
+      man(-B * 0.25, F + 0.3, L / 2 - 1.4, { yaw: 0.3 }); // gunner
+      // Troops in the well, rows of three facing the ramp.
+      const rows = Math.ceil(def.passengers / 3);
+      for (let k = 0; k < def.passengers; k++) {
+        const row = Math.floor(k / 3);
+        const col = (k % 3) - 1;
+        const t = man(col * (B * 0.27), 0.37, -L / 2 + 2.4 + (row * (L - 5.5)) / Math.max(1, rows - 1), { soldier: true, yaw: (Math.random() - 0.5) * 0.3 });
+        t.visible = false;
+        this.troops.push(t);
+      }
+    } else if (def.kind === "submarine") {
+      // Lookouts up on the conning tower, the deck gun's crew.
+      const towerZ = -L * 0.04;
+      const towerTop = F + 3.6;
+      man(0.5, towerTop - 0.2, towerZ - 1.2, { yaw: 0.6 });
+      man(-0.5, towerTop - 0.2, towerZ - 1.0, { yaw: -0.7 });
+      man(0, towerTop - 0.2, towerZ + 0.6, { yaw: Math.PI });
+      man(0.8, 0.05, 0.6, { parent: this.gunMount, lean: 0.2 });
+      man(-0.8, 0.05, 0.7, { parent: this.gunMount });
+    }
+
     // Pennant in the nation's colour.
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.7), flagMat);
     flag.position.copy(mastTop).add(new THREE.Vector3(0, 0, 0.75));
@@ -160,6 +213,19 @@ export class BoatModel {
     this.periscope.visible = up;
   }
 
+  /** Landing craft: show this many troops standing in the well. */
+  setTroops(n: number) {
+    this.troops.forEach((t, i) => (t.visible = i < n));
+  }
+
+  /** Sailors on deck: hidden when the boat is under water or going down. */
+  setCrewVisible(v: boolean) {
+    this.crew.visible = v;
+    this.gunMount.children.forEach((c) => {
+      if (c instanceof THREE.Group && c !== this.gunBarrel) c.visible = v;
+    });
+  }
+
   setDestroyed(d: boolean) {
     this.paint.color.set(d ? 0x2a2622 : this.def.color);
   }
@@ -167,7 +233,42 @@ export class BoatModel {
   dispose() {
     this.root.removeFromParent();
     this.root.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose();
+      if (o instanceof THREE.Mesh && !o.userData.sharedGeo) o.geometry.dispose();
     });
   }
+}
+
+type Part = [THREE.BufferGeometry, THREE.Material, number];
+const partCache = new Map<string, { sailor: Part[]; troop: Part[] }>();
+
+/** Shared meshes for the deck figures (one set per nation): ~1.75 m tall, feet at y = 0. */
+function sailorParts(nation: NationDef): { sailor: Part[]; troop: Part[] } {
+  const hit = partCache.get(nation.id);
+  if (hit) return hit;
+  const skin = new THREE.MeshStandardMaterial({ color: 0xc89a78, roughness: 0.8 });
+  const navy = new THREE.MeshStandardMaterial({ color: 0x263046, roughness: 0.85 });
+  const cap = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.6, metalness: 0.2 });
+  const army = new THREE.MeshStandardMaterial({ color: nation.uniformColor, roughness: 0.9 });
+  const helmet = new THREE.MeshStandardMaterial({ color: new THREE.Color(nation.uniformColor).multiplyScalar(0.7), roughness: 0.6 });
+  const legs = new THREE.CylinderGeometry(0.15, 0.13, 0.85, 6);
+  const torso = new THREE.CylinderGeometry(0.2, 0.17, 0.62, 7);
+  const head = new THREE.SphereGeometry(0.12, 8, 6);
+  const brim = new THREE.CylinderGeometry(0.16, 0.16, 0.06, 8);
+  const dome = new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+  const out = {
+    sailor: [
+      [legs, navy, 0.42],
+      [torso, navy, 1.15],
+      [head, skin, 1.58],
+      [brim, cap, 1.69],
+    ] as Part[],
+    troop: [
+      [legs, army, 0.42],
+      [torso, army, 1.15],
+      [head, skin, 1.58],
+      [dome, helmet, 1.62],
+    ] as Part[],
+  };
+  partCache.set(nation.id, out);
+  return out;
 }

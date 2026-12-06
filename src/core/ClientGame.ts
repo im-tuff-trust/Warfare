@@ -388,6 +388,8 @@ export class ClientGame {
       p.model.setRamp(r[8]);
       p.model.aimGun(r[9], r[10]);
       p.model.setPeriscope(!!r[11]);
+      // A sub's hull is 2 m+ down once it's submerged: the men on deck have gone below.
+      p.model.setCrewVisible(!!r[7] && r[2] > -2);
     }
     for (const [id, p] of this.puppets) {
       if (seen.has(id)) continue;

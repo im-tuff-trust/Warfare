@@ -603,6 +603,8 @@ export const BALANCE = {
     sonarRangeM: 380,
     /** A sub at periscope depth or shallower can be seen like a ship within this range. */
     periscopeSpotM: 260,
+    // An AI sub goes deep when an enemy torpedo boat (with depth charges) comes this close.
+    subEvadeHunterM: 280,
     /** AI: how far each side's boats range from their dock, how far they look for targets. */
     patrolRadiusM: 900,
     engageRangeM: 900,

@@ -334,7 +334,7 @@ export class Navy {
           c.target = o;
         }
       }
-      if (c.target?.deep) c.contact = c.target.pos.clone();
+      if (c.target?.submerged) c.contact = c.target.pos.clone();
     }
     const t = c.target?.alive ? c.target : null;
 
@@ -342,6 +342,9 @@ export class Navy {
       // Depth: periscope depth to hunt, deep to run; heard depth charges or badly hurt: go deep and slip away.
       const hurt = b.health.hull / b.def.health < 0.5;
       if (this.recentBursts.some((x) => x.pos.distanceTo(b.pos) < 120 && now - x.t < 2)) c.evadeT = 35;
+      // A sub hunter closing in: go deep before it gets overhead.
+      const hunter = this.boats.some((o) => o.alive && o.team !== b.team && o.def.kind === "patrol" && o.def.depthCharges > 0 && o.pos.distanceTo(b.pos) < N.subEvadeHunterM);
+      if (hunter) c.evadeT = Math.max(c.evadeT, 12);
       c.evadeT -= dt;
       const want = c.evadeT > 0 || hurt ? (b.def.maxDepthM ?? 40) - 2 : N.periscopeDepthM;
       i.dive = b.keel < want - 0.5 ? -1 : b.keel > want + 0.5 ? 1 : 0;
@@ -359,8 +362,8 @@ export class Navy {
       return i;
     }
     const dist = Math.hypot(t.pos.x - b.pos.x, t.pos.z - b.pos.z);
-    if (t.deep && b.def.kind === "patrol") {
-      // Sonar hunt: run over the contact and roll charges set a little above it.
+    if (t.submerged && b.def.kind === "patrol" && b.depthCharges > 0) {
+      // Sonar hunt (at periscope depth too: the guns and torpedoes can't reach a sub under water): run over the contact and roll charges set a little above it.
       const at = c.contact ?? t.pos;
       this.steer(b, at, i, 1);
       if (hullDistance(at, 0, 1, 1, b.pos) < 30) {

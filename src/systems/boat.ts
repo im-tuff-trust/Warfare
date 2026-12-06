@@ -411,6 +411,8 @@ export class Boat implements Damageable {
     this.model.body.rotation.set(pitch, 0, roll, "YXZ");
     this.model.setRamp(this.ramp);
     this.model.setPeriscope(this.isSub && this.submerged && !this.deep);
+    this.model.setCrewVisible(this.alive && !this.submerged);
+    if (this.def.kind === "landing") this.model.setTroops(this.alive ? this.passengers.length : 0);
     void dt;
     this.body.setNextKinematicTranslation({ x: this.pos.x, y, z: this.pos.z });
     this.body.setNextKinematicRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, this.yaw, roll, "YXZ")));
