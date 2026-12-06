@@ -194,6 +194,31 @@ for (const sx of [-1, 1]) {
 }
 box(BRIDGE.x - 30, BRIDGE.z + 16, 0.3, 2.4, 0.3, "#d8d2c0", { label: "Pont de la Vire" });
 
+// ── The Channel: sea along the west edge, a beach, a dock for each side ───────────────────────
+const coast = [];
+for (let z = -3200; z <= 3200; z += 400) coast.push([Math.round(-1300 + 45 * Math.sin(z / 650) + 20 * Math.sin(z / 230)), z]);
+const coastX = (z) => {
+  for (let i = 0; i + 1 < coast.length; i++) {
+    const [ax, az] = coast[i];
+    const [bx, bz] = coast[i + 1];
+    if (z >= az && z <= bz) return ax + ((bx - ax) * (z - az)) / (bz - az);
+  }
+  return coast[0][0];
+};
+/** Sea or beach (sand runs 70 m inland). */
+const atSea = (x, z, m = 0) => x < coastX(z) + 75 + m;
+const sea = {
+  name: "La Manche",
+  coast,
+  shelfDepthM: 11,
+  shelfM: 260,
+  maxDepthM: 42,
+  docks: [
+    { team: 0, x: Math.round(coastX(900)), z: 900, yaw: Math.PI / 2 },
+    { team: 1, x: Math.round(coastX(-900)), z: -900, yaw: Math.PI / 2 },
+  ],
+};
+
 // ── Woods outside the bocage, and bushes ──────────────────────────────────────────────────────
 const hash = (x, z) => {
   const h = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
@@ -215,6 +240,7 @@ for (let i = 0; i < 40000 && trees.length < 5200; i++) {
   const w = woodiness(x, z) + (inZone(x, z) ? -0.12 : 0.08);
   if (w < 0.55 || rnd() > (w - 0.5) * 2.2) continue;
   if (airfield(x, z) || clear(x, z, 6) || (inZone(x, z) && rnd() < 0.85)) continue;
+  if (atSea(x, z, 8)) continue;
   trees.push({ x, z, r: 3 + Math.round(rnd() * 3), h: 9 + Math.round(rnd() * 9), k: w > 0.7 && rnd() < 0.4 ? 1 : 0 });
 }
 // Pines on the hills.
@@ -230,6 +256,7 @@ for (let i = 0; i < 20000 && bushes.length < 9000; i++) {
   const w = woodiness(x, z);
   if (rnd() > 0.2 + Math.max(0, 0.6 - Math.abs(w - 0.55) * 3)) continue;
   if (airfield(x, z) || nearRoad(x, z, 3) || nearRiver(x, z, 2) || inVillage(x, z, 0) || nearCamp(x, z, 0)) continue;
+  if (atSea(x, z, 4)) continue;
   bushes.push([x, z, r2(0.8 + rnd() * 1.4)]);
 }
 
@@ -274,6 +301,7 @@ const map = {
     nest(250, 300, "Orchard hedge (low)"),
   ],
   water: [],
+  sea,
   rivers,
   crossings,
   roads,

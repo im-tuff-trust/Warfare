@@ -1,3 +1,4 @@
+import type { BoatKind } from "../data/boats";
 import { DEFAULT_MAP, MAPS, type MapId } from "../data/maps";
 import { create } from "zustand";
 import type { NationId } from "../data/nations";
@@ -58,7 +59,7 @@ export interface SquadSlotSelection {
   fireMode: FireMode;
 }
 
-export type DeployAs = "infantry" | "tank" | "plane" | "para" | "glider" | "sniper" | "heli";
+export type DeployAs = "infantry" | "tank" | "plane" | "para" | "glider" | "sniper" | "heli" | "navy";
 
 /** Default paratrooper drop zone: open fields east of the start line. */
 export const DEFAULT_DROP_ZONE: [number, number] = [160, 40];
@@ -79,6 +80,8 @@ export interface Selection {
   camo: CamoState;
   /** Helicopter: carry a squad of paratroopers in the back. */
   heliParas: boolean;
+  /** Navy: which boat you take out (maps with a sea only). */
+  boat: BoatKind;
   /** Who you fight ("auto": a nation other than yours). */
   enemy: NationId | "auto";
   difficulty: Difficulty;
@@ -97,6 +100,25 @@ export interface HeliHud {
   ammo: string | null;
   lost: boolean;
   rescue: boolean;
+}
+
+export interface BoatHud {
+  name: string;
+  kind: BoatKind;
+  seat: "captain" | "passenger";
+  speedKts: number;
+  astern: boolean;
+  throttle: number;
+  hull: number;
+  engine: number;
+  depthM: number | null;
+  depthState: string | null;
+  gun: string | null;
+  torpedoes: number | null;
+  depthCharges: number | null;
+  troops: number;
+  beached: boolean;
+  ramp: boolean;
 }
 
 export interface CamoState {
@@ -159,6 +181,7 @@ export interface HudState {
   water: "wade" | "swim" | null;
   /** In a helicopter: what the seat shows. */
   heli: HeliHud | null;
+  boat?: BoatHud | null;
   /** Sniper-team target marks on screen (fractions of the viewport), with range. */
   marks: { x: number; y: number; dist: number; by: "spotter" | "you"; tank: boolean }[];
   spreadDeg: number;
@@ -203,7 +226,7 @@ export interface MinimapItem {
   /** -1..1 across the map disc, player-heading up. */
   x: number;
   y: number;
-  kind: "self" | "squad" | "ally" | "tank" | "enemy" | "enemyTank" | "enemyPlane" | "objective";
+  kind: "self" | "squad" | "ally" | "tank" | "enemy" | "enemyTank" | "enemyPlane" | "objective" | "boat" | "enemyBoat";
   /** Objectives: the point's letter and who holds it. */
   label?: string;
   owner?: -1 | 0 | 1;
@@ -364,7 +387,7 @@ export const DEFAULT_SQUAD: SquadSlotSelection[] = [
   { role: "heavy", fireMode: "semi" },
 ];
 
-const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true, enemy: "auto", difficulty: "normal", map: DEFAULT_MAP };
+const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true, boat: "patrol", enemy: "auto", difficulty: "normal", map: DEFAULT_MAP };
 
 const defaultHud: HudState = {
   health: 100,
@@ -472,7 +495,7 @@ function sanitizeSelection(s: Selection): Selection {
     return { role: v.role, fireMode: v.fireMode };
   });
   const nations = ["germany", "ussr", "uk", "france", "usa"];
-  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" || s.deployAs === "para" || s.deployAs === "glider" || s.deployAs === "sniper" || s.deployAs === "heli" ? s.deployAs : "infantry";
+  const deployAs: DeployAs = s.deployAs === "tank" || s.deployAs === "plane" || s.deployAs === "para" || s.deployAs === "glider" || s.deployAs === "sniper" || s.deployAs === "heli" || s.deployAs === "navy" ? s.deployAs : "infantry";
   const dz = Array.isArray(s.dropZone) && s.dropZone.length === 2 && s.dropZone.every((v) => Number.isFinite(v)) ? s.dropZone : DEFAULT_DROP_ZONE;
   const c01 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
   const camo = { face: c01(s.camo?.face), leaves: c01(s.camo?.leaves), net: c01(s.camo?.net) };
@@ -481,7 +504,8 @@ function sanitizeSelection(s: Selection): Selection {
   const enemy = nations.includes(s.enemy) && s.enemy !== nation ? s.enemy : "auto";
   const difficulty: Difficulty = s.difficulty === "easy" || s.difficulty === "hard" ? s.difficulty : "normal";
   const map: MapId = MAPS.some((m) => m.id === s.map) ? s.map : DEFAULT_MAP;
-  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, enemy, difficulty, map };
+  const boat: BoatKind = s.boat === "landing" || s.boat === "submarine" ? s.boat : "patrol";
+  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, boat, enemy, difficulty, map };
 }
 
 let nextId = 1;

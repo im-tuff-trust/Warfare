@@ -1,0 +1,100 @@
+import type { NationId } from "./nations";
+
+/**
+ * Boats and submarines (user request; README §14 had naval units out of scope for v1).
+ * Three kinds per nation:
+ *  - patrol: a fast motor torpedo boat — torpedoes, an autocannon, machine guns, depth charges;
+ *  - landing: a landing craft carrying a squad to the beach (bow ramp), one machine gun;
+ *  - submarine: surfaces, runs at periscope depth or dives deep; torpedoes and a deck gun.
+ * DESIGN-NOTE: the numbers are scaled for a 1.6 km wide stretch of sea — real torpedo ranges
+ * and submarine endurance would never matter here, and loadouts are trimmed (a Gato carried 24
+ * torpedoes; here 8) so a fight lasts more than one salvo.
+ */
+export type BoatKind = "patrol" | "landing" | "submarine";
+
+export interface BoatGunDef {
+  name: string;
+  caliberMm: number;
+  /** Shell or bullet damage, splash radius (0 for bullets), rate of fire. */
+  damage: number;
+  splashRadiusM: number;
+  rpm: number;
+  muzzleVelocity: number;
+  penetrationMm: number;
+  /** Rounds before a pause to reload. */
+  magazine: number;
+  reloadSec: number;
+}
+
+export interface BoatDef {
+  id: string;
+  nation: NationId;
+  name: string;
+  kind: BoatKind;
+  lengthM: number;
+  beamM: number;
+  /** Hull below the waterline (m) — it runs aground in water shallower than this. */
+  draftM: number;
+  /** Deck height above the waterline. */
+  freeboardM: number;
+  maxSpeedKmh: number;
+  /** Submarines only: top speed under water, and the deepest it may go (m, keel). */
+  submergedKmh?: number;
+  maxDepthM?: number;
+  /** Rad/s at full speed. */
+  turnRate: number;
+  health: number;
+  /** Troops it carries besides the crew (landing craft: the squad). */
+  passengers: number;
+  torpedoes: number;
+  depthCharges: number;
+  /** Machine-gun mounts (AI gunners; the nation's LMG). */
+  mgs: number;
+  /** The captain's gun: autocannon (patrol boats), deck gun (submarines). */
+  gun: BoatGunDef | null;
+  /** Hull paint. */
+  color: number;
+}
+
+const oerlikon: BoatGunDef = { name: "20 mm Oerlikon", caliberMm: 20, damage: 55, splashRadiusM: 1.2, rpm: 450, muzzleVelocity: 830, penetrationMm: 25, magazine: 60, reloadSec: 4 };
+const flak38: BoatGunDef = { name: "2 cm Flak 38", caliberMm: 20, damage: 55, splashRadiusM: 1.2, rpm: 420, muzzleVelocity: 900, penetrationMm: 25, magazine: 40, reloadSec: 4 };
+const shvak: BoatGunDef = { name: "20 mm ShVAK", caliberMm: 20, damage: 50, splashRadiusM: 1.1, rpm: 700, muzzleVelocity: 790, penetrationMm: 22, magazine: 60, reloadSec: 4 };
+const hotchkiss25: BoatGunDef = { name: "25 mm Hotchkiss", caliberMm: 25, damage: 65, splashRadiusM: 1.4, rpm: 250, muzzleVelocity: 900, penetrationMm: 30, magazine: 15, reloadSec: 3 };
+const deck = (name: string, caliberMm: number, rpm: number): BoatGunDef => ({
+  name,
+  caliberMm,
+  damage: 60 + caliberMm * 1.6,
+  splashRadiusM: 2 + caliberMm / 25,
+  rpm,
+  muzzleVelocity: 700,
+  penetrationMm: caliberMm * 0.9,
+  magazine: 12,
+  reloadSec: 6,
+});
+
+export const BOATS: BoatDef[] = [
+  // ── Motor torpedo boats ──
+  { id: "us_pt", nation: "usa", name: "PT boat (Elco 80 ft)", kind: "patrol", lengthM: 24.4, beamM: 6.3, draftM: 1.6, freeboardM: 1.4, maxSpeedKmh: 75, turnRate: 0.42, health: 900, passengers: 0, torpedoes: 4, depthCharges: 4, mgs: 2, gun: oerlikon, color: 0x5a6a5e },
+  { id: "de_sboot", nation: "germany", name: "S-boot (S-100 class)", kind: "patrol", lengthM: 32.8, beamM: 5.3, draftM: 1.7, freeboardM: 1.6, maxSpeedKmh: 80, turnRate: 0.36, health: 1050, passengers: 0, torpedoes: 4, depthCharges: 6, mgs: 2, gun: flak38, color: 0x8a8f92 },
+  { id: "uk_mtb", nation: "uk", name: "Vosper 73 ft MTB", kind: "patrol", lengthM: 22.3, beamM: 5.9, draftM: 1.5, freeboardM: 1.3, maxSpeedKmh: 70, turnRate: 0.44, health: 850, passengers: 0, torpedoes: 2, depthCharges: 4, mgs: 2, gun: oerlikon, color: 0x7d8790 },
+  { id: "su_g5", nation: "ussr", name: "G-5 torpedo cutter", kind: "patrol", lengthM: 19, beamM: 3.4, draftM: 1.2, freeboardM: 1.1, maxSpeedKmh: 90, turnRate: 0.5, health: 650, passengers: 0, torpedoes: 2, depthCharges: 2, mgs: 2, gun: shvak, color: 0x6e7a6c },
+  { id: "fr_vtb", nation: "france", name: "VTB 41 torpedo boat", kind: "patrol", lengthM: 26, beamM: 4.8, draftM: 1.5, freeboardM: 1.3, maxSpeedKmh: 72, turnRate: 0.4, health: 850, passengers: 0, torpedoes: 2, depthCharges: 4, mgs: 2, gun: hotchkiss25, color: 0x7f8a94 },
+  // ── Landing craft ──
+  { id: "us_lcvp", nation: "usa", name: "LCVP (Higgins boat)", kind: "landing", lengthM: 11, beamM: 3.3, draftM: 0.9, freeboardM: 1.6, maxSpeedKmh: 22, turnRate: 0.6, health: 520, passengers: 12, torpedoes: 0, depthCharges: 0, mgs: 2, gun: null, color: 0x5c6650 },
+  { id: "uk_lca", nation: "uk", name: "LCA (Landing Craft, Assault)", kind: "landing", lengthM: 12.6, beamM: 3, draftM: 0.8, freeboardM: 1.5, maxSpeedKmh: 19, turnRate: 0.55, health: 600, passengers: 12, torpedoes: 0, depthCharges: 0, mgs: 1, gun: null, color: 0x6a7378 },
+  { id: "de_sturmboot", nation: "germany", name: "Pionierlandungsboot 39", kind: "landing", lengthM: 15, beamM: 4.3, draftM: 1, freeboardM: 1.6, maxSpeedKmh: 20, turnRate: 0.5, health: 640, passengers: 12, torpedoes: 0, depthCharges: 0, mgs: 1, gun: null, color: 0x7b7f78 },
+  { id: "su_tender", nation: "ussr", name: "Assault landing tender", kind: "landing", lengthM: 12, beamM: 3.4, draftM: 0.9, freeboardM: 1.5, maxSpeedKmh: 18, turnRate: 0.55, health: 560, passengers: 12, torpedoes: 0, depthCharges: 0, mgs: 1, gun: null, color: 0x5f6a55 },
+  { id: "fr_lcvp", nation: "france", name: "LCVP (Free French)", kind: "landing", lengthM: 11, beamM: 3.3, draftM: 0.9, freeboardM: 1.6, maxSpeedKmh: 22, turnRate: 0.6, health: 520, passengers: 12, torpedoes: 0, depthCharges: 0, mgs: 2, gun: null, color: 0x66705e },
+  // ── Submarines ──
+  { id: "us_gato", nation: "usa", name: "Gato-class submarine", kind: "submarine", lengthM: 95, beamM: 8.3, draftM: 5.2, freeboardM: 2.2, maxSpeedKmh: 38, submergedKmh: 16, maxDepthM: 45, turnRate: 0.11, health: 3200, passengers: 0, torpedoes: 8, depthCharges: 0, mgs: 1, gun: deck("3\"/50 deck gun", 76, 15), color: 0x3c4146 },
+  { id: "de_type7", nation: "germany", name: "Type VII C U-boat", kind: "submarine", lengthM: 67, beamM: 6.2, draftM: 4.7, freeboardM: 2, maxSpeedKmh: 33, submergedKmh: 14, maxDepthM: 45, turnRate: 0.14, health: 2600, passengers: 0, torpedoes: 8, depthCharges: 0, mgs: 1, gun: deck("8.8 cm SK C/35", 88, 15), color: 0x6c7276 },
+  { id: "uk_sclass", nation: "uk", name: "S-class submarine", kind: "submarine", lengthM: 66, beamM: 7.2, draftM: 4.5, freeboardM: 2, maxSpeedKmh: 27, submergedKmh: 16, maxDepthM: 45, turnRate: 0.15, health: 2500, passengers: 0, torpedoes: 8, depthCharges: 0, mgs: 1, gun: deck("3-inch deck gun", 76, 15), color: 0x4a5158 },
+  { id: "su_shch", nation: "ussr", name: "Shchuka-class submarine", kind: "submarine", lengthM: 58, beamM: 6.2, draftM: 4, freeboardM: 1.9, maxSpeedKmh: 22, submergedKmh: 15, maxDepthM: 40, turnRate: 0.16, health: 2300, passengers: 0, torpedoes: 8, depthCharges: 0, mgs: 1, gun: deck("45 mm 21-K", 45, 25), color: 0x515a54 },
+  { id: "fr_minerve", nation: "france", name: "Minerve-class submarine", kind: "submarine", lengthM: 68, beamM: 5.6, draftM: 4, freeboardM: 2, maxSpeedKmh: 26, submergedKmh: 16, maxDepthM: 40, turnRate: 0.15, health: 2400, passengers: 0, torpedoes: 8, depthCharges: 0, mgs: 1, gun: deck("75 mm deck gun", 75, 15), color: 0x4e565c },
+];
+
+export function boatOf(nation: NationId, kind: BoatKind): BoatDef {
+  return BOATS.find((b) => b.nation === nation && b.kind === kind) ?? BOATS.find((b) => b.kind === kind)!;
+}
+
+export const BOAT_KIND_NAMES: Record<BoatKind, string> = { patrol: "Torpedo boat", landing: "Landing craft", submarine: "Submarine" };

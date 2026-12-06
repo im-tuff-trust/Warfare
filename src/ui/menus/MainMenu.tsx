@@ -8,6 +8,7 @@ import { NationMark } from "./NationMark";
 import { Garage } from "./Garage";
 import { Hangar } from "./Hangar";
 import { KeyBindings } from "./KeyBindings";
+import { BOAT_KIND_NAMES, boatOf } from "../../data/boats";
 
 const DEPLOY_OPTIONS = [
   { id: "infantry", name: "Infantry squad", sub: "Commander + 5 soldiers on foot", icon: "⚔" },
@@ -17,6 +18,7 @@ const DEPLOY_OPTIONS = [
   { id: "glider", name: "Glider landing", sub: "Fly the squad down in a glider", icon: "⟁" },
   { id: "sniper", name: "Sniper team", sub: "One or two men on the hills", icon: "⌖" },
   { id: "heli", name: "Helicopter", sub: "Pilot, co-pilot, door gunner · troops", icon: "✇" },
+  { id: "navy", name: "Navy", sub: "Torpedo boat, landing craft or submarine", icon: "⚓" },
 ] as const;
 
 function SquadRow({ index, slot }: { index: number; slot: SquadSlotSelection }) {
@@ -214,6 +216,32 @@ export function MainMenu({
             You start on the helipad by your camp. 1 pilot · 2 co-pilot (nose gun) · 3 door gunner — the other seats are flown and fought by your crew. Pilot: W/S A/D to
             move, Space / C to climb and descend, look to turn. G drops the troops: by parachute above {BALANCE.heli.paraMinAltM} m, hopping out below {BALANCE.heli.hopMaxAltM} m.
             On foot anywhere, Y calls a rescue helicopter.
+          </p>
+        </section>
+      )}
+
+      {selection.deployAs === "navy" && (
+        <section>
+          <h2>Navy</h2>
+          <div className="cards boat-cards">
+            {(["patrol", "landing", "submarine"] as const).map((k) => {
+              const b = boatOf(selection.nation, k);
+              return (
+                <button key={k} className={`card ${selection.boat === k ? "selected" : ""}`} onClick={() => updateSelection({ boat: k })}>
+                  <span className="icon">{k === "submarine" ? "◒" : k === "landing" ? "⛴" : "⚓"}</span>
+                  <span>{BOAT_KIND_NAMES[k]}</span>
+                  <small>{b.name}</small>
+                </button>
+              );
+            })}
+          </div>
+          <p className="hint">
+            {selection.boat === "submarine"
+              ? "You start at sea off your dock. C dives (periscope depth, then deep, where guns can't reach you), Space surfaces. R fires a torpedo along your heading; LMB the deck gun when surfaced; hold B for the periscope. Enemy torpedo boats hunt you with sonar and depth charges."
+              : selection.boat === "landing"
+                ? "Your squad is aboard at the jetty. Run her onto the beach (W to full ahead, A/D to steer) and press G: the ramp drops and the men storm ashore. E gets you off too."
+                : "Fast and armed: R fires a torpedo straight ahead (lead your target), LMB the cannon at what you aim at, G rolls a depth charge off the stern onto a submarine."}{" "}
+            W/S set the engine telegraph, which stays where you leave it. Needs a map with a sea (Normandy Bocage) — elsewhere you go in on foot.
           </p>
         </section>
       )}

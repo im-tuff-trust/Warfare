@@ -48,6 +48,9 @@ import { Input } from "./Input";
 import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type AfterAction, type BattleHud, type Difficulty, type HudState, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
 import { collisionLoser, sweptContacts, type Flier } from "../systems/midair";
+import { Navy } from "../systems/navy";
+import { emptyBoatIntent, type Boat, type BoatIntent } from "../systems/boat";
+import { updateSea } from "../render/sea";
 
 let rapierReady: Promise<void> | null = null;
 export function initRapier() {
@@ -149,6 +152,9 @@ export class Game {
   private lostVehicles = new WeakSet<object>();
   private difficulty: Difficulty = "normal";
   private startedAt = 0;
+  private navy: Navy | null = null;
+  /** Engine telegraph the player has set on their boat (−1 astern … 1 full ahead). */
+  private boatThrottle = 0;
   private heliPadPos = new THREE.Vector3();
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
@@ -334,6 +340,14 @@ export class Game {
     // The enemy: the nation picked in the menu, or the first one that isn't the player's.
     const enemy = NATIONS[sel.enemy !== "auto" && sel.enemy !== sel.nation ? sel.enemy : (NATION_IDS.find((n) => n !== sel.nation) ?? "germany")];
     this.enemyNation = enemy.id;
+
+    // The sea (maps that have one): both sides' boats; deploying with the navy puts you aboard.
+    if (map.sea) {
+      this.navy = new Navy(this.world, this.combat, this.effects, map.sea, [sel.nation, this.enemyNation]);
+      this.navy.feed = (t) => useGameStore.getState().pushFeed(t);
+      this.navy.onSunk = (b, attackerId) => this.onBoatSunk(b, attackerId);
+      if (sel.deployAs === "navy") this.navy.deployPlayer(sel.boat, 0, this.player, this.squad.members);
+    } else if (sel.deployAs === "navy") useGameStore.getState().pushFeed("This map has no sea — you deploy on foot");
     const enemyCamp = this.campOf(1);
     const campRoute = enemyCamp ? [campSpawnPoint(enemyCamp, 0, "infantry"), ...(enemyCamp.route ?? []).map(([x, z]) => new THREE.Vector3(x, 0, z))] : null;
     for (const d of map.dummies) {
@@ -533,6 +547,7 @@ export class Game {
         tanks: () => this.tanks.map((t) => t.tank),
         planes: () => [...this.air.slots.map((s) => s.plane), ...this.para.runs.map((r) => r.plane)],
         helis: () => this.heliOps.all(),
+        boats: () => this.navy?.boats ?? [],
         campSpawn: (team, i) => {
           const camp = this.campOf(team);
           return camp ? { pos: campSpawnPoint(camp, i, "infantry"), yaw: camp.yaw } : { pos: new THREE.Vector3(...map.spawn.pos), yaw: map.spawn.yaw };
@@ -553,6 +568,22 @@ export class Game {
     this.running = true;
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  /** A boat went down: news for the feed, credit if it was ours that sank it. */
+  private onBoatSunk(b: Boat, attackerId: number) {
+    const st = useGameStore.getState();
+    const mine = this.navy?.boatOf(this.player);
+    if (b.team === 0) {
+      st.pushFeed(b === mine || b.aboard().includes(this.player) ? `The ${b.def.name} is sinking — abandon ship!` : `Friendly ${b.def.name} sunk`);
+      return;
+    }
+    const byUs = attackerId === this.player.id || (!!mine && attackerId === mine.id);
+    if (byUs) {
+      this.stats.kills++;
+      this.stats.squadKills++;
+    }
+    st.pushFeed(`${byUs ? "We sank" : "Enemy"} ${byUs ? "the " : ""}${b.def.name}${byUs ? "!" : " sunk"}`);
   }
 
   /** Every aircraft in the air that can collide: fighters, bombers, transports, helicopters. */
@@ -627,6 +658,8 @@ export class Game {
     this.glints?.dispose();
     this.aircraftMarkers?.dispose();
     this.mp?.dispose();
+    this.navy?.dispose();
+    this.navy = null;
     this.mp = null;
     this.running = false;
     cancelAnimationFrame(this.rafId);
@@ -759,6 +792,19 @@ export class Game {
         this.rig.shiftLock = !this.rig.shiftLock;
         useGameStore.getState().pushFeed(this.rig.shiftLock ? "Shift lock ON — over the shoulder, you face where you look" : "Shift lock OFF — free camera, you face where you run");
       }
+    }
+    // Boats: E aboard / ashore, G drops the landing craft's ramp; 1–6 still switch soldiers.
+    const myBoat = this.navy?.boatOf(this.player) ?? null;
+    if (this.navy && !tank && inp.pressedThisFrame("interact") && this.player.isAlive() && (myBoat || !this.player.vehicle) && this.navy.toggleBoard(this.player)) {
+      this.boatThrottle = 0;
+      return;
+    }
+    if (myBoat) {
+      if (inp.pressedThisFrame("grenade") && myBoat.def.kind === "landing") this.navy!.unload(myBoat, this.world.time);
+      SOLDIER_KEYS.forEach((key, i) => {
+        if (inp.pressedThisFrame(key)) this.switchTo(i);
+      });
+      return;
     }
     // Helicopters: E in/out (landed), G drops the paratroopers, Y calls a rescue helicopter.
     const myHeli = this.heliOps.heliOf(this.player);
@@ -1641,6 +1687,37 @@ export class Game {
     return inp.isDown("moveForward") || inp.isDown("moveBack") || inp.isDown("moveLeft") || inp.isDown("moveRight");
   }
 
+  /**
+   * At the helm: W/S move the engine telegraph (it stays where you leave it), A/D rudder, C dive /
+   * Space surface (submarines), LMB the gun at what you look at, R torpedo, G depth charge.
+   */
+  private buildBoatIntent(dt: number): BoatIntent {
+    const i = emptyBoatIntent();
+    const b = this.navy?.boatOf(this.player);
+    const inp = this.input;
+    if (!b || useGameStore.getState().paused) {
+      i.throttle = this.boatThrottle;
+      return i;
+    }
+    const tele = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
+    this.boatThrottle = THREE.MathUtils.clamp(this.boatThrottle + tele * dt * 0.7, -1, 1);
+    // Snap to stop when passing through zero.
+    if (tele !== 0 && Math.abs(this.boatThrottle) < 0.02) this.boatThrottle = 0;
+    i.throttle = this.boatThrottle;
+    i.rudder = (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
+    i.dive = (inp.isDown("jump") ? 1 : 0) - (inp.isDown("crouch") ? 1 : 0);
+    // The gun lays on where the crosshair is (what the camera ray meets, or 600 m out).
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const hit = this.world.raycast(this.camera.position, dir, 1500, GROUPS.bulletQuery, { owner: b });
+    const aim = hit ? hit.point : this.camera.position.clone().addScaledVector(dir, 600);
+    i.gunDir = aim.sub(b.pos.clone().setY(b.def.freeboardM + 1.2)).normalize();
+    i.fireGun = inp.mouseDown(0);
+    i.torpedo = inp.pressedThisFrame("reload");
+    i.depthCharge = b.def.kind === "patrol" && inp.pressedThisFrame("grenade");
+    i.chargeDepth = 18;
+    return i;
+  }
+
   /** Helicopter seat controls: pilot flies (W/S A/D, Space/C up/down, turns toward where you look); gunners fire LMB. */
   private buildHeliIntent(): HeliIntent {
     const i = emptyHeliIntent();
@@ -1782,6 +1859,7 @@ export class Game {
       }
       this.squad.updateAI(dt);
       this.heliOps.tick(dt, this.world.time, this.player, this.squad.members, this.heliOps.heliOf(this.player) ? this.buildHeliIntent() : null);
+      this.navy?.tick(dt, this.world.time, this.player, this.navy.boatOf(this.player)?.captain === this.player ? this.buildBoatIntent(dt) : null);
       const camp = this.campOf(0);
       if (camp && this.command.canReinforce(0)) {
         const back = this.squad.reinforce(dt, (i) => campSpawnPoint(camp, i, "infantry"), camp.yaw, BALANCE.battle.memberRespawnSec);
@@ -1798,6 +1876,12 @@ export class Game {
         this.crewOrigin.clear();
         // The player's own tank is replaced at the depot when the squad redeploys.
         for (const s of this.tanks) if (s.tank.team === 0 && !s.brain) s.tank.reset(s.spawn.pos, s.spawn.yaw);
+        // Off any boat they were on.
+        if (this.navy)
+          for (const m of this.squad.members) {
+            const b = this.navy.boatOf(m);
+            if (b) b.unboard(m);
+          }
         this.squad.respawn(this.spawn);
         if (useGameStore.getState().selection.deployAs === "tank") this.deployInTank();
         if (useGameStore.getState().selection.deployAs === "plane") {
@@ -1809,6 +1893,10 @@ export class Game {
         if (useGameStore.getState().selection.deployAs === "glider") this.boardGlider();
         this.heliOps.clear();
         if (useGameStore.getState().selection.deployAs === "heli") this.heliOps.deploy(useGameStore.getState().selection.nation, 0, this.squad.members);
+        if (useGameStore.getState().selection.deployAs === "navy" && this.navy) {
+          this.boatThrottle = 0;
+          this.navy.deployPlayer(useGameStore.getState().selection.boat, 0, this.player, this.squad.members);
+        }
         this.rig.yaw = this.spawn.yaw;
         this.rig.pitch = 0;
         this.lastHealth = this.player.health.health;
@@ -1921,6 +2009,29 @@ export class Game {
       this.air.updateCamera(dt, plane, scheme);
       this.camera.updateMatrixWorld();
       this.gunScreen = null;
+    } else if (this.navy?.boatOf(p)) {
+      // Boat: chase camera around the hull (mouse orbits); B: the binoculars / periscope view.
+      const b = this.navy.boatOf(p)!;
+      const dir = new THREE.Vector3(-Math.sin(this.rig.yaw) * Math.cos(this.rig.pitch), Math.sin(this.rig.pitch), -Math.cos(this.rig.yaw) * Math.cos(this.rig.pitch));
+      const scope = this.input.isDown("binoculars");
+      if (scope) {
+        // Periscope (submerged) or the bridge, looking where the mouse points.
+        const eyeY = b.isSub && b.submerged ? 1.6 : b.def.freeboardM + (b.isSub ? 5 : 2.6);
+        const at = new THREE.Vector3(b.pos.x, eyeY, b.pos.z).addScaledVector(b.forward(new THREE.Vector3()), b.isSub ? -b.def.lengthM * 0.04 : -b.def.lengthM * 0.08);
+        this.camera.position.copy(at);
+        this.camera.lookAt(at.clone().add(dir));
+        this.rig.setZoom(b.isSub && b.submerged ? 4 : 3);
+      } else {
+        const c = new THREE.Vector3(b.pos.x, b.def.freeboardM + 2, b.pos.z);
+        const back = 12 + b.def.lengthM * 0.7;
+        const pos = c.clone().addScaledVector(dir, -back).add(new THREE.Vector3(0, 3 + b.def.lengthM * 0.08, 0));
+        pos.y = Math.max(pos.y, 1.2);
+        this.camera.position.copy(pos);
+        this.camera.lookAt(c.clone().addScaledVector(dir, 30));
+        this.rig.setZoom(1);
+      }
+      this.camera.updateMatrixWorld();
+      this.gunScreen = null;
     } else if (this.heliOps.heliOf(p)) {
       // Helicopter: chase camera (pilot, co-pilot, passengers), door view for the gunner.
       const h = this.heliOps.heliOf(p)!;
@@ -1967,7 +2078,8 @@ export class Game {
       this.gunScreen = null;
     }
 
-    const firstPerson = !tank && !plane && !this.rig.thirdPerson && !this.heliOps.heliOf(p);
+    const firstPerson = !tank && !plane && !this.rig.thirdPerson && !this.heliOps.heliOf(p) && !this.navy?.boatOf(p);
+    updateSea(this.world.time);
     for (const m of this.squad.members) if (!m.vehicle) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
     SoldierModel.tickAll(dt, this.camera);
     this.viewModel.setNation(p.nation);
@@ -2033,7 +2145,7 @@ export class Game {
       store.setSquadHud(this.squadHud());
       store.setMinimap(this.minimap());
       store.setBattle(this.battleHud());
-      store.setHud({ marks: this.screenMarks(), heli: this.heliOps.hud(p) });
+      store.setHud({ marks: this.screenMarks(), heli: this.heliOps.hud(p), boat: this.navy?.hud(p) ?? null });
     }
   }
 
@@ -2120,6 +2232,12 @@ export class Game {
     for (const o of this.battle.points) add({ x: o.x, y: 0, z: o.z }, "objective", { label: o.id, owner: o.owner });
     for (const { tank: t } of this.tanks) if (t.team === 0 && t.alive && t !== tank) add(t.position, "tank");
     for (const m of this.squad.members) if (m.isAlive() && m !== p && !m.vehicle) add(m.position, "squad");
+    // Boats: ours, and enemy boats on the surface (ships at sea are hard to miss; a dived submarine is invisible).
+    for (const b of this.navy?.boats ?? []) {
+      if (!b.alive || b.aboard().includes(p)) continue;
+      if (b.team === 0) add(b.pos, "boat");
+      else if (!b.submerged) add(b.pos, "enemyBoat");
+    }
     for (const a of this.allies.all()) if (a.isAlive()) add(a.position, "ally");
     const c = new THREE.Vector3();
     for (const m of this.sniper.marks) add(m.target.centre(c), m.target.isVehicle ? "enemyTank" : "enemy");

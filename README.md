@@ -71,6 +71,8 @@ Main Menu
 
 Multiplayer (added after v1 on request): **team PvP + AI** over peer-to-peer WebRTC. Vercel static hosting has no game server, so one player's browser hosts the authoritative battle and the free PeerJS service only introduces browsers by a five-letter room code (`src/net/`). Players split across the two sides, AI fills the ranks, and the real players vote on the map in the lobby. Clients move their own soldier locally and send its state and shots; the host decides hits, deaths, captures and tickets, and streams snapshots, effects and sounds at 20 Hz. Stage 1 covers remote infantry; remote players driving vehicles comes later.
 
+Naval (added after v1 on request): Normandy has the Channel along its west edge, with a beach and a jetty for each side. Deploy as **Navy** to take a torpedo boat (torpedoes, autocannon, depth charges), a landing craft (your squad aboard: beach it and drop the ramp) or a submarine (periscope depth or deep, where guns can't reach; torpedoes; deck gun). Each side also keeps AI torpedo boats and a submarine at sea, and spare boats at its jetty for anyone to take (E). Data in `src/data/boats.ts`, tunables in `BALANCE.naval`, systems in `src/systems/boat.ts` and `src/systems/navy.ts`.
+
 ---
 
 ## 3. Infantry
@@ -586,7 +588,7 @@ Each milestone ends with a playable build deployed to Vercel.
 - Dedicated-server online multiplayer (peer-to-peer team play exists, see §1)
 - Campaign / story missions
 - Player-controlled transports and bombers with multiple turret positions
-- Naval units
+- Large warships and fleet battles (torpedo boats, landing craft and submarines exist — see §1)
 - Mobile / touch controls (desktop keyboard + mouse only)
 
 ---

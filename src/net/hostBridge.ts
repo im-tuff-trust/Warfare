@@ -5,6 +5,7 @@ import type { World } from "../core/World";
 import { NATIONS, type NationId } from "../data/nations";
 import type { Effects } from "../render/effects";
 import type { Combat } from "../systems/combat";
+import type { Boat } from "../systems/boat";
 import type { Helicopter } from "../systems/helicopter";
 import { Soldier } from "../systems/infantry";
 import type { Battle, BattleEvent } from "../systems/objectives";
@@ -26,6 +27,8 @@ export interface HostView {
   tanks(): Tank[];
   planes(): Plane[];
   helis(): Helicopter[];
+  /** Boats and submarines (maps with a sea). */
+  boats?(): Boat[];
   /** A spawn point at a side's camp and the way it faces. */
   campSpawn(team: 0 | 1, i: number): { pos: THREE.Vector3; yaw: number };
   /** Whether that side still gets reinforcements (the chain of command). */
@@ -201,6 +204,12 @@ export class HostBridge {
       h.push([x.id, r2(x.pos.x), r2(x.pos.y), r2(x.pos.z), r3(x.yaw), x.alive ? 1 : 0, r2(x.rotor)]);
       specs.push({ id: x.id, k: "h", def: x.def.id, nation: x.nation.id, team: x.team });
     }
+    const n: number[][] = [];
+    for (const x of v.boats?.() ?? []) {
+      const m = x.model;
+      n.push([x.id, r2(m.root.position.x), r2(m.root.position.y), r2(m.root.position.z), r3(x.yaw), r3(m.body.rotation.x), r3(m.body.rotation.z), x.alive ? 1 : 0, r2(x.ramp), r3(m.gunMount.rotation.y), r3(m.gunBarrel.rotation.x), m.periscope.visible ? 1 : 0]);
+      specs.push({ id: x.id, k: "n", def: x.def.id, nation: x.nation.id, team: x.team });
+    }
     const B = v.battle;
     const snapBase: Omit<Snapshot, "s"> = {
       t: "snap",
@@ -208,6 +217,7 @@ export class HostBridge {
       k,
       a,
       h,
+      n,
       b: B.points.length
         ? { tickets: [Math.ceil(B.tickets[0]), Math.ceil(B.tickets[1])], timeLeft: Math.round(B.timeLeft), points: B.points.map((p) => [p.owner, r3(p.control), p.present[0], p.present[1]]) }
         : null,

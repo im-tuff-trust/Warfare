@@ -68,6 +68,18 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
     ],
   },
   {
+    id: "boat",
+    name: "Boat",
+    keys: [
+      ["W / S", "Engine telegraph (stays set)"],
+      ["A / D · mouse", "Rudder · look / aim"],
+      ["LMB · R", "Gun at the crosshair · torpedo ahead"],
+      ["G", "Depth charge · landing craft: ramp down"],
+      ["C · Space", "Dive · surface (submarine)"],
+      ["Hold B · E", "Periscope / binoculars · get on or off"],
+    ],
+  },
+  {
     id: "plane",
     name: "Plane",
     keys: [
@@ -84,7 +96,8 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
 function Controls() {
   const mode = useGameStore((s) => s.hud.mode);
   const inHeli = useGameStore((s) => !!s.hud.heli);
-  const [tab, setTab] = useState(inHeli ? "heli" : mode === "tank" ? "tank" : mode === "plane" ? "plane" : "foot");
+  const inBoat = useGameStore((s) => !!s.hud.boat);
+  const [tab, setTab] = useState(inBoat ? "boat" : inHeli ? "heli" : mode === "tank" ? "tank" : mode === "plane" ? "plane" : "foot");
   const g = CONTROL_GROUPS.find((x) => x.id === tab) ?? CONTROL_GROUPS[0];
   return (
     <div className="controls">

@@ -75,7 +75,8 @@ export type EntitySpec =
   | { id: number; k: "s"; nation: NationId; role: string; team: number; label: string }
   | { id: number; k: "t"; def: string; nation: NationId; team: number }
   | { id: number; k: "p"; def: string; nation: NationId; team: number }
-  | { id: number; k: "h"; def: string; nation: NationId; team: number };
+  | { id: number; k: "h"; def: string; nation: NationId; team: number }
+  | { id: number; k: "n"; def: string; nation: NationId; team: number };
 
 /**
  * One snapshot. Arrays keep it compact:
@@ -84,6 +85,7 @@ export type EntitySpec =
  * k: tanks    [id, x, y, z, qx, qy, qz, qw, turretYaw, gunPitch, hatch, alive]
  * a: aircraft [id, x, y, z, qx, qy, qz, qw, alive, throttle]
  * h: helis    [id, x, y, z, yaw, alive, rotor]
+ * n: boats    [id, x, y, z, yaw, pitch, roll, alive, ramp, gunYaw, gunPitch, periscope]
  */
 export interface Snapshot {
   t: "snap";
@@ -92,6 +94,8 @@ export interface Snapshot {
   k: number[][];
   a: number[][];
   h: number[][];
+  /** Boats and submarines (maps with a sea). */
+  n?: number[][];
   b: BattleSnap | null;
 }
 

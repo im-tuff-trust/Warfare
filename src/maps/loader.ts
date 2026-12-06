@@ -9,7 +9,8 @@ import { buildCamp, type CampData } from "./camp";
 import type { ObjectiveDef } from "../systems/objectives";
 import { mapUrl, type MapId } from "../data/maps";
 import { TownBuilder, type TownData } from "./town";
-import { WaterMap, type CrossingData, type RiverData } from "./water";
+import { WaterMap, type CrossingData, type RiverData, type SeaData } from "./water";
+import { buildSea } from "../render/sea";
 import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
 
 export interface MapObject {
@@ -58,6 +59,8 @@ export interface MapData {
   rivers?: RiverData[];
   crossings?: CrossingData[];
   water?: { x: number; z: number; r: number }[];
+  /** Sea along one edge (boats and submarines), with each side's dock. */
+  sea?: SeaData;
   /** Enemy objectives: no player drop zone inside these. */
   noDrop?: { x: number; z: number; r: number; label: string }[];
   /** AI paratrooper flights: where they come from and where they jump. */
@@ -428,8 +431,9 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   }
 
   // Rivers: water ribbon over muddy banks; bridges get a plank deck.
-  const waterMap = new WaterMap(map.rivers ?? [], map.water ?? [], map.crossings ?? []);
+  const waterMap = new WaterMap(map.rivers ?? [], map.water ?? [], map.crossings ?? [], map.sea ?? null);
   world.waterDepth = (x, z) => waterMap.depth(x, z);
+  if (map.sea) buildSea(world, map.sea, map.size);
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x3b5a60, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -2 });
   const bankMat = new THREE.MeshStandardMaterial({ color: 0x5a4c34, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
   for (const { river, pts } of waterMap.samples) {

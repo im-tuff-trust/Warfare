@@ -15,6 +15,9 @@ import { AircraftMarkers, type MarkedAircraft } from "../render/aircraftMarkers"
 import { cullDetail } from "../render/detail";
 import { Effects } from "../render/effects";
 import { HeliModel } from "../render/heliModel";
+import { BoatModel } from "../render/boatModel";
+import { updateSea } from "../render/sea";
+import { BOATS } from "../data/boats";
 import { SoldierModel, ViewModel } from "../render/models";
 import { ObjectiveMarkers } from "../render/objectiveMarkers";
 import { PlaneModel } from "../render/planeModel";
@@ -63,7 +66,17 @@ interface HeliPuppet {
   rotor: number;
   alive: boolean;
 }
-type Puppet = SoldierPuppet | TankPuppet | PlanePuppet | HeliPuppet;
+interface BoatPuppet {
+  kind: "n";
+  model: BoatModel;
+  team: number;
+  target: THREE.Vector3;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  alive: boolean;
+}
+type Puppet = SoldierPuppet | TankPuppet | PlanePuppet | HeliPuppet | BoatPuppet;
 
 /**
  * A multiplayer client's battle (README §2, team PvP over peer-to-peer). The host simulates the
@@ -350,10 +363,36 @@ export class ClientGame {
       p.alive = !!r[5];
       p.rotor = r[6];
     }
+    for (const r of m.n ?? []) {
+      const id = r[0];
+      const sp = this.specs.get(id);
+      if (!sp || sp.k !== "n") continue;
+      const def = BOATS.find((d) => d.id === sp.def);
+      if (!def) continue;
+      seen.add(id);
+      let p = this.puppets.get(id) as BoatPuppet | undefined;
+      if (!p) {
+        const model = new BoatModel(def, NATIONS[sp.nation]);
+        scene.add(model.root);
+        model.root.position.set(r[1], r[2], r[3]);
+        model.root.rotation.y = r[4];
+        p = { kind: "n", model, team: sp.team, target: new THREE.Vector3(), yaw: r[4], pitch: 0, roll: 0, alive: true };
+        this.puppets.set(id, p);
+      }
+      p.target.set(r[1], r[2], r[3]);
+      p.yaw = r[4];
+      p.pitch = r[5];
+      p.roll = r[6];
+      if (p.alive !== !!r[7]) p.model.setDestroyed(!r[7]);
+      p.alive = !!r[7];
+      p.model.setRamp(r[8]);
+      p.model.aimGun(r[9], r[10]);
+      p.model.setPeriscope(!!r[11]);
+    }
     for (const [id, p] of this.puppets) {
       if (seen.has(id)) continue;
       scene.remove(p.model.root);
-      if (p.kind === "s") p.model.dispose();
+      if (p.kind === "s" || p.kind === "n") p.model.dispose();
       this.puppets.delete(id);
     }
     // Capture points and tickets, from our side's point of view.
@@ -498,6 +537,11 @@ export class ClientGame {
         let d = p.yaw - root.rotation.y;
         d = Math.atan2(Math.sin(d), Math.cos(d));
         root.rotation.y += d * k;
+      } else if (p.kind === "n") {
+        let d = p.yaw - root.rotation.y;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        root.rotation.y += d * k;
+        p.model.body.rotation.set(p.pitch, 0, p.roll, "YXZ");
       } else if (p.kind === "t") root.quaternion.slerp(p.quat, k);
       else if (p.kind === "p") {
         root.quaternion.slerp(p.quat, k);
@@ -521,6 +565,7 @@ export class ClientGame {
       this.sun.position.copy(me.position).addScaledVector(toSun, 150);
     }
     if (this.battle) this.objectiveMarkers?.update(this.battle.points, this.world.time);
+    updateSea(this.world.time);
     this.aircraftMarkers?.update(this.flying(), this.camera);
     this.effects.update(dt);
     cullDetail(this.world.scene, this.camera, this.renderer.domElement.height, this.world.time);
@@ -622,6 +667,7 @@ export class ClientGame {
       const pos = p.model.root.position;
       if (p.kind === "s" && !p.dead && p.model.root.visible) add(pos.x, pos.z, "ally");
       else if (p.kind === "t") add(pos.x, pos.z, "tank");
+      else if (p.kind === "n" && p.alive) add(pos.x, pos.z, "boat");
     }
     items.push({ x: 0, y: 0, kind: "self" });
     return { offline: false, radiusM: R, items };

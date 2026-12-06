@@ -29,6 +29,9 @@ function Marker({ m }: { m: MinimapItem }) {
         </g>
       );
     }
+    case "boat":
+    case "enemyBoat":
+      return <ellipse cx={x} cy={y} rx="2.6" ry="6" fill={m.kind === "boat" ? "#7dd6ff" : "#ff5a3a"} stroke="#111" strokeWidth="1" />;
     case "enemyTank":
       return <rect x={x - 5} y={y - 5} width="10" height="10" fill="#ff5a3a" stroke="#111" strokeWidth="1" transform={`rotate(45 ${x} ${y})`} />;
   }

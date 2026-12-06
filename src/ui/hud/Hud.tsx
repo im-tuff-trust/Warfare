@@ -149,6 +149,38 @@ export function Hud() {
           )}
         </div>
       )}
+      {hud.boat && (
+        <div className="heli-hud boat-hud">
+          <b>{hud.boat.name}</b>
+          <span>
+            {hud.boat.seat === "captain" ? "AT THE HELM" : "ABOARD"} · {hud.boat.speedKts} kn{hud.boat.astern ? " astern" : ""} · telegraph{" "}
+            {hud.boat.throttle === 0 ? "STOP" : `${hud.boat.throttle > 0 ? "ahead" : "astern"} ${Math.abs(hud.boat.throttle)}%`}
+          </span>
+          {hud.boat.depthState && (
+            <span className={hud.boat.depthState === "DEEP" ? "deep" : ""}>
+              {hud.boat.depthState} · {hud.boat.depthM} m
+            </span>
+          )}
+          <span>
+            Hull {Math.round(hud.boat.hull * 100)}% · engine {Math.round(hud.boat.engine * 100)}%
+            {hud.boat.troops > 0 && ` · ${hud.boat.troops} troops`}
+          </span>
+          <span>
+            {[hud.boat.gun, hud.boat.torpedoes !== null && `${hud.boat.torpedoes} torpedoes`, hud.boat.depthCharges !== null && `${hud.boat.depthCharges} depth charges`].filter(Boolean).join(" · ")}
+          </span>
+          {hud.boat.hull < 0.3 && <span className="warn">TAKING WATER</span>}
+          {hud.boat.beached && <span>BEACHED{hud.boat.kind === "landing" ? " — G: ramp down, troops out" : ""}</span>}
+          {hud.boat.seat === "captain" && (
+            <small>
+              W/S telegraph · A/D rudder · mouse look{hud.boat.kind === "submarine" ? " · C dive · Space surface" : ""}
+              {hud.boat.gun ? " · LMB gun" : ""}
+              {hud.boat.torpedoes !== null ? " · R torpedo" : ""}
+              {hud.boat.depthCharges !== null ? " · G depth charge" : ""}
+              {hud.boat.kind === "landing" ? " · G unload (beached / jetty)" : ""} · hold B {hud.boat.kind === "submarine" ? "periscope" : "binoculars"} · E get off
+            </small>
+          )}
+        </div>
+      )}
       {hud.marks.map((m, i) => (
         <div key={i} className={`spot-mark ${m.by}`} style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}>
           <span className="spot-diamond">{m.tank ? "▣" : "◆"}</span>
