@@ -438,20 +438,17 @@ export class Soldier implements Damageable {
       }
     }
 
-    const desired = { x: this.horizVel.x * dt, y: this.vy * dt, z: this.horizVel.z * dt };
-    this.controller.computeColliderMovement(this.collider, desired, undefined, GROUPS.moverQuery);
-    const m = this.controller.computedMovement();
-    const wasAirborne = !this.grounded;
-    this.grounded = this.controller.computedGrounded() && this.jumpGrace <= 0 && this.vy <= 0.5;
-    if (this.grounded && wasAirborne) {
-      this.controller.enableSnapToGround(0.3);
-      this.land(fallSpeed);
-    }
-    if (!this.grounded && this.vy > 0 && desired.y > 0 && m.y < desired.y * 0.3) this.vy = 0; // bumped head
-    this.position.set(this.position.x + m.x, this.position.y + m.y, this.position.z + m.z);
-    if (this.position.y < -20) this.position.set(0, 2, 0); // fell out of the world
-    this.depenetrate(fallSpeed);
-    this.body.setNextKinematicTranslation(this.position);
+    // Performance (§12.5): a soldier standing still on the ground has nowhere to go, so the
+    // character controller (the costliest thing a soldier does) only re-checks the footing now and then.
+    // Moved by something else (respawn, dismount, teleport) since the last step: not still.
+    const still =
+      this.grounded && this.chute === "none" && this.vy <= 0 && this.horizVel.lengthSq() < 1e-4 && Math.abs(this.height - targetH) < 0.01 && this.position.equals(this.stillAt);
+    this.idleFor = still ? this.idleFor + dt : 0;
+    if (!still || this.idleFor >= BALANCE.perf.idleSoldierRecheckSec) {
+      this.idleFor = 0;
+      this.move(dt, fallSpeed);
+    } else this.body.setNextKinematicTranslation(this.position);
+    this.stillAt.copy(this.position);
     this.hitboxes.follow(this.sink > 0.01 ? this.tmpA.copy(this.position).setY(this.position.y - this.sink) : this.position, this.yaw);
     this.model.setParachute(this.chute === "open");
 
@@ -606,6 +603,28 @@ export class Soldier implements Damageable {
    * into the ground keeps sinking. Lift the feet back onto whatever surface they're in (ground,
    * roof, box top — up to a step's height) every tick.
    */
+  /** How long this soldier has stood still (see update: the controller is skipped meanwhile). */
+  private idleFor = 0;
+  private stillAt = new THREE.Vector3(NaN, 0, 0);
+
+  /** One step of the character controller along the current velocity. */
+  private move(dt: number, fallSpeed: number) {
+    const desired = { x: this.horizVel.x * dt, y: this.vy * dt, z: this.horizVel.z * dt };
+    this.controller.computeColliderMovement(this.collider, desired, undefined, GROUPS.moverQuery);
+    const m = this.controller.computedMovement();
+    const wasAirborne = !this.grounded;
+    this.grounded = this.controller.computedGrounded() && this.jumpGrace <= 0 && this.vy <= 0.5;
+    if (this.grounded && wasAirborne) {
+      this.controller.enableSnapToGround(0.3);
+      this.land(fallSpeed);
+    }
+    if (!this.grounded && this.vy > 0 && desired.y > 0 && m.y < desired.y * 0.3) this.vy = 0; // bumped head
+    this.position.set(this.position.x + m.x, this.position.y + m.y, this.position.z + m.z);
+    if (this.position.y < -20) this.position.set(0, 2, 0); // fell out of the world
+    this.depenetrate(fallSpeed);
+    this.body.setNextKinematicTranslation(this.position);
+  }
+
   private depenetrate(fallSpeed: number) {
     if (this.vy > 0.5 || this.vehicle) return;
     const p = this.position;
@@ -651,11 +670,22 @@ export class Soldier implements Damageable {
    * How hard this soldier is to see: a multiplier on enemy detection range. Lying still in good
    * camouflage is best; moving, standing up and firing give you away (README §10).
    */
+  private bushAt = new THREE.Vector3(NaN, 0, 0);
+  private bushHere = false;
+  /** In a bush? Remembered until the soldier moves (asked by every enemy weighing targets). */
+  private inBushHere(): boolean {
+    if (this.position.x !== this.bushAt.x || this.position.z !== this.bushAt.z) {
+      this.bushAt.copy(this.position);
+      this.bushHere = this.world.inBush(this.position.x, this.position.z);
+    }
+    return this.bushHere;
+  }
+
   concealment(): number {
     const C = BALANCE.camouflage;
     let m = this.stance === "prone" ? C.proneMult : this.stance === "crouch" ? C.crouchMult : 1;
     // In a bush (lying or crouched in it hides you best).
-    if (this.world.inBush(this.position.x, this.position.z)) m *= this.stance === "stand" ? C.bushStandMult : C.bushLowMult;
+    if (this.inBushHere()) m *= this.stance === "stand" ? C.bushStandMult : C.bushLowMult;
     const c = this.camo;
     m *= 1 - (c.face * C.faceWeight + c.leaves * C.leavesWeight + c.net * C.netWeight) * C.maxCut;
     // Movement and muzzle flash undo it.
@@ -754,6 +784,9 @@ export class Soldier implements Damageable {
 
   /** Remove from the world for good. */
   dispose() {
+    // A body killed in mid-air and removed before it lands (respawn, battle end): its rigid body
+    // is gone, and moving it would crash the physics engine.
+    Soldier.falling.delete(this);
     this.world.removeDamageable(this);
     this.hitboxes.dispose();
     this.world.physics.removeRigidBody(this.body);

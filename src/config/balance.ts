@@ -2,6 +2,11 @@
  * Every tunable number lives here (README §0.5). Systems import from this file only.
  */
 export const BALANCE = {
+  /** Performance pass (README §12.5). */
+  perf: {
+    /** A soldier standing still re-runs the character controller only this often. */
+    idleSoldierRecheckSec: 0.5,
+  },
   physics: {
     fixedStepHz: 60,
     gravity: -9.81,

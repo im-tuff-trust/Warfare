@@ -510,16 +510,21 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
         c.setHSL(0.2 + (Math.abs(x * 3 + z) % 11) / 220, 0.38, 0.17 + (Math.abs(x + z * 7) % 9) / 120);
       }, quality === "high");
     // Grid of bushes for the hide check.
-    const grid = new Map<string, [number, number, number][]>();
+    // Numeric cell keys: this is asked for every candidate target an AI soldier weighs up.
+    const grid = new Map<number, [number, number, number][]>();
+    const key = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
     for (const b of bushes) {
-      const k = `${Math.floor(b[0] / 10)},${Math.floor(b[1] / 10)}`;
+      const k = key(Math.floor(b[0] / 10), Math.floor(b[1] / 10));
       (grid.get(k) ?? grid.set(k, []).get(k)!).push(b);
     }
     world.inBush = (x, z) => {
       const cx = Math.floor(x / 10);
       const cz = Math.floor(z / 10);
       for (let i = -1; i <= 1; i++)
-        for (let j = -1; j <= 1; j++) for (const [bx, bz, r] of grid.get(`${cx + i},${cz + j}`) ?? []) if ((x - bx) ** 2 + (z - bz) ** 2 < r * r) return true;
+        for (let j = -1; j <= 1; j++) {
+          const cell = grid.get(key(cx + i, cz + j));
+          if (cell) for (const [bx, bz, r] of cell) if ((x - bx) ** 2 + (z - bz) ** 2 < r * r) return true;
+        }
       return false;
     };
   }

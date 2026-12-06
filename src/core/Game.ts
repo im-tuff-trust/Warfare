@@ -1073,7 +1073,10 @@ export class Game {
       const into = g.team === 0 ? this.allies : this.hostiles;
       for (let k = 0; k < g.count; k++) {
         const i = count[g.team]++;
-        const post = new THREE.Vector3(g.x + (k - (g.count - 1) / 2) * 3, 0, g.z);
+        // Side by side across the way they face (a pair in a bunker stands at its slit, not in its wall).
+        const off = (k - (g.count - 1) / 2) * 3;
+        const gy = g.yaw ?? 0;
+        const post = new THREE.Vector3(g.x + Math.cos(gy) * off, 0, g.z - Math.sin(gy) * off);
         const role: RoleId = g.role ?? roles[i % roles.length];
         const sniper = role === "sniper";
         const make0 = (at: THREE.Vector3) =>
