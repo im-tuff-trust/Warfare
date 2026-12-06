@@ -119,6 +119,11 @@ export interface BoatHud {
   troops: number;
   beached: boolean;
   ramp: boolean;
+  /** Shift held: looking through the gun sight (range to what the crosshair is on, if anything). */
+  sight?: boolean;
+  sightRangeM?: number | null;
+  /** The player has laid the guns on a bearing (they hold it when Shift is let go). */
+  gunLaid?: boolean;
 }
 
 export interface CamoState {
@@ -504,7 +509,7 @@ function sanitizeSelection(s: Selection): Selection {
   const enemy = nations.includes(s.enemy) && s.enemy !== nation ? s.enemy : "auto";
   const difficulty: Difficulty = s.difficulty === "easy" || s.difficulty === "hard" ? s.difficulty : "normal";
   const map: MapId = MAPS.some((m) => m.id === s.map) ? s.map : DEFAULT_MAP;
-  const boat: BoatKind = s.boat === "landing" || s.boat === "submarine" ? s.boat : "patrol";
+  const boat: BoatKind = s.boat === "landing" || s.boat === "submarine" || s.boat === "destroyer" ? s.boat : "patrol";
   return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, boat, enemy, difficulty, map };
 }
 

@@ -5,12 +5,14 @@ import type { NationId } from "./nations";
  * Three kinds per nation:
  *  - patrol: a fast motor torpedo boat — torpedoes, an autocannon, machine guns, depth charges;
  *  - landing: a landing craft carrying a squad to the beach (bow ramp), one machine gun;
- *  - submarine: surfaces, runs at periscope depth or dives deep; torpedoes and a deck gun.
+ *  - submarine: surfaces, runs at periscope depth or dives deep; torpedoes and a deck gun;
+ *  - destroyer (user request): a 110-130 m warship — several main-gun turrets, a torpedo
+ *    launcher, depth-charge racks and sonar for sub hunting, and AA guns; it shells the shore.
  * DESIGN-NOTE: the numbers are scaled for a 1.6 km wide stretch of sea — real torpedo ranges
  * and submarine endurance would never matter here, and loadouts are trimmed (a Gato carried 24
  * torpedoes; here 8) so a fight lasts more than one salvo.
  */
-export type BoatKind = "patrol" | "landing" | "submarine";
+export type BoatKind = "patrol" | "landing" | "submarine" | "destroyer";
 
 export interface BoatGunDef {
   name: string;
@@ -52,6 +54,9 @@ export interface BoatDef {
   mgs: number;
   /** The captain's gun: autocannon (patrol boats), deck gun (submarines). */
   gun: BoatGunDef | null;
+  /** Destroyers: main-gun turrets (they fire in turn, so `gun.rpm` is the ship's total), funnels. */
+  turrets?: number;
+  funnels?: number;
   /** Hull paint. */
   color: number;
 }
@@ -70,6 +75,23 @@ const deck = (name: string, caliberMm: number, rpm: number): BoatGunDef => ({
   penetrationMm: caliberMm * 0.9,
   magazine: 12,
   reloadSec: 6,
+});
+
+/**
+ * A destroyer's main battery, `turrets` guns firing in turn.
+ * DESIGN-NOTE: damage and splash are well under a real 5-inch HE shell's so a destroyer
+ * doesn't erase a torpedo boat in one hit; range is capped by the AI ranges in BALANCE.naval.
+ */
+const main = (name: string, caliberMm: number, rpmPerGun: number, turrets: number): BoatGunDef => ({
+  name,
+  caliberMm,
+  damage: 150 + caliberMm * 1.8,
+  splashRadiusM: 3 + caliberMm / 30,
+  rpm: rpmPerGun * turrets,
+  muzzleVelocity: 800,
+  penetrationMm: caliberMm * 0.85,
+  magazine: turrets * 6,
+  reloadSec: 5,
 });
 
 export const BOATS: BoatDef[] = [
@@ -91,10 +113,16 @@ export const BOATS: BoatDef[] = [
   { id: "uk_sclass", nation: "uk", name: "S-class submarine", kind: "submarine", lengthM: 66, beamM: 7.2, draftM: 4.5, freeboardM: 2, maxSpeedKmh: 27, submergedKmh: 16, maxDepthM: 45, turnRate: 0.15, health: 2500, passengers: 0, torpedoes: 8, depthCharges: 0, mgs: 1, gun: deck("3-inch deck gun", 76, 15), color: 0x4a5158 },
   { id: "su_shch", nation: "ussr", name: "Shchuka-class submarine", kind: "submarine", lengthM: 58, beamM: 6.2, draftM: 4, freeboardM: 1.9, maxSpeedKmh: 22, submergedKmh: 15, maxDepthM: 40, turnRate: 0.16, health: 2300, passengers: 0, torpedoes: 8, depthCharges: 0, mgs: 1, gun: deck("45 mm 21-K", 45, 25), color: 0x515a54 },
   { id: "fr_minerve", nation: "france", name: "Minerve-class submarine", kind: "submarine", lengthM: 68, beamM: 5.6, draftM: 4, freeboardM: 2, maxSpeedKmh: 26, submergedKmh: 16, maxDepthM: 40, turnRate: 0.15, health: 2400, passengers: 0, torpedoes: 8, depthCharges: 0, mgs: 1, gun: deck("75 mm deck gun", 75, 15), color: 0x4e565c },
+  // ── Destroyers ──
+  { id: "us_fletcher", nation: "usa", name: "Fletcher-class destroyer", kind: "destroyer", lengthM: 114.8, beamM: 12, draftM: 4.2, freeboardM: 4.6, maxSpeedKmh: 65, turnRate: 0.085, health: 6400, passengers: 0, torpedoes: 10, depthCharges: 14, mgs: 4, gun: main('5"/38 Mk 12', 127, 12, 5), turrets: 5, funnels: 2, color: 0x6b7680 },
+  { id: "de_z1936", nation: "germany", name: "Type 1936 destroyer", kind: "destroyer", lengthM: 125, beamM: 11.8, draftM: 4.5, freeboardM: 5, maxSpeedKmh: 66, turnRate: 0.08, health: 6800, passengers: 0, torpedoes: 8, depthCharges: 12, mgs: 4, gun: main("15 cm TbtsK C/36", 150, 7, 4), turrets: 4, funnels: 2, color: 0x8e9599 },
+  { id: "uk_tribal", nation: "uk", name: "Tribal-class destroyer", kind: "destroyer", lengthM: 115, beamM: 11.1, draftM: 4, freeboardM: 4.5, maxSpeedKmh: 66, turnRate: 0.085, health: 6200, passengers: 0, torpedoes: 4, depthCharges: 14, mgs: 4, gun: main("4.7-inch QF Mk XII", 120, 10, 4), turrets: 4, funnels: 2, color: 0x7a8590 },
+  { id: "su_gnevny", nation: "ussr", name: "Gnevny-class destroyer", kind: "destroyer", lengthM: 112.8, beamM: 10.2, draftM: 4, freeboardM: 4.3, maxSpeedKmh: 70, turnRate: 0.09, health: 5800, passengers: 0, torpedoes: 6, depthCharges: 12, mgs: 4, gun: main("130 mm B-13", 130, 8, 4), turrets: 4, funnels: 2, color: 0x6d7771 },
+  { id: "fr_fantasque", nation: "france", name: "Le Fantasque-class destroyer", kind: "destroyer", lengthM: 132.4, beamM: 12.3, draftM: 4.5, freeboardM: 5, maxSpeedKmh: 74, turnRate: 0.075, health: 6600, passengers: 0, torpedoes: 9, depthCharges: 12, mgs: 4, gun: main("138 mm Mle 1929", 138, 8, 5), turrets: 5, funnels: 2, color: 0x7d878e },
 ];
 
 export function boatOf(nation: NationId, kind: BoatKind): BoatDef {
   return BOATS.find((b) => b.nation === nation && b.kind === kind) ?? BOATS.find((b) => b.kind === kind)!;
 }
 
-export const BOAT_KIND_NAMES: Record<BoatKind, string> = { patrol: "Torpedo boat", landing: "Landing craft", submarine: "Submarine" };
+export const BOAT_KIND_NAMES: Record<BoatKind, string> = { patrol: "Torpedo boat", landing: "Landing craft", submarine: "Submarine", destroyer: "Destroyer" };

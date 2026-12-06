@@ -18,8 +18,13 @@ export const BALANCE = {
     memberRespawnSec: 25,
     /** Enemy garrison infantry come back at their camp after this long. */
     garrisonRespawnSec: 30,
-    /** DESIGN-NOTE: README §15 leaves friendly fire open; off by default so squad AI can't team-kill. */
-    friendlyFire: false,
+    /**
+     * Friendly fire (user request: on). Bullets, shells, bombs, torpedoes and depth charges hurt
+     * your own side too; AI still only aims at enemies.
+     * DESIGN-NOTE: a shooter is never hurt by their own blast (see Combat.canDamage), so a boat
+     * isn't sunk by its own depth charges nor a tank by a shell bursting at its muzzle.
+     */
+    friendlyFire: true,
   },
 
   /** The map vote before each battle. */
@@ -572,6 +577,15 @@ export const BALANCE = {
     aiRetreatHealth: 0.35,
   },
   /** Boats and submarines on the sea (src/systems/boat.ts, src/systems/navy.ts). */
+  /** Beach assault (Normandy): the attackers' landing craft. */
+  beachAssault: {
+    /** A craft forming up offshore waits this long for more men (or sails when full). */
+    formSec: 10,
+    /** After unloading it backs off the beach this long, then is gone (back to the transports). */
+    leaveSec: 25,
+    /** Craft forming on the same lane are spaced this far apart. */
+    spacingM: 30,
+  },
   naval: {
     /** Speed change per second (share of top speed), and how fast the rudder takes effect. */
     accelShare: 0.18,
@@ -603,16 +617,27 @@ export const BALANCE = {
     sonarRangeM: 380,
     /** A sub at periscope depth or shallower can be seen like a ship within this range. */
     periscopeSpotM: 260,
-    // An AI sub goes deep when an enemy torpedo boat (with depth charges) comes this close.
+    // An AI sub goes deep when an enemy sub hunter (torpedo boat or destroyer with depth charges) comes this close.
     subEvadeHunterM: 280,
     /** AI: how far each side's boats range from their dock, how far they look for targets. */
     patrolRadiusM: 900,
+    /** Fleets (and boats deployed at sea) start this far out from their dock; patrols centre this far out. */
+    startOffshoreM: 1300,
+    patrolStationM: 650,
+    /** Beach assault: the defenders' fleet starts this far down the coast from the landing lanes. */
+    assaultDefenderFleetM: 2300,
     engageRangeM: 900,
     gunRangeM: 700,
     torpedoAttackRangeM: 900,
     /** AI fleet per side: torpedo boats and submarines kept at sea, replaced after this delay. */
     aiPatrolBoats: 2,
     aiSubmarines: 1,
+    aiDestroyers: 1,
+    /** Destroyers: with nothing to fight at sea, the AI shells enemies ashore it can see within this range. */
+    shoreBombardRangeM: 1500,
+    /** Spread (deg) of a destroyer's main guns, and how often the AI picks a new shore target. */
+    destroyerSpreadDeg: 0.35,
+    shoreRetargetSec: 6,
     aiRespawnSec: 60,
     /** Board from the jetty or a friendly boat's side within this distance. */
     boardRadiusM: 9,

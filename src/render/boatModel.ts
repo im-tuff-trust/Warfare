@@ -7,7 +7,9 @@ import type { NationDef } from "../data/nations";
  * everything below it). `body` pitches and rolls with the waves; the gun mount turns on its own.
  *  - torpedo boat: a planing hull with a pointed bow, a bridge, torpedo tubes, an autocannon aft;
  *  - landing craft: a box hull with an open well and a bow ramp that drops;
- *  - submarine: a cigar hull with a flat casing deck, a conning tower, periscopes, a deck gun.
+ *  - submarine: a cigar hull with a flat casing deck, a conning tower, periscopes, a deck gun;
+ *  - destroyer: a long fine hull, bridge and mast, funnels, turrets fore and aft (the first is
+ *    `gunMount`, the rest in `turrets`), a torpedo launcher, AA guns, depth-charge racks.
  */
 export class BoatModel {
   readonly root = new THREE.Group();
@@ -25,6 +27,9 @@ export class BoatModel {
   private crew = new THREE.Group();
   /** Landing craft: the troops standing in the well, shown as many as are aboard. */
   private troops: THREE.Object3D[] = [];
+  /** Destroyers: the other main-gun turrets; `aft` ones stow pointing astern. Muzzle tips for firing. */
+  readonly turrets: { mount: THREE.Group; barrel: THREE.Group; tip: THREE.Object3D; aft: boolean }[] = [];
+  readonly gunTip = new THREE.Object3D();
   /** Where the gun's muzzle is, in body space. */
   readonly gunPos = new THREE.Vector3();
 
@@ -37,7 +42,7 @@ export class BoatModel {
     const D = def.draftM;
     const F = def.freeboardM;
     this.paint = new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.65, metalness: 0.2 });
-    this.deckMat = new THREE.MeshStandardMaterial({ color: def.kind === "submarine" ? 0x2f3236 : 0x8a7a5c, roughness: 0.9 });
+    this.deckMat = new THREE.MeshStandardMaterial({ color: def.kind === "submarine" ? 0x2f3236 : def.kind === "destroyer" ? 0x55595c : 0x8a7a5c, roughness: 0.9 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.6, metalness: 0.5 });
     const glass = new THREE.MeshStandardMaterial({ color: 0x8fa6b0, roughness: 0.1, metalness: 0.3 });
     const flagMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(nation.themeColor), roughness: 0.8, side: THREE.DoubleSide });
@@ -105,6 +110,79 @@ export class BoatModel {
       this.body.add(this.ramp);
       mastTop = new THREE.Vector3(B * 0.3, F + 2.8, L / 2 - 1.2);
       this.gunPos.set(0, F + 1, L / 2 - 1.9);
+    } else if (def.kind === "destroyer") {
+      // Long, fine hull: sharp bow, square transom.
+      const half = B / 2;
+      const shape = new THREE.Shape();
+      shape.moveTo(-half * 0.8, -L / 2);
+      shape.lineTo(half * 0.8, -L / 2);
+      shape.quadraticCurveTo(half, -L * 0.3, half, -L * 0.05);
+      shape.quadraticCurveTo(half * 0.92, L * 0.32, 0, L / 2);
+      shape.quadraticCurveTo(-half * 0.92, L * 0.32, -half, -L * 0.05);
+      shape.quadraticCurveTo(-half, -L * 0.3, -half * 0.8, -L / 2);
+      add(new THREE.ExtrudeGeometry(shape, { depth: D + F, bevelEnabled: false }).rotateX(-Math.PI / 2), this.paint, 0, -D, 0);
+      add(new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: false }).rotateX(-Math.PI / 2).scale(0.97, 1, 0.985), this.deckMat, 0, F, 0);
+      // Bridge: block, upper bridge with windows, fire-control director on top; mast behind.
+      const bz = -L * 0.2;
+      add(new THREE.BoxGeometry(B * 0.5, 3, L * 0.08), this.paint, 0, F + 1.5, bz);
+      add(new THREE.BoxGeometry(B * 0.62, 0.2, L * 0.05), this.paint, 0, F + 3.05, bz - L * 0.01);
+      add(new THREE.BoxGeometry(B * 0.42, 1.7, L * 0.05), this.paint, 0, F + 3.95, bz);
+      add(new THREE.BoxGeometry(B * 0.4, 0.5, 0.1), glass, 0, F + 4.3, bz - L * 0.025 - 0.02);
+      add(new THREE.BoxGeometry(1.8, 1.1, 2.2), dark, 0, F + 5.35, bz + 0.5);
+      add(new THREE.CylinderGeometry(0.18, 0.28, 11, 6), dark, 0, F + 5.5, bz + L * 0.055);
+      add(new THREE.BoxGeometry(5, 0.12, 0.12), dark, 0, F + 9, bz + L * 0.055);
+      mastTop = new THREE.Vector3(0, F + 11, bz + L * 0.055);
+      // Deckhouse and funnels amidships.
+      add(new THREE.BoxGeometry(B * 0.42, 2, L * 0.26), this.paint, 0, F + 1, -L * 0.02);
+      const nf = def.funnels ?? 2;
+      for (let k = 0; k < nf; k++) {
+        const z = -L * 0.09 + (k * L * 0.13) / Math.max(1, nf - 1);
+        add(new THREE.CylinderGeometry(1.2, 1.35, 5, 12).scale(1, 1, 1.5), this.paint, 0, F + 4.4, z);
+        add(new THREE.CylinderGeometry(1.22, 1.22, 0.6, 12).scale(1, 1, 1.5), dark, 0, F + 7.1, z);
+      }
+      // Torpedo launcher (a bundle of tubes on a turntable) between the funnels and the aft guns.
+      add(new THREE.CylinderGeometry(1.3, 1.3, 0.4, 12), dark, 0, F + 0.2, L * 0.15);
+      for (let k = -2; k <= 2; k++) add(new THREE.CylinderGeometry(0.27, 0.27, 7, 8).rotateZ(Math.PI / 2), dark, 0, F + 0.75, L * 0.15 + k * 0.6);
+      // Aft deckhouse.
+      add(new THREE.BoxGeometry(B * 0.4, 2.2, L * 0.09), this.paint, 0, F + 1.1, L * 0.27);
+      // AA guns at the deck MG stations (see Boat.fireMgs).
+      for (let k = 0; k < Math.min(4, def.mgs); k++) {
+        const sx = k % 2 === 0 ? 1 : -1;
+        const z = L * (k < 2 ? -0.18 : 0.1);
+        add(new THREE.CylinderGeometry(0.35, 0.45, 0.9, 8), dark, sx * B * 0.3, F + 0.45, z);
+        add(new THREE.CylinderGeometry(0.05, 0.05, 2, 6).rotateX(Math.PI / 2 - 0.6), dark, sx * B * 0.3, F + 1.3, z - 0.5);
+      }
+      // Depth-charge racks and throwers aft.
+      for (const sx of [-1, 1]) {
+        add(new THREE.BoxGeometry(0.9, 0.9, 4), dark, sx * B * 0.25, F + 0.45, L / 2 - 3);
+        add(new THREE.CylinderGeometry(0.3, 0.3, 0.8, 8), dark, sx * B * 0.38, F + 0.4, L * 0.4);
+      }
+      // Main-gun turrets: two forward (the second superfiring), the rest aft.
+      const turret = (mount: THREE.Group, barrel: THREE.Group, tip: THREE.Object3D, z: number, raise: number) => {
+        mount.position.set(0, F + 0.05 + raise, z);
+        add(new THREE.CylinderGeometry(1.4, 1.5, 0.5, 14), dark, 0, 0.25, 0, mount);
+        add(new THREE.BoxGeometry(2.8, 1.9, 4.2), this.paint, 0, 1.3, 0.2, mount);
+        add(new THREE.BoxGeometry(2.4, 0.5, 1.2), this.paint, 0, 2.4, 1.3, mount);
+        barrel.position.set(0, 1.3, -1.8);
+        add(new THREE.CylinderGeometry(0.1, 0.14, 6, 8).rotateX(Math.PI / 2), dark, 0, 0, -3, barrel);
+        tip.position.set(0, 0, -6);
+        barrel.add(tip);
+        mount.add(barrel);
+        this.body.add(mount);
+      };
+      const n = def.turrets ?? 4;
+      const aftN = n - 2;
+      turret(this.gunMount, this.gunBarrel, this.gunTip, -L * 0.36, 0);
+      this.gunPos.set(0, F + 1.4, -L * 0.36 - 7.8);
+      const extra: [number, number, boolean][] = [[-L * 0.29, 1.6, false]];
+      const aftZ = aftN === 3 ? [L * 0.22, L * 0.31, L * 0.39] : [L * 0.32, L * 0.4];
+      aftZ.forEach((z, k) => extra.push([z, k === aftN - 2 ? 2.2 : 0, true]));
+      for (const [z, raise, aft] of extra) {
+        const t = { mount: new THREE.Group(), barrel: new THREE.Group(), tip: new THREE.Object3D(), aft };
+        turret(t.mount, t.barrel, t.tip, z, raise);
+        if (aft) t.mount.rotation.y = Math.PI;
+        this.turrets.push(t);
+      }
     } else {
       // Planing hull: plan-view outline (pointed bow) extruded from the keel to the deck.
       const shape = new THREE.Shape();
@@ -181,6 +259,21 @@ export class BoatModel {
         t.visible = false;
         this.troops.push(t);
       }
+    } else if (def.kind === "destroyer") {
+      const d = F + 0.1;
+      const bz = -L * 0.2;
+      man(B * 0.27, F + 3.15, bz - 1, { yaw: -0.4 }); // officers on the bridge wings
+      man(-B * 0.27, F + 3.15, bz - 0.6, { yaw: 0.5 });
+      man(0, d, -L * 0.44, { lean: 0.1 }); // lookout in the bow
+      for (let k = 0; k < Math.min(4, def.mgs); k++) {
+        const sx = k % 2 === 0 ? 1 : -1;
+        man(sx * B * 0.3, d, L * (k < 2 ? -0.18 : 0.1) + 1, { yaw: sx * 0.3 }); // AA gunners
+      }
+      man(1.6, d, L * 0.15 + 2.5, { yaw: Math.PI }); // torpedo crew
+      man(B * 0.25, d, L / 2 - 6, { yaw: Math.PI }); // depth charges aft
+      man(-B * 0.25, d, L / 2 - 6.5, { yaw: Math.PI - 0.3 });
+      man(-B * 0.32, d, -L * 0.05, { yaw: Math.PI / 2 }); // deck hands
+      man(B * 0.32, d, L * 0.05, { yaw: -Math.PI / 2 });
     } else if (def.kind === "submarine") {
       // Lookouts up on the conning tower, the deck gun's crew.
       const towerZ = -L * 0.04;
@@ -203,6 +296,33 @@ export class BoatModel {
   aimGun(yaw: number, pitch: number) {
     this.gunMount.rotation.y = yaw;
     this.gunBarrel.rotation.x = pitch;
+    for (let k = 0; k < this.turrets.length; k++) {
+      const t = this.turrets[k];
+      if (this.bears(k + 1, yaw)) {
+        t.mount.rotation.y = yaw;
+        t.barrel.rotation.x = pitch;
+      } else {
+        t.mount.rotation.y = t.aft ? Math.PI : 0;
+        t.barrel.rotation.x = 0;
+      }
+    }
+  }
+
+  /**
+   * Can main-gun turret k (0 = gunMount, 1+ = turrets) fire on a bearing `yaw` (relative to the
+   * bow)? Forward turrets can't shoot through the bridge astern, aft ones not forward.
+   */
+  bears(k: number, yaw: number): boolean {
+    const a = Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw)));
+    if (k === 0 || !this.turrets[k - 1]?.aft) return a < 2.6;
+    return a > 0.55;
+  }
+
+  /** World position of turret k's muzzle (matrices from the last sync). */
+  muzzle(k: number, out: THREE.Vector3): THREE.Vector3 {
+    const tip = k === 0 ? this.gunTip : this.turrets[k - 1].tip;
+    this.root.updateMatrixWorld(true);
+    return tip.getWorldPosition(out);
   }
 
   setRamp(open: number) {

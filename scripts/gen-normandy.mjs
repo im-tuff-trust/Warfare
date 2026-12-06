@@ -219,6 +219,80 @@ const sea = {
   ],
 };
 
+// ── The Atlantic Wall (user request: Normandy is a beach assault) ─────────────────────────────
+// The attackers come ashore in landing craft along the lanes; the defenders (Germany) hold a
+// line of concrete bunkers, machine-gun nests and sandbagged trenches on the dunes behind the
+// sand, with steel hedgehogs on the beach. Everything is built from boxes (colliders + cover).
+// DESIGN-NOTE: the beach front runs z = -480…480 (the stretch facing the bocage zone); the two
+// docks at z = ±900 stay outside it.
+const CONCRETE = "#9c988d";
+const SANDBAG = "#a89a72";
+const STEEL = "#3b3a37";
+const DUNE = (z) => coastX(z) + 92;
+const fortObjects = [];
+const fbox = (x, z, w, h, d, color, extra = {}) => {
+  const o = { type: "box", pos: [r2(x), extra.y ?? 0, r2(z)], size: [r2(w), r2(h), r2(d)], color, cover: true, ...extra };
+  delete o.y;
+  fortObjects.push(o);
+};
+/** A pillbox facing the sea (-x): a firing slit 1.0–1.75 m up, a doorway in the back wall. */
+const bunker = (z, label) => {
+  const x = DUNE(z) + 4;
+  const W = 0.8; // wall thickness
+  const hx = 2.8, hz = 3.6; // half outer size
+  fbox(x - hx + W / 2, z, W, 1.0, hz * 2, CONCRETE); // front wall under the slit
+  fbox(x - hx + W / 2, z, W, 0.55, hz * 2, CONCRETE, { atTop: 2.3 }); // over the slit
+  fbox(x - hx + W / 2, z - hz + 0.6, W, 1.3, 1.2, CONCRETE, { y: 1.0 }); // slit ends
+  fbox(x - hx + W / 2, z + hz - 0.6, W, 1.3, 1.2, CONCRETE, { y: 1.0 });
+  fbox(x, z - hz + W / 2, hx * 2, 2.3, W, CONCRETE); // side walls
+  fbox(x, z + hz - W / 2, hx * 2, 2.3, W, CONCRETE);
+  fbox(x + hx - W / 2, z - 1.9, W, 2.3, 2.6, CONCRETE); // back wall, doorway in the middle
+  fbox(x + hx - W / 2, z + 1.9, W, 2.3, 2.6, CONCRETE);
+  fbox(x, z, hx * 2 + 0.6, 0.7, hz * 2 + 0.6, CONCRETE, { y: 2.3, label });
+  return { x: x - 0.9, z };
+};
+/** A ring of sandbags open at the back, a machine gun in it. */
+const mgNest = (z) => {
+  const x = DUNE(z) - 2;
+  fbox(x - 1.8, z, 0.9, 1.05, 4.4, SANDBAG);
+  fbox(x, z - 2.2, 3.6, 1.05, 0.9, SANDBAG, { rotY: 0.35 });
+  fbox(x, z + 2.2, 3.6, 1.05, 0.9, SANDBAG, { rotY: -0.35 });
+  return { x: x - 0.4, z };
+};
+/** A Czech hedgehog: three steel beams (two crossed, one upright). */
+const hedgehog = (x, z, a) => {
+  fortObjects.push({ type: "box", pos: [r2(x), 0, r2(z)], size: [2.4, 0.25, 0.25], color: STEEL, rotY: r2(a) });
+  fortObjects.push({ type: "box", pos: [r2(x), 0, r2(z)], size: [0.25, 0.25, 2.4], color: STEEL, rotY: r2(a) });
+  fortObjects.push({ type: "box", pos: [r2(x), 0, r2(z)], size: [0.25, 1.5, 0.25], color: STEEL, rotY: r2(a + 0.8) });
+};
+const LANES = [-330, -110, 110, 330];
+const bunkers = [-420, -220, 0, 220, 420].map((z, k) => bunker(z, `Bunker WN-${60 + k}`));
+const nests = [-320, -110, 110, 320].map(mgNest);
+// Sandbagged trench parapet along the dunes, broken every 40 m to get through.
+for (let z = -470; z < 470; z += 40) {
+  if (bunkers.some((b) => Math.abs(b.z - (z + 15)) < 14) || nests.some((n) => Math.abs(n.z - (z + 15)) < 10)) continue;
+  fbox(DUNE(z + 15) - 4, z + 15, 0.9, 1.1, 28, SANDBAG, { rotY: 0 });
+}
+// Hedgehogs on the sand, clear of the landing lanes.
+for (let z = -480; z <= 480; z += 14) {
+  if (LANES.some((l) => Math.abs(l - z) < 22)) continue;
+  for (const off of [18, 38, 58]) hedgehog(coastX(z) + off + rnd() * 6, z + (rnd() - 0.5) * 6, rnd() * Math.PI);
+}
+objects.push(...fortObjects);
+const assault = {
+  defender: "germany",
+  lanes: LANES.map((z) => ({ start: [Math.round(coastX(z) - 1150), z], beach: [Math.round(coastX(z) + 4), z] })),
+  // Where attackers go once ashore: through the gaps in the wire, then inland.
+  exits: [[DUNE(-330) + 30, -330], [DUNE(-110) + 30, -110], [DUNE(110) + 30, 110], [DUNE(330) + 30, 330]].map(([x, z]) => [Math.round(x), z]),
+  // The defending player's squad starts behind the middle bunker, facing the sea (yaw π/2 = -x).
+  defendSpawn: { pos: [Math.round(DUNE(0) + 14), 0, 12], yaw: r2(Math.PI / 2) },
+};
+const garrison = [
+  ...bunkers.map((b) => ({ team: 1, side: "defend", x: r2(b.x), z: b.z, yaw: Math.PI / 2, count: 2, role: "heavy" })),
+  ...nests.map((n) => ({ team: 1, side: "defend", x: r2(n.x), z: n.z, yaw: Math.PI / 2, count: 1, role: "heavy" })),
+  ...[-280, -170, -50, 50, 170, 280].map((z) => ({ team: 1, side: "defend", x: r2(DUNE(z) - 3), z, yaw: Math.PI / 2, count: 2 })),
+];
+
 // ── Woods outside the bocage, and bushes ──────────────────────────────────────────────────────
 const hash = (x, z) => {
   const h = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
@@ -240,7 +314,7 @@ for (let i = 0; i < 40000 && trees.length < 5200; i++) {
   const w = woodiness(x, z) + (inZone(x, z) ? -0.12 : 0.08);
   if (w < 0.55 || rnd() > (w - 0.5) * 2.2) continue;
   if (airfield(x, z) || clear(x, z, 6) || (inZone(x, z) && rnd() < 0.85)) continue;
-  if (atSea(x, z, 8)) continue;
+  if (atSea(x, z, 8) || (atSea(x, z, 40) && Math.abs(z) < 520)) continue;
   trees.push({ x, z, r: 3 + Math.round(rnd() * 3), h: 9 + Math.round(rnd() * 9), k: w > 0.7 && rnd() < 0.4 ? 1 : 0 });
 }
 // Pines on the hills.
@@ -256,7 +330,7 @@ for (let i = 0; i < 20000 && bushes.length < 9000; i++) {
   const w = woodiness(x, z);
   if (rnd() > 0.2 + Math.max(0, 0.6 - Math.abs(w - 0.55) * 3)) continue;
   if (airfield(x, z) || nearRoad(x, z, 3) || nearRiver(x, z, 2) || inVillage(x, z, 0) || nearCamp(x, z, 0)) continue;
-  if (atSea(x, z, 4)) continue;
+  if (atSea(x, z, 4) || (atSea(x, z, 30) && Math.abs(z) < 520)) continue;
   bushes.push([x, z, r2(0.8 + rnd() * 1.4)]);
 }
 
@@ -335,18 +409,21 @@ const map = {
     { id: "C", name: "Bridge", x: BRIDGE.x, z: BRIDGE.z, r: 30 },
     { id: "D", name: "Farmhouse", x: FARM.x, z: FARM.z, r: 34 },
   ],
+  assault,
   npcs: [
-    { team: 1, x: 640, z: -560, yaw: face(640, -560), count: 1, role: "sniper" },
-    { team: 1, x: 560, z: -500, yaw: face(560, -500), count: 1, role: "sniper" },
-    { team: 1, x: -20, z: -200, yaw: Math.PI, count: 4 },
-    { team: 1, x: 24, z: -230, yaw: Math.PI, count: 4 },
-    { team: 1, x: -330, z: -300, yaw: Math.PI, count: 3 },
-    { team: 1, x: 300, z: -120, yaw: Math.PI, count: 3 },
-    { team: 1, x: -150, z: -330, yaw: Math.PI, count: 2 },
-    { team: 0, x: -330, z: 300, yaw: 0, count: 3 },
-    { team: 0, x: 20, z: 200, yaw: 0, count: 3 },
-    { team: 0, x: 300, z: 140, yaw: 0, count: 2 },
-    { team: 0, x: -20, z: 230, yaw: 0, count: 2 },
+    { team: 1, side: "defend", x: 640, z: -560, yaw: face(640, -560), count: 1, role: "sniper" },
+    { team: 1, side: "defend", x: 560, z: -500, yaw: face(560, -500), count: 1, role: "sniper" },
+    { team: 1, side: "defend", x: -20, z: -200, yaw: Math.PI, count: 4 },
+    { team: 1, side: "defend", x: 24, z: -230, yaw: Math.PI, count: 4 },
+    { team: 1, side: "defend", x: -330, z: -300, yaw: Math.PI, count: 3 },
+    { team: 1, side: "defend", x: 300, z: -120, yaw: Math.PI, count: 3 },
+    { team: 1, side: "defend", x: -150, z: -330, yaw: Math.PI, count: 2 },
+    // The landing force: comes ashore in landing craft and pushes inland.
+    ...assault.exits.map(([x, z]) => ({ team: 0, side: "attack", x, z, yaw: -Math.PI / 2, count: 4 })),
+    { team: 0, side: "attack", x: CROSSROADS.x, z: CROSSROADS.z, yaw: -Math.PI / 2, count: 3 },
+    { team: 0, side: "attack", x: FARM.x, z: FARM.z, yaw: -Math.PI / 2, count: 3 },
+    // The Atlantic Wall's garrison.
+    ...garrison,
   ],
   enemyDrops: [{ from: [0, -2600], dz: [160, 460] }, { from: [-2000, -1600], dz: [-220, 480] }],
   targetPlanes: [

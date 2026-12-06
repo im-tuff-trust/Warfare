@@ -4,6 +4,7 @@ import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { GROUPS, type World } from "../core/World";
 import type { Stance } from "../core/store";
 import type { RoleId } from "../data/roles";
+import type { NationId } from "../data/nations";
 import type { AirbaseData, AirstripData, TargetOrbit } from "../core/AirController";
 import { buildCamp, type CampData } from "./camp";
 import type { ObjectiveDef } from "../systems/objectives";
@@ -76,11 +77,27 @@ export interface MapData {
   /** A town of enterable buildings (README §8). */
   town?: TownData;
   /** AI infantry squads: each starts at its side's camp and holds this post. */
-  npcs?: { team: 0 | 1; x: number; z: number; yaw: number; count: number; role?: RoleId }[];
+  npcs?: { team: 0 | 1; x: number; z: number; yaw: number; count: number; role?: RoleId; side?: "attack" | "defend" }[];
+  /**
+   * Beach assault (Normandy): one side holds the coast, the other comes ashore in landing
+   * craft. With it, `npcs` carry a side, which decides their team (see AssaultData).
+   */
+  assault?: AssaultData;
   /** Hills and mountains (trimesh terrain on the flat ground). */
   mountains?: MountainData[];
   /** Sniper team firing positions to choose from. */
   sniperNests?: SniperNest[];
+}
+
+export interface AssaultData {
+  /** The nation that defends when it's in the battle; otherwise the enemy (team 1) defends. */
+  defender: NationId;
+  /** Landing craft run in from `start` to `beach` (x, z). */
+  lanes: { start: [number, number]; beach: [number, number] }[];
+  /** Where the attackers head once ashore (they keep to their posts after that). */
+  exits: [number, number][];
+  /** Where a defending player's squad starts. */
+  defendSpawn: { pos: [number, number, number]; yaw: number };
 }
 
 export interface VehicleSpawn {

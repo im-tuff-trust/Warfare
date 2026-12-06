@@ -32,7 +32,15 @@ interface Captain {
   evadeT: number;
   /** Where the AI thinks a submerged sub is (sonar contact). */
   contact: THREE.Vector3 | null;
+  /** Destroyers: what they're shelling ashore, and when to look again. */
+  shore: Damageable | null;
+  shoreScan: number;
+  /** Beach assault: a landing craft's run in (form up offshore, run in, unload, back off). */
+  landing?: { beach: THREE.Vector3; phase: "form" | "run" | "unload" | "leave"; t: number };
 }
+
+/** Torpedo boats and destroyers carry sonar and depth charges. */
+const hunts = (b: Boat) => b.def.kind === "patrol" || b.def.kind === "destroyer";
 
 interface FleetSlot {
   team: number;
@@ -61,6 +69,8 @@ export class Navy {
   private unloadQueue: { boat: Boat; at: number }[] = [];
   /** Recent depth-charge bursts (subs that hear them go deep). */
   private recentBursts: { pos: THREE.Vector3; t: number }[] = [];
+  /** Landing craft done with their run: taken away (back to the transports). */
+  private retire = new Set<Boat>();
   feed: (text: string) => void = () => {};
   /** Boats sunk, for the feed / kill credit. */
   onSunk?: (b: Boat, attackerId: number) => void;
@@ -73,12 +83,15 @@ export class Navy {
     private effects: Effects,
     readonly sea: SeaData,
     private nations: [NationId, NationId],
+    /** Where each side's fleet starts at sea (x, z), instead of far out off its dock. */
+    private stations: [[number, number] | null, [number, number] | null] = [null, null],
   ) {
     const N = BALANCE.naval;
     for (const team of [0, 1]) {
       let i = 0;
       for (let k = 0; k < N.aiPatrolBoats; k++) this.slots.push({ team, kind: "patrol", boat: null, respawnIn: 0, spare: false, index: i++ });
       for (let k = 0; k < N.aiSubmarines; k++) this.slots.push({ team, kind: "submarine", boat: null, respawnIn: 0, spare: false, index: i++ });
+      for (let k = 0; k < N.aiDestroyers; k++) this.slots.push({ team, kind: "destroyer", boat: null, respawnIn: 0, spare: false, index: i++ });
       this.slots.push({ team, kind: "patrol", boat: null, respawnIn: 0, spare: true, index: 0 });
       this.slots.push({ team, kind: "landing", boat: null, respawnIn: 0, spare: true, index: 1 });
     }
@@ -99,14 +112,23 @@ export class Navy {
     return { pos: new THREE.Vector3(d.x + f.x * along + right.x * side * 7, 0, d.z + f.z * along + right.z * side * 7), yaw: d.yaw };
   }
 
-  /** Out at sea off a side's dock, deep enough for a submarine. */
+  /**
+   * Far out at sea off a side's dock (user request: boats start far away), heading in. AI
+   * fleets come in from there; replacements too.
+   */
   offshore(team: number, k: number): { pos: THREE.Vector3; yaw: number } {
+    const st = this.stations[team];
+    if (st) {
+      // A given station (beach assault): ships spread in two lines, bows toward the coast.
+      const yaw = Math.atan2(-(this.sea.coast[0][0] - st[0]), 0);
+      return { pos: new THREE.Vector3(st[0] - (k % 2) * 90, 0, st[1] + ((k % 6) - 2.5) * 80), yaw };
+    }
     const d = this.dock(team);
     const f = headingDir(d.yaw);
     const r = { x: Math.cos(d.yaw), z: -Math.sin(d.yaw) };
-    const out = 320 + (k % 3) * 70;
-    const side = ((k % 5) - 2) * 60;
-    return { pos: new THREE.Vector3(d.x + f.x * out + r.x * side, 0, d.z + f.z * out + r.z * side), yaw: d.yaw };
+    const out = BALANCE.naval.startOffshoreM + (k % 3) * 70;
+    const side = ((k % 5) - 2) * 70;
+    return { pos: new THREE.Vector3(d.x + f.x * out + r.x * side, 0, d.z + f.z * out + r.z * side), yaw: d.yaw + Math.PI };
   }
 
   private spawn(team: number, kind: BoatKind, at: { pos: THREE.Vector3; yaw: number }): Boat {
@@ -131,7 +153,47 @@ export class Navy {
   }
 
   private newCaptain(): Captain {
-    return { wp: null, target: null, scan: Math.random(), evadeT: 0, contact: null };
+    return { wp: null, target: null, scan: Math.random(), evadeT: 0, contact: null, shore: null, shoreScan: Math.random() * 2 };
+  }
+
+  // ── Beach assault ─────────────────────────────────────────────────────
+
+  /** A landing craft forming up at `start` for troops; `launch` sends it in to `beach`. */
+  spawnLandingRun(team: number, start: THREE.Vector3, beach: THREE.Vector3): Boat {
+    const yaw = Math.atan2(-(beach.x - start.x), -(beach.z - start.z));
+    const b = this.spawn(team, "landing", { pos: start, yaw });
+    const c = this.newCaptain();
+    c.landing = { beach: beach.clone(), phase: "form", t: 0 };
+    this.captains.set(b, c);
+    return b;
+  }
+
+  launch(b: Boat) {
+    const l = this.captains.get(b)?.landing;
+    if (l?.phase === "form") l.phase = "run";
+  }
+
+  private landingRun(b: Boat, c: Captain, dt: number, now: number, i: BoatIntent): BoatIntent {
+    const l = c.landing!;
+    l.t += dt;
+    if (l.phase === "run") {
+      this.steer(b, l.beach, i, 1);
+      if (b.beached) {
+        l.phase = "unload";
+        l.t = 0;
+        this.unload(b, now, true);
+      }
+    } else if (l.phase === "unload") {
+      i.throttle = 0.3; // keep her pushed onto the sand
+      if (b.passengers.length === 0 && l.t > 2) {
+        l.phase = "leave";
+        l.t = 0;
+      } else if (l.t > 20) this.unload(b, now, true);
+    } else if (l.phase === "leave") {
+      i.throttle = -1;
+      if (l.t > BALANCE.beachAssault.leaveSec) this.retire.add(b);
+    }
+    return i;
   }
 
   // ── Player ────────────────────────────────────────────────────────────
@@ -154,7 +216,7 @@ export class Navy {
       const b = this.boatOf(m);
       if (b) b.unboard(m);
     }
-    const at = kind === "submarine" ? this.offshore(team, 7) : this.berth(team, 2 + this.boats.filter((b) => b.team === team).length % 4);
+    const at = this.offshore(team, kind === "destroyer" ? 9 : kind === "submarine" ? 7 : kind === "landing" ? 6 : 8);
     const b = this.spawn(team, kind, at);
     b.board(player, true);
     for (const m of squad) if (m !== player && m.isAlive()) b.board(m, false);
@@ -162,7 +224,9 @@ export class Navy {
     this.feed(
       kind === "submarine"
         ? `Captain of the ${b.def.name} — W/S telegraph, A/D rudder, C dive, Space surface, R torpedo, LMB deck gun (surfaced)`
-        : kind === "landing"
+        : kind === "destroyer"
+          ? `Captain of the ${b.def.name} — W/S telegraph, A/D rudder, LMB main guns (turrets that bear fire in turn), R torpedo, G depth charge`
+          : kind === "landing"
           ? `At the helm of the ${b.def.name} with ${b.passengers.length} men — run her onto the beach and press G to drop the ramp`
           : `Captain of the ${b.def.name} — W/S telegraph, A/D rudder, R torpedo, G depth charge, LMB ${b.def.gun?.name ?? "gun"}`,
     );
@@ -224,8 +288,15 @@ export class Navy {
   }
 
   /** G on a landing craft: down ramp and everyone out (beached or at the jetty). */
-  unload(b: Boat, now: number) {
+  unload(b: Boat, now: number, quiet = false) {
     if (b.def.kind !== "landing") return false;
+    if (quiet) {
+      if (!b.passengers.length || this.unloadQueue.some((u) => u.boat === b)) return true;
+      b.rampOpen = true;
+      b.passengers.forEach((_s, k) => this.unloadQueue.push({ boat: b, at: now + 0.8 + k * 0.45 }));
+      if (this.isPlayerBoat(b)) this.feed("Ramp down — go, go, go!");
+      return true;
+    }
     if (!b.beached && !this.nearJetty(b)) {
       this.feed("Run her onto the beach first (or come alongside the jetty)");
       return true;
@@ -287,7 +358,10 @@ export class Navy {
     // Sunk boats go; fleet slots refill after a while.
     for (let i = this.boats.length - 1; i >= 0; i--) {
       const b = this.boats[i];
-      if (!b.sunk) continue;
+      if (this.retire.has(b)) {
+        this.retire.delete(b);
+        for (const s of [...b.aboard()]) b.unboard(s);
+      } else if (!b.sunk) continue;
       this.boats.splice(i, 1);
       this.captains.delete(b);
       this.mgCrews.delete(b);
@@ -311,12 +385,13 @@ export class Navy {
     const N = BALANCE.naval;
     if (!b.submerged) return dist < N.engageRangeM;
     if (!b.deep) return dist < N.periscopeSpotM;
-    return from.def.kind === "patrol" && dist < N.sonarRangeM && (Math.abs(b.speed) > 1 || dist < 150);
+    return hunts(from) && dist < N.sonarRangeM && (Math.abs(b.speed) > 1 || dist < 150);
   }
 
   private captainIntent(b: Boat, c: Captain, dt: number, now: number): BoatIntent {
     const N = BALANCE.naval;
     const i = emptyBoatIntent();
+    if (c.landing) return this.landingRun(b, c, dt, now, i);
     c.scan -= dt;
     if (c.scan <= 0) {
       c.scan = 1;
@@ -329,8 +404,10 @@ export class Navy {
         // Submarines go after surface ships; landing craft don't look for fights.
         if (b.isSub && o.isSub && o.submerged) continue;
         if (b.def.kind === "landing") continue;
-        if (d < best) {
-          best = d;
+        // Warships first: a landing craft only when nothing else is about.
+        const score = o.def.kind === "landing" ? d * 2.5 : d;
+        if (score < best) {
+          best = score;
           c.target = o;
         }
       }
@@ -343,7 +420,7 @@ export class Navy {
       const hurt = b.health.hull / b.def.health < 0.5;
       if (this.recentBursts.some((x) => x.pos.distanceTo(b.pos) < 120 && now - x.t < 2)) c.evadeT = 35;
       // A sub hunter closing in: go deep before it gets overhead.
-      const hunter = this.boats.some((o) => o.alive && o.team !== b.team && o.def.kind === "patrol" && o.def.depthCharges > 0 && o.pos.distanceTo(b.pos) < N.subEvadeHunterM);
+      const hunter = this.boats.some((o) => o.alive && o.team !== b.team && hunts(o) && o.def.depthCharges > 0 && o.pos.distanceTo(b.pos) < N.subEvadeHunterM);
       if (hunter) c.evadeT = Math.max(c.evadeT, 12);
       c.evadeT -= dt;
       const want = c.evadeT > 0 || hurt ? (b.def.maxDepthM ?? 40) - 2 : N.periscopeDepthM;
@@ -357,12 +434,13 @@ export class Navy {
     }
 
     if (!t) {
+      if (b.def.kind === "destroyer" && this.bombard(b, c, dt, i)) return i;
       if (!c.wp || Math.hypot(c.wp.x - b.pos.x, c.wp.z - b.pos.z) < 60) c.wp = this.patrolPoint(b);
       this.steer(b, c.wp, i, b.isSub ? 0.6 : 0.55);
       return i;
     }
     const dist = Math.hypot(t.pos.x - b.pos.x, t.pos.z - b.pos.z);
-    if (t.submerged && b.def.kind === "patrol" && b.depthCharges > 0) {
+    if (t.submerged && hunts(b) && b.depthCharges > 0) {
       // Sonar hunt (at periscope depth too: the guns and torpedoes can't reach a sub under water): run over the contact and roll charges set a little above it.
       const at = c.contact ?? t.pos;
       this.steer(b, at, i, 1);
@@ -375,34 +453,95 @@ export class Navy {
     // Torpedo run: point at the lead and fire when lined up.
     const vel = t.velocity(new THREE.Vector3());
     const lead = leadYaw(b.pos, t.pos, vel, N.torpedoSpeedMs);
-    const torpedoTarget = !t.submerged && t.def.kind !== "landing" ? true : !t.deep;
+    const torpedoTarget = t.def.kind === "landing" ? false : !t.submerged ? true : !t.deep;
     if (b.torpedoes > 0 && lead !== null && dist < N.torpedoAttackRangeM && dist > N.torpedoArmM * 2 && torpedoTarget && !b.deep) {
       const err = wrapAngle(lead - b.yaw);
       const aim = b.pos.clone().add(new THREE.Vector3(-Math.sin(lead) * 100, 0, -Math.cos(lead) * 100));
       this.steer(b, aim, i, b.isSub ? 0.5 : 0.9);
-      if (Math.abs(err) < 0.05) i.torpedo = true;
+      if (Math.abs(err) < 0.05 && !this.friendlyInLine(b, lead, dist + 100, 15)) i.torpedo = true;
     } else if (b.isSub) {
       // Out of torpedoes: break off.
       if (!c.wp || Math.hypot(c.wp.x - b.pos.x, c.wp.z - b.pos.z) < 60) c.wp = this.patrolPoint(b);
       this.steer(b, c.wp, i, 0.6);
     } else {
       // Gun run: close in, then circle at gun range.
-      if (dist > 360) this.steer(b, t.pos, i, 1);
+      const stand = b.def.kind === "destroyer" ? 550 : 360;
+      if (dist > stand) this.steer(b, t.pos, i, 1);
       else {
         const toT = Math.atan2(-(t.pos.x - b.pos.x), -(t.pos.z - b.pos.z));
         const circle = toT + Math.PI / 2;
-        this.steer(b, b.pos.clone().add(new THREE.Vector3(-Math.sin(circle) * 80, 0, -Math.cos(circle) * 80)), i, 0.8);
+        this.steer(b, b.pos.clone().add(new THREE.Vector3(-Math.sin(circle) * 80, 0, -Math.cos(circle) * 80)), i, b.def.kind === "destroyer" ? 0.6 : 0.8);
       }
     }
-    if (!t.deep && dist < N.gunRangeM && !b.submerged) {
+    if (!t.deep && dist < (b.def.kind === "destroyer" ? N.engageRangeM : N.gunRangeM) && !b.submerged) {
       const mv = b.def.gun?.muzzleVelocity ?? 800;
       const tof = dist / mv;
       const aim = t.aimPoint(new THREE.Vector3()).addScaledVector(vel, tof);
       aim.y += 0.5 * 9.81 * BALANCE.tank.shellGravityMult * tof * tof;
       i.gunDir = aim.sub(b.pos.clone().setY(b.def.freeboardM + 1)).normalize();
-      i.fireGun = true;
+      i.fireGun = !this.friendlyInLine(b, Math.atan2(-i.gunDir.x, -i.gunDir.z), dist * 0.9, 6);
     }
     return i;
+  }
+
+  /**
+   * Friendly fire is on: is one of our own boats in the way along `yaw` within `range`? AI
+   * captains hold fire rather than torpedo or shell their own side.
+   */
+  private friendlyInLine(b: Boat, yaw: number, range: number, clearM: number): boolean {
+    const f = headingDir(yaw);
+    for (const o of this.boats) {
+      if (o === b || !o.alive || o.team !== b.team || o.deep) continue;
+      const dx = o.pos.x - b.pos.x;
+      const dz = o.pos.z - b.pos.z;
+      const along = dx * f.x + dz * f.z;
+      if (along < -o.def.lengthM / 2 || along > range) continue;
+      if (Math.abs(dx * f.z - dz * f.x) < o.def.lengthM / 2 + clearM) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Destroyers with nothing to fight at sea: shell enemies ashore they can see (tanks and guns
+   * first, then infantry), cruising slowly off the coast. Returns false when there's nothing.
+   */
+  private bombard(b: Boat, c: Captain, dt: number, i: BoatIntent): boolean {
+    const N = BALANCE.naval;
+    c.shoreScan -= dt;
+    if (c.shoreScan <= 0 || (c.shore && !c.shore.isAlive())) {
+      c.shoreScan = N.shoreRetargetSec;
+      c.shore = null;
+      let best = Infinity;
+      const eye = b.pos.clone().setY(b.def.freeboardM + 9);
+      const p = new THREE.Vector3();
+      for (const d of this.world.allDamageables()) {
+        if (d.team === b.team || !d.isAlive() || d instanceof Boat || d.isAircraft) continue;
+        d.centre(p);
+        if (this.world.waterDepth(p.x, p.z) > 0.5) continue; // swimmers and boats aren't shore targets
+        const dist = p.distanceTo(eye);
+        if (dist > N.shoreBombardRangeM) continue;
+        const score = dist * (d.isVehicle ? 0.5 : 1);
+        if (score > best) continue;
+        if (this.world.raycast(eye, p.clone().sub(eye).normalize(), dist - 2, GROUPS.cameraQuery)) continue;
+        best = score;
+        c.shore = d;
+      }
+    }
+    const t = c.shore?.isAlive() ? c.shore : null;
+    if (!t) return false;
+    // Steam slowly broadside-on to the target, keeping off the shallows.
+    const p = t.centre(new THREE.Vector3());
+    const toT = Math.atan2(-(p.x - b.pos.x), -(p.z - b.pos.z));
+    const along = toT + Math.PI / 2;
+    this.steer(b, b.pos.clone().add(new THREE.Vector3(-Math.sin(along) * 120, 0, -Math.cos(along) * 120)), i, 0.35);
+    const dist = Math.hypot(p.x - b.pos.x, p.z - b.pos.z);
+    const mv = b.def.gun?.muzzleVelocity ?? 800;
+    const tof = dist / mv;
+    p.y += 0.5 * 9.81 * BALANCE.tank.shellGravityMult * tof * tof;
+    i.gunDir = p.sub(b.pos.clone().setY(b.def.freeboardM + 1.5)).normalize();
+    // Over the landing craft's heads only when they're well clear of the line.
+    i.fireGun = !this.friendlyInLine(b, Math.atan2(-i.gunDir.x, -i.gunDir.z), dist - 60, 8);
+    return true;
   }
 
   /** Rudder and telegraph toward a point, turning away from shallows ahead. */
@@ -426,7 +565,13 @@ export class Navy {
 
   private patrolPoint(b: Boat): THREE.Vector3 {
     const N = BALANCE.naval;
-    const home = this.offshore(b.team, 0).pos;
+    // Patrols range around a station between the coast and where the fleets start.
+    const d0 = this.dock(b.team);
+    const f0 = headingDir(d0.yaw);
+    const home = new THREE.Vector3(d0.x + f0.x * N.patrolStationM, 0, d0.z + f0.z * N.patrolStationM);
+    // With a given station (beach assault), halfway between it and the dock's.
+    const st = this.stations[b.team];
+    if (st) home.set((home.x + st[0]) / 2, 0, (home.z + st[1]) / 2);
     for (let k = 0; k < 12; k++) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.random() * N.patrolRadiusM;
@@ -481,8 +626,10 @@ export class Navy {
       if (!boom && tp.run > N.torpedoArmM) {
         for (const b of this.boats) {
           if (!b.alive || b === tp.by) continue;
-          // Runs over a submarine whose hull top is deeper than the torpedo.
+          // Runs over a submarine whose hull top is deeper than the torpedo, and under a
+          // flat-bottomed landing craft (set for ships, it runs deeper than one draws).
           if (b.isSub && b.keel - b.def.beamM > N.torpedoRunDepthM) continue;
+          if (b.def.kind === "landing") continue;
           if (hullDistance(b.pos, b.yaw, b.def.lengthM, b.def.beamM, tp.pos) < 0.8) {
             boom = true;
             break;

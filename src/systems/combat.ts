@@ -98,6 +98,7 @@ export class Combat {
   }
 
   private canDamage(shooter: Damageable, target: Damageable): boolean {
+    if (shooter === target) return false;
     return BALANCE.battle.friendlyFire || shooter.team !== target.team;
   }
 

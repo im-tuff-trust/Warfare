@@ -168,12 +168,14 @@ export function Hud() {
           <span>
             {[hud.boat.gun, hud.boat.torpedoes !== null && `${hud.boat.torpedoes} torpedoes`, hud.boat.depthCharges !== null && `${hud.boat.depthCharges} depth charges`].filter(Boolean).join(" · ")}
           </span>
+          {hud.boat.sight && <span className="sight">GUN SIGHT{hud.boat.sightRangeM ? ` · range ${hud.boat.sightRangeM} m` : ""} · aim above a distant target</span>}
+          {hud.boat.seat === "captain" && hud.boat.gun && !hud.boat.sight && !hud.boat.gunLaid && <span>Hold Shift to aim the guns</span>}
           {hud.boat.hull < 0.3 && <span className="warn">TAKING WATER</span>}
           {hud.boat.beached && <span>BEACHED{hud.boat.kind === "landing" ? " — G: ramp down, troops out" : ""}</span>}
           {hud.boat.seat === "captain" && (
             <small>
               W/S telegraph · A/D rudder · mouse look{hud.boat.kind === "submarine" ? " · C dive · Space surface" : ""}
-              {hud.boat.gun ? " · LMB gun" : ""}
+              {hud.boat.gun ? " · hold Shift aim guns · LMB fire" : ""}
               {hud.boat.torpedoes !== null ? " · R torpedo" : ""}
               {hud.boat.depthCharges !== null ? " · G depth charge" : ""}
               {hud.boat.kind === "landing" ? " · G unload (beached / jetty)" : ""} · hold B {hud.boat.kind === "submarine" ? "periscope" : "binoculars"} · E get off

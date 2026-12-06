@@ -122,6 +122,7 @@ export class Boat implements Damageable {
     box("hull", B / 2, (F + D) / 2, L * 0.36, 0, (F - D) / 2, -L * 0.1);
     box("engine", B / 2, (F + D) / 2, L * 0.14, 0, (F - D) / 2, L * 0.36);
     if (def.kind === "submarine") box("bridge", 1.2, 1.9, Math.max(3, L * 0.055), 0, F + 1.7, -L * 0.04);
+    else if (def.kind === "destroyer") box("bridge", B * 0.25, 2.5, L * 0.04, 0, F + 2.5, -L * 0.2);
     else box("bridge", B * 0.3, 1.2, L * 0.1, 0, F + 1.0, -L * 0.08);
     world.addDamageable(this);
     this.sync(0);
@@ -346,10 +347,20 @@ export class Boat implements Damageable {
         g.cooldown = 60 / g.def.rpm;
         g.mag--;
         if (g.mag === 0) g.reload = g.def.reloadSec;
-        const muzzle = this.model.gunPos.clone();
-        muzzle.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).add(new THREE.Vector3(this.pos.x, this.pos.y, this.pos.z));
+        let muzzle: THREE.Vector3;
+        if (this.model.turrets.length) {
+          // A destroyer's turrets fire in turn, each that bears on the target.
+          const n = this.model.turrets.length + 1;
+          let k = this.nextTurret;
+          for (let tries = 0; tries < n && !this.model.bears(k, g.yaw); tries++) k = (k + 1) % n;
+          this.nextTurret = (k + 1) % n;
+          muzzle = this.model.muzzle(k, new THREE.Vector3());
+        } else {
+          muzzle = this.model.gunPos.clone();
+          muzzle.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).add(new THREE.Vector3(this.pos.x, this.pos.y, this.pos.z));
+        }
         const dirL = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(g.pitch, g.yaw + this.yaw, 0, "YXZ"));
-        const d = randomInCone(dirL, g.def.caliberMm < 30 ? 0.5 : 0.25);
+        const d = randomInCone(dirL, g.def.caliberMm < 30 ? 0.5 : this.def.kind === "destroyer" ? N.destroyerSpreadDeg : 0.25);
         const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
         this.combat.fireShell(
           this,
@@ -393,6 +404,9 @@ export class Boat implements Damageable {
       }
     });
   }
+
+  /** Destroyers: which turret fires next. */
+  private nextTurret = 0;
 
   private sync(dt: number) {
     const r = this.model.root;

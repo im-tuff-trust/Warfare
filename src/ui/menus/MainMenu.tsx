@@ -224,11 +224,11 @@ export function MainMenu({
         <section>
           <h2>Navy</h2>
           <div className="cards boat-cards">
-            {(["patrol", "landing", "submarine"] as const).map((k) => {
+            {(["patrol", "destroyer", "landing", "submarine"] as const).map((k) => {
               const b = boatOf(selection.nation, k);
               return (
                 <button key={k} className={`card ${selection.boat === k ? "selected" : ""}`} onClick={() => updateSelection({ boat: k })}>
-                  <span className="icon">{k === "submarine" ? "◒" : k === "landing" ? "⛴" : "⚓"}</span>
+                  <span className="icon">{k === "submarine" ? "◒" : k === "landing" ? "⛴" : k === "destroyer" ? "🚢" : "⚓"}</span>
                   <span>{BOAT_KIND_NAMES[k]}</span>
                   <small>{b.name}</small>
                 </button>
@@ -238,8 +238,10 @@ export function MainMenu({
           <p className="hint">
             {selection.boat === "submarine"
               ? "You start at sea off your dock. C dives (periscope depth, then deep, where guns can't reach you), Space surfaces. R fires a torpedo along your heading; LMB the deck gun when surfaced; hold B for the periscope. Enemy torpedo boats hunt you with sonar and depth charges."
-              : selection.boat === "landing"
-                ? "Your squad is aboard at the jetty. Run her onto the beach (W to full ahead, A/D to steer) and press G: the ramp drops and the men storm ashore. E gets you off too."
+              : selection.boat === "destroyer"
+                ? "You start at sea off your dock. LMB fires the main guns (every turret that bears, in turn) at what you aim at, R a torpedo along your heading, G rolls depth charges onto a submarine your sonar has found. Slow to turn but hard to sink; AA gunners shoot at aircraft."
+                : selection.boat === "landing"
+                ? "Your squad is aboard, far out at sea with the fleet. Run her onto the beach (W to full ahead, A/D to steer) and press G: the ramp drops and the men storm ashore. E gets you off too."
                 : "Fast and armed: R fires a torpedo straight ahead (lead your target), LMB the cannon at what you aim at, G rolls a depth charge off the stern onto a submarine."}{" "}
             W/S set the engine telegraph, which stays where you leave it. Needs a map with a sea (Normandy Bocage) — elsewhere you go in on foot.
           </p>

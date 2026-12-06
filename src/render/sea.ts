@@ -83,7 +83,8 @@ export function buildSea(world: World, sea: SeaData, mapSize: number) {
   // Beach: a sand strip inland of the waterline.
   const bp: number[] = [];
   const bi: number[] = [];
-  zs.forEach((z, i) => {
+  // Only along the ground (past its edge it would hang over nothing).
+  zs.filter((z) => Math.abs(z) <= half).forEach((z, i) => {
     const cx = coastX(z);
     bp.push(cx - 2, 0.035, z, cx + 70, 0.035, z);
     if (i === 0) return;
@@ -95,7 +96,7 @@ export function buildSea(world: World, sea: SeaData, mapSize: number) {
   bgeo.setAttribute("position", new THREE.Float32BufferAttribute(bp, 3));
   bgeo.setIndex(bi);
   bgeo.computeVertexNormals();
-  const sand = new THREE.Mesh(bgeo, new THREE.MeshStandardMaterial({ color: 0xc9b98f, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 }));
+  const sand = new THREE.Mesh(bgeo, new THREE.MeshStandardMaterial({ color: 0xc9b98f, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
   sand.receiveShadow = true;
   scene.add(sand);
 
