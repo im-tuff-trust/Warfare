@@ -410,6 +410,7 @@ export class Game {
 
     // Vehicles: the player's tank and a friendly AI tank in the camp's vehicle park, and enemy
     // armour in theirs; AI crews drive up to their posts.
+    let assaultArmour = 0;
     for (const v of map.vehicles ?? []) {
       // The player's tank and its modules come from the Garage.
       const mine = garageChoice(store.garage, sel.nation);
@@ -421,8 +422,25 @@ export class Game {
         const list = battleTanksOf(side);
         return list[(v.index ?? 0) % list.length];
       })();
-      const pos = new THREE.Vector3(...v.pos);
-      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, v.yaw, playersOwn ? mine.modules : [], playersOwn ? (store.paints[def.id] ?? null) : null);
+      let pos = new THREE.Vector3(...v.pos);
+      let yaw = v.yaw;
+      let postAt: [number, number] | undefined = v.post;
+      let postYaw = v.postYaw ?? v.yaw;
+      // Beach assault: the landing side's armour comes ashore at the lanes (put on the sand by
+      // the landing ships) and pushes up to the beach exits; its AA guns stay at home.
+      const A = this.assault;
+      if (A && v.team === A.attacker && !v.aa) {
+        const k = assaultArmour++;
+        const lane = A.data.lanes[k % A.data.lanes.length];
+        // In the lane cleared through the hedgehogs, up the sand from where the craft beach.
+        const across = (Math.floor(k / A.data.lanes.length) - 0.5) * 10;
+        pos = new THREE.Vector3(lane.beach[0] + 22, 0, lane.beach[1] + across);
+        yaw = -Math.PI / 2; // facing inland (+x)
+        const exit = A.exit(k);
+        postAt = [exit.x + 70, exit.z + across];
+        postYaw = -Math.PI / 2;
+      }
+      const tank = new Tank(this.world, this.combat, this.effects, getTank(def.id), v.team, pos, yaw, playersOwn ? mine.modules : [], playersOwn ? (store.paints[def.id] ?? null) : null);
       tank.onFired = (t) => {
         if (t === this.playerTank) this.tankRig.kick(t.def.aa ? 0.06 : 0.5 + t.def.mainGun.caliberMm / 200);
       };
@@ -443,15 +461,15 @@ export class Game {
         const how = { ammo: "ammo rack detonation", crew: "crew knocked out", fire: "burned out", wreck: "wrecked" }[cause];
         store.pushFeed(`${t.def.name} knocked out — ${how}`);
       };
-      const post = v.post ? new THREE.Vector3(v.post[0], 0, v.post[1]) : pos;
-      const brain = playersOwn ? undefined : new TankBrain(tank, this.world, post, v.postYaw ?? v.yaw);
+      const post = postAt ? new THREE.Vector3(postAt[0], 0, postAt[1]) : pos;
+      const brain = playersOwn ? undefined : new TankBrain(tank, this.world, post, postYaw);
       const camp = this.campOf(v.team);
       // Starting in the camp's vehicle park: drive out along the camp street first.
       if (brain && camp && Math.hypot(pos.x - camp.x, pos.z - camp.z) < 60) {
         brain.exitRoute = campExitRoute(camp, pos);
         brain.reset();
       }
-      this.tanks.push({ tank, spawn: { pos, yaw: v.yaw }, respawnIn: 0, brain });
+      this.tanks.push({ tank, spawn: { pos, yaw }, respawnIn: 0, brain });
     }
 
     if (sel.deployAs === "tank") this.deployInTank();

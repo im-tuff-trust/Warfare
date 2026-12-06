@@ -523,11 +523,14 @@ export class Navy {
         const score = dist * (d.isVehicle ? 0.5 : 1);
         if (score > best) continue;
         if (this.world.raycast(eye, p.clone().sub(eye).normalize(), dist - 2, GROUPS.cameraQuery)) continue;
+        // Not where our own men are close enough to be caught by the shell.
+        if (this.friendsNear(b.team, p, (b.def.gun?.splashRadiusM ?? 6) * 2.5)) continue;
         best = score;
         c.shore = d;
       }
     }
-    const t = c.shore?.isAlive() ? c.shore : null;
+    let t = c.shore?.isAlive() ? c.shore : null;
+    if (t && this.friendsNear(b.team, t.centre(new THREE.Vector3()), (b.def.gun?.splashRadiusM ?? 6) * 2.5)) t = c.shore = null;
     if (!t) return false;
     // Steam slowly broadside-on to the target, keeping off the shallows.
     const p = t.centre(new THREE.Vector3());
@@ -542,6 +545,12 @@ export class Navy {
     // Over the landing craft's heads only when they're well clear of the line.
     i.fireGun = !this.friendlyInLine(b, Math.atan2(-i.gunDir.x, -i.gunDir.z), dist - 60, 8);
     return true;
+  }
+
+  private friendsNear(team: number, at: THREE.Vector3, r: number): boolean {
+    const c = new THREE.Vector3();
+    for (const d of this.world.allDamageables()) if (d.team === team && d.isAlive() && !(d instanceof Boat) && d.centre(c).distanceTo(at) < r) return true;
+    return false;
   }
 
   /** Rudder and telegraph toward a point, turning away from shallows ahead. */
@@ -600,6 +609,9 @@ export class Navy {
         const dist = p.distanceTo(eye);
         if (dist > best) continue;
         if (!(d as Damageable).isAircraft && this.world.raycast(eye, p.clone().sub(eye).normalize(), dist - 1.5, GROUPS.cameraQuery)) continue;
+        // Friendly fire is on: not through our own men.
+        const first = this.world.raycast(eye, p.clone().sub(eye).normalize(), dist, GROUPS.bulletQuery, { owner: b });
+        if (first?.hitbox && first.hitbox.owner !== d && first.hitbox.owner.team === b.team) continue;
         best = dist;
         c.mgTarget = d;
       }
