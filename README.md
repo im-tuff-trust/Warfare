@@ -414,7 +414,7 @@ Implementation: behavior trees or simple utility-based state machines in `src/ai
 
 ### Menus
 - Main Menu → Nation Select (5 nation cards) → Map Select → Enemy Nation & Difficulty → Loadout (tabs: **Squad**, **Garage**, **Hangar**) → Deploy Screen (map with spawn options) → Battle → After-Action Report.
-- Settings: graphics quality (Low/Medium/High), mouse sensitivity, invert Y, flight control scheme, volume, key bindings.
+- Settings: graphics quality (Low/Medium/High — Medium adds sky reflections/ambient light on every material and wind-swept grass around you; High adds denser grass, ambient occlusion, a light bloom and SMAA; tunables in `BALANCE.render`), mouse sensitivity, invert Y, flight control scheme, volume, key bindings.
 
 ### HUD (always visible)
 - **Minimap** (top right): friendlies, spotted enemies, objectives. *Disabled in a tank if the radio operator is knocked out.*

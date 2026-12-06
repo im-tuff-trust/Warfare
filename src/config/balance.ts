@@ -295,6 +295,13 @@ export const BALANCE = {
     targetFrameMs: 18,
     /** Lowest render scale dynamic resolution may use (of the quality's pixel ratio). */
     minRenderScale: 0.6,
+    /** Medium/high: how strongly the sky's environment map lights and reflects on materials. */
+    envIntensity: 0.07,
+    /** High: post-processing — ambient occlusion strength, bloom (strength, radius, threshold). */
+    aoIntensity: 0.85,
+    bloomStrength: 0.1,
+    bloomRadius: 0.2,
+    bloomThreshold: 14,
   },
   command: {
     /** AI aim error is divided by morale: lower morale, worse shooting. */

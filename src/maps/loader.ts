@@ -274,25 +274,52 @@ export function labelSprite(text: string): THREE.Sprite {
  * Builds the environment (sky, lights, ground, static objects) into the world.
  * Returns cover points for AI.
  */
-export function buildMap(world: World, map: MapData, quality: "low" | "medium" | "high"): CoverPoint[] {
-  const scene = world.scene;
+/** Where the sun stands (elevation 40°, from the south-south-west). */
+const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(50), THREE.MathUtils.degToRad(200));
 
-  // Sky
+function makeSky(): Sky {
   const sky = new Sky();
   sky.scale.setScalar(9000);
-  const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(50), THREE.MathUtils.degToRad(200));
   const u = sky.material.uniforms;
   u["turbidity"].value = 8;
   u["rayleigh"].value = 2.0;
   u["mieCoefficient"].value = 0.005;
   u["mieDirectionalG"].value = 0.8;
-  u["sunPosition"].value.copy(sun);
+  u["sunPosition"].value.copy(SUN_DIR);
+  return sky;
+}
+
+/**
+ * The sky baked into a prefiltered environment map: image-based lighting and reflections for
+ * every PBR material (metal hulls and armour pick up the sky; shadowed sides aren't flat).
+ */
+export function skyEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(makeSky());
+  // A dark lower half: the ground, so nothing is lit from below by the sky.
+  const ground = new THREE.Mesh(new THREE.SphereGeometry(50, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3a3a26, side: THREE.BackSide }));
+  envScene.add(ground);
+  const rt = pmrem.fromScene(envScene, 0.02, 0.1, 10000);
+  pmrem.dispose();
+  ground.geometry.dispose();
+  return rt.texture;
+}
+
+export function buildMap(world: World, map: MapData, quality: "low" | "medium" | "high"): CoverPoint[] {
+  const scene = world.scene;
+
+  // Sky
+  const sky = makeSky();
+  const sun = SUN_DIR.clone();
   scene.add(sky);
   // DESIGN-NOTE: fog pushed out for aircraft (M7); the ground war still fades past ~1 km.
-  scene.fog = new THREE.Fog(0xa9b8c4, 450, 3200);
+  // Its colour is the sky's haze at the horizon, so distant ground melts into the sky.
+  scene.fog = new THREE.Fog(quality === "low" ? 0xa9b8c4 : 0xb8c9d9, 450, 3200);
 
-  // Lights: cool sky fill from above, warm bounce from the grass, warm sun.
-  scene.add(new THREE.HemisphereLight(0xc4d8f2, 0x56502f, 1.8));
+  // Lights: cool sky fill from above, warm bounce from the grass, warm sun. On medium/high the
+  // sky's environment map (see skyEnvironment) lights everything too, so the fill is lower.
+  scene.add(new THREE.HemisphereLight(0xc4d8f2, 0x56502f, quality === "low" ? 1.8 : 1.15));
   const dir = new THREE.DirectionalLight(0xffe9c4, 4.4);
   dir.position.copy(sun).multiplyScalar(150);
   dir.castShadow = quality !== "low";

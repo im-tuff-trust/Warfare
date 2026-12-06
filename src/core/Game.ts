@@ -5,7 +5,14 @@ import { BALANCE } from "../config/balance";
 import type { Action } from "../config/controls";
 import { NATIONS, NATION_IDS } from "../data/nations";
 import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType } from "../ai/tactics";
-import { buildMap, fetchMap, labelSprite } from "../maps/loader";
+import { buildMap, fetchMap, labelSprite, skyEnvironment } from "../maps/loader";
+import { Grass } from "../render/grass";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { Command, type CommandEvent } from "../systems/command";
 import { Battle, type BattleEvent, type ObjectiveState } from "../systems/objectives";
 import { ObjectiveMarkers } from "../render/objectiveMarkers";
@@ -161,6 +168,10 @@ export class Game {
   /** Where the player last laid the boat's guns (hull-relative), and the sight's range readout. */
   private boatGunLocal: THREE.Vector3 | null = null;
   private boatSightRange: number | null = null;
+  /** Medium/high graphics: grass tufts around the camera. */
+  private grass: Grass | null = null;
+  /** High graphics: the post-processing chain (null: plain rendering). */
+  private composer: EffectComposer | null = null;
   /** Normandy: the attackers come ashore in landing craft. */
   private assault: BeachAssault | null = null;
   /** …and their AI tanks once the first craft have beached. */
@@ -255,6 +266,12 @@ export class Game {
     this.mapData = map;
     const sceneBefore = new Set(this.world.scene.children);
     const coverPoints = buildMap(this.world, map, quality);
+    if (quality !== "low") {
+      this.world.scene.environment = skyEnvironment(this.renderer);
+      this.world.scene.environmentIntensity = BALANCE.render.envIntensity;
+    }
+    if (quality === "high") this.setupPost();
+    if (quality !== "low") this.grass = new Grass(this.world, map, quality);
     // Each side's headquarters: the general's tent beside its camp.
     this.hqs = (map.camps ?? []).map((c) => {
       const hq = buildHeadquarters(this.world, c, labelSprite);
@@ -747,6 +764,9 @@ export class Game {
     this.aircraftMarkers?.dispose();
     this.mp?.dispose();
     this.navy?.dispose();
+    this.grass?.dispose();
+    this.composer?.dispose();
+    this.world.scene.environment?.dispose();
     this.navy = null;
     this.mp = null;
     this.running = false;
@@ -760,10 +780,36 @@ export class Game {
     useGameStore.getState().setWheel(null);
   }
 
+  /**
+   * High graphics: render through a post-processing chain — ground-truth ambient occlusion
+   * (contact shadows under tanks, in hedgerows and doorways), a light bloom on fire, flashes and
+   * the sun's glare, then tone mapping and SMAA edge smoothing.
+   */
+  private setupPost() {
+    const R = BALANCE.render;
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const composer = new EffectComposer(this.renderer);
+    composer.addPass(new RenderPass(this.world.scene, this.camera));
+    const ao = new GTAOPass(this.world.scene, this.camera, w, h);
+    ao.blendIntensity = R.aoIntensity;
+    ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1, samples: 12 });
+    composer.addPass(ao);
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), R.bloomStrength, R.bloomRadius, R.bloomThreshold));
+    composer.addPass(new OutputPass());
+    composer.addPass(new SMAAPass());
+    this.composer = composer;
+    this.onResize();
+  }
+
   private onResize = () => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
+    if (this.composer) {
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(w, h);
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
@@ -2259,8 +2305,10 @@ export class Game {
     this.aircraftMarkers ??= new AircraftMarkers(this.world.scene);
     this.aircraftMarkers.update(this.flyingAircraft(), this.camera);
     cullDetail(this.world.scene, this.camera, this.renderer.domElement.height, this.world.time);
+    this.grass?.update(this.camera.position, this.world.time);
     const sub = this.navy?.boatOf(p) === this.underwaterSub ? this.underwaterSub : null;
     if (sub?.submerged && !this.input.isDown("binoculars")) this.renderUnderwater(sub);
+    else if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.world.scene, this.camera);
     this.updateAudio();
 
