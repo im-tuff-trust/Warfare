@@ -47,6 +47,7 @@ import { InfantryCameraRig, TankCameraRig, VISION_SLOTS } from "./Camera";
 import { Input } from "./Input";
 import { DEFAULT_DROP_ZONE, garageChoice, hangarChoice, useGameStore, type AfterAction, type BattleHud, type Difficulty, type HudState, type MinimapItem, type MinimapState, type SquadMemberHud, type WheelState } from "./store";
 import { GROUPS, World, type Damageable } from "./World";
+import { collisionLoser, sweptContacts, type Flier } from "../systems/midair";
 
 let rapierReady: Promise<void> | null = null;
 export function initRapier() {
@@ -528,6 +529,50 @@ export class Game {
     this.running = true;
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  /** Every aircraft in the air that can collide: fighters, bombers, transports, helicopters. */
+  private airborne(): ({ kind: "plane"; craft: Plane } | { kind: "heli"; craft: Helicopter })[] {
+    const out: ({ kind: "plane"; craft: Plane } | { kind: "heli"; craft: Helicopter })[] = [];
+    const planes = new Set([...this.air.slots.map((s) => s.plane), ...this.para.runs.map((r) => r.plane)]);
+    for (const p of planes) if (p.alive && !p.lost && !p.state.onGround) out.push({ kind: "plane", craft: p });
+    for (const h of this.heliOps.all()) if (h.alive && !h.lost && !h.landed) out.push({ kind: "heli", craft: h });
+    return out;
+  }
+
+  /**
+   * Mid-air collisions (user request: crash into another plane and one goes down). Any two
+   * aircraft, friend or foe; the slower one loses a wing (or its rotor) and falls, the other flies
+   * on damaged. Swept over the tick so fast closers can't pass through each other.
+   */
+  // DESIGN-NOTE: friendly aircraft collide too (they used to pass through each other) — the AI
+  // keeps its spacing, so in practice it's mostly the player who has to watch where they fly.
+  private collideAircraft(before: readonly (readonly [ReturnType<Game["airborne"]>[number], THREE.Vector3])[], dt: number) {
+    const R = BALANCE.ramming;
+    const list = before.filter(([a]) => a.craft.alive && !a.craft.lost);
+    if (list.length < 2) return;
+    const fliers: Flier[] = list.map(([a, b]) =>
+      a.kind === "plane"
+        ? { before: b, pos: a.craft.state.pos, reach: a.craft.def.wingspanM * R.reachMult + 0.5, rammer: !!a.craft.def.rammer }
+        : { before: b, pos: a.craft.pos, reach: a.craft.def.rotorR * R.heliReachMult + 0.5, rammer: false },
+    );
+    const down = new Set<number>();
+    for (const [i, j] of sweptContacts(fliers)) {
+      if (down.has(i) || down.has(j)) continue;
+      const speed = (k: number) => fliers[k].pos.distanceTo(fliers[k].before) / Math.max(1e-6, dt);
+      const lose = collisionLoser(speed(i), speed(j), fliers[i].rammer, fliers[j].rammer, R.rammerSpeedEdge, R.tieKmh / 3.6) === 0 ? i : j;
+      const win = lose === i ? j : i;
+      down.add(lose);
+      const L = list[lose][0];
+      const W = list[win][0];
+      L.craft.rammedBy(W.craft.id, W.craft.def.name);
+      if (W.kind === "plane") {
+        const dmg = BALANCE.air.componentHealth * R.winnerDamage * (W.craft.def.rammer ? R.rammerDamageMult : 1);
+        W.craft.applyComponentHit("engine", dmg, L.craft.id, 0);
+        if (W.craft.alive) W.craft.applyComponentHit(Math.random() < 0.5 ? "wingL" : "wingR", dmg, L.craft.id, 0);
+        if (W.craft.alive) W.craft.onEvent?.(W.craft, `Hit the ${L.craft.def.name}${W.craft.def.rammer ? " — armoured nose held" : " — airframe damaged"}`);
+      } else W.craft.applyComponentHit("airframe", W.craft.def.health * R.heliWinnerDamage, L.craft.id);
+    }
   }
 
   requestPointerLock() {
@@ -1697,6 +1742,7 @@ export class Game {
   }
 
   private tick(dt: number) {
+    const airBefore = this.airborne().map((a) => [a, a.kind === "plane" ? a.craft.state.pos.clone() : a.craft.pos.clone()] as const);
     const ptank = this.playerTank;
     if (!this.redeploying) {
       if (ptank) {
@@ -1754,6 +1800,7 @@ export class Game {
     }
     for (const d of this.dummies) d.update(dt);
     this.para.tick(dt);
+    this.collideAircraft(airBefore, dt);
     this.updateGlider(dt);
     Soldier.tickFalling(dt);
     this.updateEnemyDrops(dt);

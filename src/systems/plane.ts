@@ -321,13 +321,13 @@ export class Plane implements Damageable {
   }
 
   /** Lost a mid-air collision (README §5): a wing sheared off, it falls; the crash is credited to the rammer. */
-  rammedBy(other: Plane) {
+  rammedBy(byId: number, byName: string) {
     if (!this.alive) return;
-    this.lastAttacker = other.id;
+    this.lastAttacker = byId;
     this.rammed = true;
     this.effects.explosion(this.state.pos.clone(), 4);
-    this.onEvent?.(this, `Rammed by a ${other.def.name}!`);
-    this.damage(Math.random() < 0.5 ? "wingL" : "wingR", 1e6, other.id, 999);
+    this.onEvent?.(this, `Collided with a ${byName}!`);
+    this.damage(Math.random() < 0.5 ? "wingL" : "wingR", 1e6, byId, 999);
     if (Math.random() < 0.5) this.ignite();
   }
 

@@ -185,6 +185,14 @@ export class Helicopter implements Damageable {
     if (this.health.airframe <= 0) this.destroy();
   }
 
+  /** Lost a mid-air collision: the rotor is smashed and it falls (its crew can't bail out). */
+  rammedBy(byId: number, byName: string) {
+    if (!this.alive) return;
+    this.effects.explosion(this.pos.clone().setY(this.pos.y + 2), 4);
+    this.damage("rotor", 1e6, byId);
+    this.loseControl(`collided with a ${byName}`);
+  }
+
   private loseControl(why: string) {
     if (this.lost) return;
     this.lost = true;

@@ -299,11 +299,13 @@ export const BALANCE = {
     surrenderLossFraction: 0.7,
     guardRiflemen: 4,
   },
-  /** Mid-air collisions between enemy planes (README §5). */
+  /** Mid-air collisions between any two aircraft, friend or foe (README §5): one goes down. */
   ramming: {
-    /** Collision reach: this share of the two wingspans added together, plus a metre. */
+    /** Collision reach of a plane: this share of its wingspan, plus half a metre. */
     reachMult: 0.32,
-    /** Within this speed difference (km/h) both planes go down. */
+    /** Collision reach of a helicopter: this share of its rotor radius, plus half a metre. */
+    heliReachMult: 0.85,
+    /** Within this speed difference (km/h) a coin decides which one goes down. */
     tieKmh: 6,
     /** A ramming plane wins if it is no slower than this fraction of the other's speed. */
     rammerSpeedEdge: 0.85,
@@ -311,6 +313,8 @@ export const BALANCE = {
     winnerDamage: 0.6,
     /** Ramming planes' armoured noses take only this share of it. */
     rammerDamageMult: 0.2,
+    /** Damage to a helicopter that survives a collision: this share of its airframe health. */
+    heliWinnerDamage: 0.35,
     /** AI rammers press in with no break-off and lead by closing time. */
     enemyRammers: 1,
     friendlyRammers: 1,
