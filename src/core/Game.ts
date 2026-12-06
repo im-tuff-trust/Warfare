@@ -37,7 +37,7 @@ import { ParaController, type DropRun } from "./ParaController";
 import { checkDropZone, compassDirection } from "../systems/dropZone";
 import { planesOf, type PlaneDef } from "../data/planes";
 import type { NationId } from "../data/nations";
-import type { MapData } from "../maps/loader";
+import type { MapData, VehicleSpawn } from "../maps/loader";
 import type { RoleId } from "../data/roles";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
 import { battleTanksOf, CREW_NAMES, getTank, spaagOf, tanketteOf, type CrewRole, type ShellKind } from "../data/tanks";
@@ -163,6 +163,8 @@ export class Game {
   private boatSightRange: number | null = null;
   /** Normandy: the attackers come ashore in landing craft. */
   private assault: BeachAssault | null = null;
+  /** …and their AI tanks once the first craft have beached. */
+  private pendingArmour: (() => void)[] = [];
   private heliPadPos = new THREE.Vector3();
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
@@ -411,13 +413,13 @@ export class Game {
     // Vehicles: the player's tank and a friendly AI tank in the camp's vehicle park, and enemy
     // armour in theirs; AI crews drive up to their posts.
     let assaultArmour = 0;
-    for (const v of map.vehicles ?? []) {
+    const spawnVehicle = (v: VehicleSpawn) => {
       // The player's tank and its modules come from the Garage.
       const mine = garageChoice(store.garage, sel.nation);
       const playersOwn = v.team === 0 && !v.ai;
       const side = v.team === 0 ? sel.nation : enemy.id;
       const spaag = v.aa ? spaagOf(side) : v.tankette ? tanketteOf(side) : undefined;
-      if ((v.aa || v.tankette) && !spaag) continue;
+      if ((v.aa || v.tankette) && !spaag) return;
       const def = playersOwn ? mine.tank : spaag ?? (() => {
         const list = battleTanksOf(side);
         return list[(v.index ?? 0) % list.length];
@@ -470,6 +472,11 @@ export class Game {
         brain.reset();
       }
       this.tanks.push({ tank, spawn: { pos, yaw }, respawnIn: 0, brain });
+    };
+    for (const v of map.vehicles ?? []) {
+      // Beach assault: the landing side's AI armour waits for the first wave to hit the beach.
+      if (this.assault && v.team === this.assault.attacker && !v.aa && !(v.team === 0 && !v.ai && sel.deployAs === "tank")) this.pendingArmour.push(() => spawnVehicle(v));
+      else spawnVehicle(v);
     }
 
     if (sel.deployAs === "tank") this.deployInTank();
@@ -1975,6 +1982,11 @@ export class Game {
       this.squad.updateAI(dt);
       this.heliOps.tick(dt, this.world.time, this.player, this.squad.members, this.heliOps.heliOf(this.player) ? this.buildHeliIntent() : null);
       this.assault?.tick(dt);
+      if (this.pendingArmour.length && this.assault && (this.world.time > BALANCE.beachAssault.armourLatestSec || this.navy?.boats.some((b) => b.def.kind === "landing" && b.team === this.assault!.attacker && b.beached))) {
+        for (const f of this.pendingArmour) f();
+        this.pendingArmour = [];
+        useGameStore.getState().pushFeed(this.assault.attacker === 0 ? "Our tanks are coming ashore" : "Enemy tanks are coming ashore!");
+      }
       this.navy?.tick(dt, this.world.time, this.player, this.navy.boatOf(this.player)?.captain === this.player ? this.buildBoatIntent(dt) : null);
       const camp = this.campOf(0);
       if (camp && this.command.canReinforce(0)) {

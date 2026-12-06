@@ -585,6 +585,8 @@ export const BALANCE = {
     leaveSec: 25,
     /** Craft forming on the same lane are spaced this far apart. */
     spacingM: 30,
+    /** The landing side's AI tanks come ashore with the first wave, or after this long at the latest. */
+    armourLatestSec: 240,
   },
   naval: {
     /** Speed change per second (share of top speed), and how fast the rudder takes effect. */
