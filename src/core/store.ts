@@ -191,6 +191,8 @@ export interface HudState {
   /** In a helicopter: what the seat shows. */
   heli: HeliHud | null;
   boat?: BoatHud | null;
+  /** Walking around inside a vehicle: where. */
+  interior?: string | null;
   /** Sniper-team target marks on screen (fractions of the viewport), with range. */
   marks: { x: number; y: number; dist: number; by: "spotter" | "you"; tank: boolean }[];
   spreadDeg: number;

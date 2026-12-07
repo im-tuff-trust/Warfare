@@ -149,6 +149,12 @@ export function Hud() {
           )}
         </div>
       )}
+      {hud.interior && (
+        <div className="interior-banner">
+          <b>INSIDE · {hud.interior}</b>
+          <small>WASD walk · Shift hurry · C crouch · mouse look · I back to your seat</small>
+        </div>
+      )}
       {hud.boat && (
         <div className="heli-hud boat-hud">
           <b>{hud.boat.name}</b>

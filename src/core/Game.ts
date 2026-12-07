@@ -57,6 +57,8 @@ import { GROUPS, World, type Damageable } from "./World";
 import { collisionLoser, sweptContacts, type Flier } from "../systems/midair";
 import { Navy } from "../systems/navy";
 import { emptyBoatIntent, type Boat, type BoatIntent } from "../systems/boat";
+import { InteriorWalk } from "../systems/interiorWalk";
+import { boatInterior, heliInterior, planeInterior, tankInterior, type Interior } from "../render/interiors";
 import { BeachAssault } from "../systems/beachAssault";
 import { updateSea } from "../render/sea";
 
@@ -164,6 +166,9 @@ export class Game {
   /** The player's boat engines this tick (−1 astern … 1 ahead), from W/S held. */
   /** The player's sub when the camera is under water with her. */
   private underwaterSub: Boat | null = null;
+  /** Walking around inside the player's vehicle (I) — and which vehicle that is. */
+  private walk = new InteriorWalk();
+  private walkIn: object | null = null;
   private boatThrottle = 0;
   /** Where the player last laid the boat's guns (hull-relative), and the sight's range readout. */
   private boatGunLocal: THREE.Vector3 | null = null;
@@ -667,10 +672,50 @@ export class Game {
     st.pushFeed(`${byUs ? "We sank" : "Enemy"} ${byUs ? "the " : ""}${b.def.name}${byUs ? "!" : " sunk"}`);
   }
 
-  /** Every aircraft in the air that can collide: fighters, bombers, transports, helicopters. */
+  /** The vehicle the player is in (the key the interior belongs to), if any. */
+  private vehicleNow(): object | null {
+    const p = this.player;
+    return this.playerPlane ?? this.playerRun?.plane ?? this.playerTank ?? this.navy?.boatOf(p) ?? this.heliOps.heliOf(p) ?? null;
+  }
+
+  /** Build (once per vehicle) and return the player's vehicle's interior and what it hangs on. */
+  private vehicleInterior(): { interior: Interior; parent: THREE.Object3D } | null {
+    const p = this.player;
+    const nation = p.nation.id;
+    const cached = (holder: THREE.Object3D, make: () => Interior): Interior => (holder.userData.interior ??= make()) as Interior;
+    const plane = this.playerPlane ?? this.playerRun?.plane ?? null;
+    if (plane) return { parent: plane.model.root, interior: cached(plane.model.root, () => planeInterior(plane.def, plane.model.pilotHead, nation)) };
+    const tank = this.playerTank;
+    if (tank) return { parent: tank.model.root, interior: cached(tank.model.root, () => tankInterior(tank.dims, tank.model.hullY, nation, tank.def.casemateTraverseDeg !== undefined)) };
+    const b = this.navy?.boatOf(p);
+    if (b) return { parent: b.model.body, interior: cached(b.model.body, () => boatInterior(b.def, nation)) };
+    const h = this.heliOps.heliOf(p);
+    if (h) return { parent: h.model.body, interior: cached(h.model.body, () => heliInterior(h.def, nation)) };
+    return null;
+  }
+
+  /** I: walk around inside your vehicle, or go back to your seat. */
+  private toggleInterior() {
+    const feed = useGameStore.getState().pushFeed;
+    if (this.walk.active) {
+      this.walk.exit();
+      this.walkIn = null;
+      feed("Back in your seat");
+      return;
+    }
+    const v = this.player.isAlive() ? this.vehicleInterior() : null;
+    if (!v) {
+      feed("Get into a vehicle first — then I walks around inside it");
+      return;
+    }
+    this.walk.enter(v.interior, v.parent);
+    this.walkIn = this.vehicleNow();
+    feed(`Inside: ${v.interior.name} — WASD walk, Shift hurry, C crouch, mouse look; I back to your seat (the controls are idle meanwhile)`);
+  }
+
   /**
-   * A submerged submarine's own view (user request): murky water all round, nothing to see but
-   * the boat herself — the world (lights aside) is hidden for this one frame.
+   * A submerged submarine's own view (user request): murky water all round, the boat herself and
+   * the hulls overhead — the rest of the world (lights aside) is hidden for this one frame.
    */
   private renderUnderwater(sub: Boat) {
     const scene = this.world.scene;
@@ -709,6 +754,7 @@ export class Game {
   /** The sea surface seen from under water (renderUnderwater). */
   private waterCeiling: THREE.Mesh | null = null;
 
+  /** Every aircraft in the air that can collide: fighters, bombers, transports, helicopters. */
   private airborne(): ({ kind: "plane"; craft: Plane } | { kind: "heli"; craft: Helicopter })[] {
     const out: ({ kind: "plane"; craft: Plane } | { kind: "heli"; craft: Helicopter })[] = [];
     const planes = new Set([...this.air.slots.map((s) => s.plane), ...this.para.runs.map((r) => r.plane)]);
@@ -891,6 +937,7 @@ export class Game {
     const { dx, dy } = this.input.consumeMouseDelta();
     if (!paused) {
       if (this.wheel) this.moveWheel(dx, dy);
+      else if (this.walk.active) this.walk.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY);
       else if (this.playerPlane) {
         this.air.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY, store.settings.flightControls);
       } else if (this.playerTank) {
@@ -925,6 +972,12 @@ export class Game {
   private handleCommandInput() {
     const inp = this.input;
     const tank = this.playerTank;
+    // I: get out of your seat and walk around inside the vehicle (again: back to the seat).
+    if (inp.pressedThisFrame("interior")) this.toggleInterior();
+    if (this.walk.active) {
+      if (inp.pressedThisFrame("crouch")) this.walk.crouch = !this.walk.crouch;
+      if (!this.playerRun) return;
+    }
     // Riding to the drop zone: Space jumps on the green light; nothing else to do in there.
     const run = this.playerRun;
     if (run) {
@@ -2039,11 +2092,23 @@ export class Game {
   }
 
   private tick(dt: number) {
+    if (this.walk.active) {
+      // Out of the vehicle (dismounted, bailed, sunk, killed): back to normal.
+      if (!this.player.isAlive() || this.vehicleNow() !== this.walkIn) {
+        this.walk.exit();
+        this.walkIn = null;
+      } else if (!useGameStore.getState().paused) {
+        const inp = this.input;
+        const mx = (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
+        const mz = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
+        this.walk.move(dt, mx, mz, inp.isDown("sprint"));
+      }
+    }
     const airBefore = this.airborne().map((a) => [a, a.kind === "plane" ? a.craft.state.pos.clone() : a.craft.pos.clone()] as const);
     const ptank = this.playerTank;
     if (!this.redeploying) {
       if (ptank) {
-        ptank.update(dt, this.buildTankIntent(ptank));
+        ptank.update(dt, this.walk.active ? emptyTankIntent() : this.buildTankIntent(ptank));
         // Hold B to bail out.
         this.bailHeld = this.input.isDown("binoculars") && ptank.alive ? this.bailHeld + dt : 0;
         if (this.bailHeld >= BALANCE.tank.bailHoldSec) {
@@ -2054,14 +2119,14 @@ export class Game {
         this.player.update(dt, this.buildIntent());
       }
       this.squad.updateAI(dt);
-      this.heliOps.tick(dt, this.world.time, this.player, this.squad.members, this.heliOps.heliOf(this.player) ? this.buildHeliIntent() : null);
+      this.heliOps.tick(dt, this.world.time, this.player, this.squad.members, this.heliOps.heliOf(this.player) ? (this.walk.active ? emptyHeliIntent() : this.buildHeliIntent()) : null);
       this.assault?.tick(dt);
       if (this.pendingArmour.length && this.assault && (this.world.time > BALANCE.beachAssault.armourLatestSec || this.navy?.boats.some((b) => b.def.kind === "landing" && b.team === this.assault!.attacker && b.beached))) {
         for (const f of this.pendingArmour) f();
         this.pendingArmour = [];
         useGameStore.getState().pushFeed(this.assault.attacker === 0 ? "Our tanks are coming ashore" : "Enemy tanks are coming ashore!");
       }
-      this.navy?.tick(dt, this.world.time, this.player, this.navy.boatOf(this.player)?.captain === this.player ? this.buildBoatIntent() : null);
+      this.navy?.tick(dt, this.world.time, this.player, this.navy.boatOf(this.player)?.captain === this.player ? (this.walk.active ? emptyBoatIntent() : this.buildBoatIntent()) : null);
       const camp = this.campOf(0);
       if (camp && this.command.canReinforce(0)) {
         const back = this.squad.reinforce(dt, (i) => campSpawnPoint(camp, i, "infantry"), camp.yaw, BALANCE.battle.memberRespawnSec);
@@ -2112,6 +2177,7 @@ export class Game {
         useGameStore.getState().pushFeed("Squad redeployed");
       }
     }
+    this.air.hold = this.walk.active;
     const bailed = this.air.tick(dt, this.player, useGameStore.getState().settings.flightControls);
     if (bailed) {
       this.rig.yaw = bailed.yaw;
@@ -2214,7 +2280,13 @@ export class Game {
     const plane = this.playerPlane;
     const scheme = useGameStore.getState().settings.flightControls;
     this.camera.updateMatrixWorld();
-    if (plane) {
+    if (this.walk.active) {
+      // Walking around inside: your own eyes, moving with the vehicle.
+      this.underwaterSub = null;
+      this.rig.setZoom(1);
+      this.walk.placeCamera(this.camera);
+      this.gunScreen = null;
+    } else if (plane) {
       this.air.updateCamera(dt, plane, scheme);
       this.camera.updateMatrixWorld();
       this.gunScreen = null;
@@ -2335,9 +2407,15 @@ export class Game {
     cullDetail(this.world.scene, this.camera, this.renderer.domElement.height, this.world.time);
     this.grass?.update(this.camera.position, this.world.time);
     const sub = this.navy?.boatOf(p) === this.underwaterSub ? this.underwaterSub : null;
+    // Below decks the sea would show through the floor: it's out of sight while you're inside.
+    const sea = this.walk.interior?.closed ? this.world.scene.getObjectByName("sea") : undefined;
+    if (sea) sea.visible = false;
+    this.walk.hideExterior();
     if (sub?.submerged && !this.input.isDown("binoculars")) this.renderUnderwater(sub);
     else if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.world.scene, this.camera);
+    if (sea) sea.visible = true;
+    this.walk.showExterior();
     this.updateAudio();
 
     this.hudTimer -= dt;
@@ -2377,7 +2455,7 @@ export class Game {
       store.setSquadHud(this.squadHud());
       store.setMinimap(this.minimap());
       store.setBattle(this.battleHud());
-      store.setHud({ marks: this.screenMarks(), heli: this.heliOps.hud(p), boat: this.boatHud(p) });
+      store.setHud({ marks: this.screenMarks(), heli: this.heliOps.hud(p), boat: this.boatHud(p), interior: this.walk.interior?.name ?? null });
     }
   }
 

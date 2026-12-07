@@ -33,7 +33,8 @@ export type Action =
   | "pause"
   | "rescue"
   | "zoomIn"
-  | "zoomOut";
+  | "zoomOut"
+  | "interior";
 
 /** Default key bindings, as KeyboardEvent.code values. */
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
@@ -71,6 +72,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   rescue: ["KeyY"],
   zoomIn: ["Equal", "NumpadAdd"],
   zoomOut: ["Minus", "NumpadSubtract"],
+  interior: ["KeyI"],
 };
 
 /** What each action is called in the key-binding menu. */
@@ -109,6 +111,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   rescue: "Call rescue helicopter",
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
+  interior: "Walk around inside your vehicle",
 };
 
 const BINDINGS_KEY = "ca44.bindings.v1";

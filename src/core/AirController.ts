@@ -335,11 +335,15 @@ export class AirController {
    * Fixed-step update. Returns the soldier that bailed out this tick (if any) so the Game can
    * hand control back to infantry.
    */
+  /** The player is out of the seat (walking around inside): no stick, no throttle changes. */
+  hold = false;
+
   tick(dt: number, player: Soldier, scheme: "mouse" | "direct"): Soldier | null {
     let bailed: Soldier | null = null;
     const mine = player.vehicle instanceof Plane && player.vehicle.occupant === player ? player.vehicle : null;
     if (mine) {
-      mine.update(dt, this.buildIntent(mine, scheme));
+      // Walking around inside (Game.walk): hands off the controls, she flies on as trimmed.
+      mine.update(dt, this.hold ? emptyPlaneIntent() : this.buildIntent(mine, scheme));
       if (scheme === "direct") {
         this.stick.x *= 1 - Math.min(1, dt * 3);
         this.stick.y *= 1 - Math.min(1, dt * 3);

@@ -141,6 +141,8 @@ function codeMat(code: string, under: number): THREE.Material {
  */
 export class PlaneModel {
   readonly root = new THREE.Group();
+  /** The pilot's head (local): the cockpit interior is built around it. */
+  readonly pilotHead = new THREE.Vector3(0, 0.6, 0);
   readonly look: PlaneLook;
   private props: THREE.Object3D[] = [];
   private discs: THREE.Mesh[] = [];
@@ -329,6 +331,7 @@ export class PlaneModel {
         for (const sx of [-1, 1]) add(this.root, new THREE.BoxGeometry(0.05, 0.36, 0.42), winMat, sx * rAt(z) * 0.9, r * 0.2, z);
       }
     }
+    this.pilotHead.set(0, headY > 0 ? headY : 0.6, headZ);
     if (headY > 0) {
       const head = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.9 });
       add(this.root, new THREE.SphereGeometry(0.13, 8, 6), head, 0, headY, headZ);

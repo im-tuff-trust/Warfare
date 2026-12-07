@@ -141,6 +141,7 @@ Weapon stats (per entry): damage, rate of fire, magazine size, reload time, effe
 | Aim / fire | Right mouse / left mouse |
 | Reload | `R` |
 | Grenade / smoke | `G` / `T` |
+| Walk around inside your vehicle | `I` |
 | Switch weapon | `Mouse wheel` |
 | Interact / enter vehicle | `E` |
 | Squad order wheel | Hold `Q` |
@@ -319,6 +320,8 @@ Component damage, like tanks:
 | Pilot | Blurred/red vision; if killed, plane is lost |
 | Landing gear | Cannot land normally (belly landing damages the plane) |
 | Weapons | Individual guns/hardpoints disabled |
+
+**Vehicle interiors** (added on request): in any vehicle, `I` gets you out of your seat to walk around inside it (WASD, Shift to hurry, C to crouch, mouse to look); `I` again puts you back. You move with the vehicle as it drives, flies, rolls or dives, and the vehicle's controls are idle while you're up. Every type has its own: a tank's fighting compartment (driver's and radio operator's seats, the breech, ammunition racks, the turret basket), a submarine's torpedo room, control room and engine room, a destroyer's magazine, mess and boiler/engine rooms, a patrol boat's quarters, chart room and engines, a landing craft's open well, a helicopter cabin, a transport's or glider's cabin with its benches. Single-seat fighters and attackers have no room to walk: you shift and lean about in the cockpit. Built in `src/render/interiors.ts`, movement in `src/systems/interiorWalk.ts`.
 
 **Incendiary rounds** (the Spitfire's de Wilde ammunition, added on request): hits can set a plane's fuel tank or engine alight (and, less often, the rest of it), set boats burning (the fire eats the hull until it burns out; diving puts it out), now and then light a tank's engine deck, and set soldiers on fire (they burn for a few seconds; wading into water puts it out; the kill goes to the shooter). Rounds into the ground start small fires that burn whoever stands in them. Chances in `BALANCE.incendiary`.
 

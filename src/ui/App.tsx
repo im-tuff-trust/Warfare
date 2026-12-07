@@ -52,6 +52,7 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
       ["V", "Outside view"],
       ["X · 1/2/3", "Hatch · AP/HE/APCR"],
       ["Hold F · hold B", "Repair · bail out"],
+      ["I", "Walk around inside (I again: back to your seat)"],
     ],
   },
   {
@@ -64,6 +65,7 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
       ["1 · 2 · 3", "Pilot · co-pilot · door gunner"],
       ["LMB", "Nose gun / door gun"],
       ["G · E", "Drop troops · get out (landed)"],
+      ["I", "Walk around inside (I again: back to your seat)"],
       ["R (landed)", "Load riflemen at camp · pick up soldiers"],
     ],
   },
@@ -78,6 +80,7 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
       ["G", "Depth charge · landing craft: ramp down"],
       ["C · Space", "Dive · surface (submarine)"],
       ["Hold B · E", "Periscope / binoculars · get on or off"],
+      ["I", "Walk around inside (I again: back to your seat)"],
     ],
   },
   {
@@ -90,6 +93,7 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
       ["G · F", "Gear · flaps"],
       ["Hold C · hold B", "Free-look · bail out"],
       ["H on the pad", "Hangar refit"],
+      ["I", "Walk around inside (I again: back to your seat)"],
     ],
   },
 ];
