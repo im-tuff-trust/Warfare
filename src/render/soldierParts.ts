@@ -27,7 +27,26 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const cyl = (rt: number, rb: number, h: number, seg = 10, x = 0, y = 0, z = 0) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
-const capsule = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 3, 8);
+const capsule = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 4, 14);
+
+/**
+ * A limb shaped like one (realism pass, user request): turned about the Y axis from its pivot
+ * (y = 0) down to `len`, with a radius at the top, a fuller part (thigh, calf, deltoid, forearm)
+ * at `midAt` of the way down, and a narrow end (knee, ankle, elbow, wrist); rounded caps.
+ */
+function limb(len: number, rTop: number, rMid: number, rEnd: number, midAt = 0.3, cap = 0.025): THREE.BufferGeometry {
+  const pts = [
+    new THREE.Vector2(0, -len - cap),
+    new THREE.Vector2(rEnd * 0.75, -len - cap * 0.7),
+    new THREE.Vector2(rEnd, -len + cap * 0.4),
+    new THREE.Vector2((rEnd + rMid) / 2, -len * (0.62 + midAt * 0.3)),
+    new THREE.Vector2(rMid, -len * midAt),
+    new THREE.Vector2(rTop, -len * 0.06),
+    new THREE.Vector2(rTop * 0.75, cap * 0.7),
+    new THREE.Vector2(0, cap),
+  ];
+  return new THREE.LatheGeometry(pts, 14);
+}
 
 // ── Materials (shared per colour) ─────────────────────────────────────────
 
@@ -83,13 +102,25 @@ export const HIP_HEIGHT = RIG.thigh + RIG.shin + RIG.ankle;
 /** Torso: uniform tunic (one geometry) and webbing (another), relative to the spine joint. */
 export function torsoGeometry(): { cloth: THREE.BufferGeometry; web: THREE.BufferGeometry; pack: THREE.BufferGeometry } {
   const cloth = cached("torso.cloth", () => {
-    const chest = capsule(0.15, 0.2).scale(1.3, 1, 0.78).translate(0, 0.33, 0);
-    const belly = cyl(0.17, 0.16, 0.24, 12, 0, 0.1, 0).scale(1.15, 1, 0.8);
-    const pelvis = cyl(0.16, 0.15, 0.16, 12, 0, -0.04, 0).scale(1.2, 1, 0.85);
-    const collar = cyl(0.075, 0.09, 0.07, 10, 0, 0.5, 0);
-    const shoulderL = new THREE.SphereGeometry(0.075, 10, 8).translate(-RIG.shoulderX, RIG.shoulderY, 0);
-    const shoulderR = new THREE.SphereGeometry(0.075, 10, 8).translate(RIG.shoulderX, RIG.shoulderY, 0);
-    return merge([chest, belly, pelvis, collar, shoulderL, shoulderR]);
+    // A field jacket: broad chest and shoulders, drawn in at the belt, the skirt flaring over the
+    // hips; a turned-down collar, the button placket, two breast pockets with flaps, hip pockets.
+    const chest = capsule(0.15, 0.2).scale(1.32, 1, 0.78).translate(0, 0.33, 0);
+    const belly = cyl(0.165, 0.15, 0.22, 16, 0, 0.12, 0).scale(1.1, 1, 0.78);
+    const skirt = cyl(0.152, 0.178, 0.2, 16, 0, -0.05, 0).scale(1.14, 1, 0.84);
+    const collar = cyl(0.074, 0.095, 0.07, 14, 0, 0.5, 0);
+    const fold = new THREE.TorusGeometry(0.088, 0.016, 5, 16).rotateX(Math.PI / 2).scale(1.05, 1, 0.95).translate(0, 0.475, 0.0);
+    const shoulderL = new THREE.SphereGeometry(0.08, 14, 10).scale(1.05, 0.9, 1).translate(-RIG.shoulderX, RIG.shoulderY, 0);
+    const shoulderR = new THREE.SphereGeometry(0.08, 14, 10).scale(1.05, 0.9, 1).translate(RIG.shoulderX, RIG.shoulderY, 0);
+    const placket = box(0.024, 0.5, 0.012, 0, 0.2, -0.123);
+    const parts = [chest, belly, skirt, collar, fold, shoulderL, shoulderR, placket];
+    for (const sx of [-1, 1]) {
+      parts.push(box(0.08, 0.085, 0.018, sx * 0.085, 0.345, -0.12).rotateX(-0.08));
+      parts.push(box(0.088, 0.028, 0.024, sx * 0.085, 0.395, -0.124).rotateX(-0.08));
+      parts.push(box(0.1, 0.1, 0.018, sx * 0.105, -0.05, -0.142).rotateY(sx * 0.25));
+      // Shoulder straps (epaulettes).
+      parts.push(box(0.045, 0.012, 0.12, sx * 0.15, 0.49, 0).rotateZ(sx * 0.32));
+    }
+    return merge(parts);
   });
   const web = cached("torso.web", () => {
     const belt = new THREE.CylinderGeometry(0.2, 0.2, 0.055, 14, 1, true).scale(1.0, 1, 0.74).translate(0, 0.06, 0);
@@ -113,25 +144,31 @@ export function torsoGeometry(): { cloth: THREE.BufferGeometry; web: THREE.Buffe
   return { cloth, web, pack };
 }
 
-export function headGeometry(): { skin: THREE.BufferGeometry; dark: THREE.BufferGeometry } {
+export function headGeometry(): { skin: THREE.BufferGeometry; dark: THREE.BufferGeometry; white: THREE.BufferGeometry } {
   const skin = cached("head.skin", () => {
-    const skull = new THREE.SphereGeometry(0.105, 14, 12).scale(0.92, 1.08, 1);
-    const jaw = box(0.13, 0.06, 0.12, 0, -0.07, -0.015);
-    const nose = box(0.026, 0.05, 0.035, 0, -0.01, -0.105);
-    const earL = new THREE.SphereGeometry(0.025, 6, 6).scale(0.5, 1, 1).translate(-0.098, 0, 0.005);
-    const earR = new THREE.SphereGeometry(0.025, 6, 6).scale(0.5, 1, 1).translate(0.098, 0, 0.005);
-    const neck = cyl(0.05, 0.055, 0.1, 8, 0, -0.12, 0.005);
-    return merge([skull, jaw, nose, earL, earR, neck]);
+    // Skull, a jaw and chin, cheekbones, a brow ridge over set-in eyes, the nose, ears and neck.
+    const skull = new THREE.SphereGeometry(0.105, 18, 14).scale(0.9, 1.08, 1);
+    const jaw = new THREE.SphereGeometry(0.07, 14, 10).scale(1.0, 0.75, 1.0).translate(0, -0.06, -0.022);
+    const chin = new THREE.SphereGeometry(0.03, 10, 8).scale(1.1, 0.9, 0.9).translate(0, -0.095, -0.068);
+    const cheeks = [-1, 1].map((sx) => new THREE.SphereGeometry(0.024, 10, 8).scale(1, 0.75, 0.55).translate(sx * 0.047, -0.026, -0.066));
+    const brow = new THREE.CapsuleGeometry(0.011, 0.07, 3, 8).rotateZ(Math.PI / 2).scale(1, 1, 0.8).translate(0, 0.036, -0.09);
+    // The nose: a narrow bridge sloping out to the tip, the wings either side.
+    const bridge = new THREE.CylinderGeometry(0.007, 0.013, 0.05, 6).rotateX(-0.35).translate(0, 0.0, -0.104);
+    const tip = new THREE.SphereGeometry(0.012, 8, 6).translate(0, -0.024, -0.113);
+    const nostrils = new THREE.SphereGeometry(0.011, 8, 6).scale(1.9, 0.7, 0.9).translate(0, -0.03, -0.105);
+    const ears = [-1, 1].map((sx) => new THREE.SphereGeometry(0.028, 8, 8).scale(0.42, 1, 0.75).translate(sx * 0.095, 0, 0.008));
+    const neck = cyl(0.05, 0.056, 0.11, 12, 0, -0.12, 0.008);
+    return merge([skull, jaw, chin, ...cheeks, brow, bridge, tip, nostrils, ...ears, neck]);
   });
   const dark = cached("head.dark", () => {
-    const eyeL = new THREE.SphereGeometry(0.013, 6, 6).translate(-0.036, 0.018, -0.094);
-    const eyeR = new THREE.SphereGeometry(0.013, 6, 6).translate(0.036, 0.018, -0.094);
-    const browL = box(0.04, 0.01, 0.012, -0.036, 0.042, -0.097);
-    const browR = box(0.04, 0.01, 0.012, 0.036, 0.042, -0.097);
-    const mouth = box(0.045, 0.008, 0.01, 0, -0.05, -0.1);
-    return merge([eyeL, eyeR, browL, browR, mouth]);
+    // Irises, eyebrows, the line of the mouth.
+    const eyes = [-1, 1].map((sx) => new THREE.SphereGeometry(0.0068, 8, 6).translate(sx * 0.034, 0.014, -0.1005));
+    const brows = [-1, 1].map((sx) => box(0.036, 0.008, 0.012, sx * 0.036, 0.04, -0.103).rotateZ(sx * -0.08));
+    const mouth = box(0.032, 0.005, 0.01, 0, -0.056, -0.093);
+    return merge([...eyes, ...brows, mouth]);
   });
-  return { skin, dark };
+  const white = cached("head.white", () => merge([-1, 1].map((sx) => new THREE.SphereGeometry(0.0125, 10, 8).scale(1.2, 0.72, 0.6).translate(sx * 0.034, 0.014, -0.094))));
+  return { skin, dark, white };
 }
 
 /** Nation helmet, relative to the head centre. */
@@ -176,19 +213,108 @@ export function limbGeometry(): {
   hand: THREE.BufferGeometry;
 } {
   return {
-    thigh: cached("thigh", () => capsule(0.082, RIG.thigh - 0.12).translate(0, -RIG.thigh / 2, 0)),
-    shin: cached("shin", () => capsule(0.062, RIG.shin - 0.1).translate(0, -RIG.shin / 2 + 0.02, 0)),
+    // Trousers cut loose at the thigh, narrowing to the knee; the calf; the arm with its deltoid
+    // and forearm, tapering to the wrist.
+    thigh: cached("thigh", () => limb(RIG.thigh, 0.094, 0.086, 0.064, 0.3).scale(1, 1, 1.06)),
+    shin: cached("shin", () => limb(RIG.shin, 0.066, 0.07, 0.046, 0.32).translate(0, 0.0, 0.006)),
     lowerLeg: {
-      jackboots: cached("leg.jackboots", () => cyl(0.068, 0.062, 0.34, 10, 0, -RIG.shin + 0.17, 0)),
-      leggings: cached("leg.leggings", () => cyl(0.068, 0.063, 0.26, 10, 0, -RIG.shin + 0.13, 0)),
-      gaiters: cached("leg.gaiters", () => cyl(0.066, 0.064, 0.11, 10, 0, -RIG.shin + 0.06, 0)),
-      puttees: cached("leg.puttees", () => cyl(0.066, 0.06, 0.24, 10, 0, -RIG.shin + 0.12, 0)),
+      jackboots: cached("leg.jackboots", () => merge([cyl(0.074, 0.06, 0.34, 14, 0, -RIG.shin + 0.17, 0.004), cyl(0.077, 0.077, 0.03, 14, 0, -RIG.shin + 0.335, 0.004)])),
+      leggings: cached("leg.leggings", () => merge([cyl(0.072, 0.058, 0.26, 14, 0, -RIG.shin + 0.13, 0.004), ...[0.06, 0.12, 0.18].map((y) => cyl(0.074, 0.072, 0.012, 12, 0, -RIG.shin + y, 0.004))])),
+      gaiters: cached("leg.gaiters", () => merge([cyl(0.066, 0.06, 0.11, 14, 0, -RIG.shin + 0.06, 0.004), ...[0.035, 0.08].map((y) => box(0.03, 0.012, 0.03, 0.062, -RIG.shin + y, 0.004))])),
+      puttees: cached("leg.puttees", () => merge([0, 1, 2, 3, 4, 5].map((k) => cyl(0.066 - k * 0.0015, 0.063 - k * 0.0015, 0.045, 14, 0, -RIG.shin + 0.025 + k * 0.042, 0.004).rotateX(0.04 * (k % 2 ? 1 : -1))))),
     },
-    boot: cached("boot", () => merge([box(0.1, 0.085, 0.26, 0, -0.045, -0.05), box(0.105, 0.02, 0.27, 0, -0.085, -0.05)])),
-    upperArm: cached("upperArm", () => capsule(0.058, RIG.upperArm - 0.09).translate(0, -RIG.upperArm / 2, 0)),
-    foreArm: cached("foreArm", () => capsule(0.05, RIG.foreArm - 0.08).translate(0, -RIG.foreArm / 2, 0)),
-    hand: cached("hand", () => box(0.06, 0.09, 0.035, 0, -RIG.foreArm - 0.04, 0)),
+    // Ankle boot: a rounded toe cap, the heel and a welted sole.
+    boot: cached("boot", () =>
+      merge([
+        box(0.094, 0.08, 0.16, 0, -0.045, -0.01),
+        new THREE.SphereGeometry(0.052, 12, 8).scale(0.95, 0.72, 1.4).translate(0, -0.06, -0.11),
+        box(0.1, 0.022, 0.29, 0, -0.088, -0.055),
+        box(0.094, 0.03, 0.07, 0, -0.07, 0.06),
+      ]),
+    ),
+    upperArm: cached("upperArm", () => limb(RIG.upperArm, 0.062, 0.06, 0.048, 0.28)),
+    foreArm: cached("foreArm", () => merge([limb(RIG.foreArm, 0.05, 0.052, 0.034, 0.25), cyl(0.055, 0.052, 0.035, 12, 0, -RIG.foreArm + 0.03, 0)])),
+    // A gripping hand: the palm, the fingers curled over as one roll, the thumb along the side.
+    hand: cached("hand", () =>
+      merge([
+        box(0.066, 0.075, 0.032, 0, -RIG.foreArm - 0.035, 0),
+        new THREE.CapsuleGeometry(0.019, 0.045, 3, 8).rotateZ(Math.PI / 2).translate(0, -RIG.foreArm - 0.078, -0.016),
+        new THREE.CapsuleGeometry(0.013, 0.035, 3, 8).rotateX(0.5).translate(0, -RIG.foreArm - 0.045, -0.03),
+      ]),
+    ),
   };
+}
+
+// ── Cloth ─────────────────────────────────────────────────────────────────
+
+let clothTex: { map: THREE.Texture; normal: THREE.Texture } | null = null;
+
+/**
+ * Wool / cotton drill for the uniform (realism pass): a fine twill weave, slubs and wear, and
+ * soft creases running along the limbs — a near-white colour map (the uniform colour shows
+ * through) and a normal map made from the same heights.
+ */
+export function clothTextures(): { map: THREE.Texture; normal: THREE.Texture } {
+  if (clothTex) return clothTex;
+  const N = 256;
+  const h = new Float32Array(N * N);
+  let seed = 4242;
+  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // Twill: diagonal ribs.
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) h[y * N + x] = 0.5 + 0.05 * Math.sin(((x + y) / 3) * Math.PI);
+  // Creases: long soft folds mostly along v (down the limb), wrapping around.
+  for (let k = 0; k < 26; k++) {
+    const cx = r() * N, w = 6 + r() * 14, depth = 0.08 + r() * 0.14, slant = (r() - 0.5) * 0.6;
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++) {
+        let d = Math.abs(((x - cx - (y - N / 2) * slant) % N + N * 1.5) % N - N / 2);
+        d = Math.min(d, N - d);
+        if (d < w * 3) h[y * N + x] -= depth * Math.exp(-(d * d) / (w * w));
+      }
+  }
+  // Slubs and speckle.
+  for (let i = 0; i < 2500; i++) {
+    const x = Math.floor(r() * N), y = Math.floor(r() * N);
+    h[y * N + x] += (r() - 0.5) * 0.12;
+  }
+  const mk = (fill: (d: Uint8ClampedArray) => void, srgb: boolean) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = N;
+    const g = c.getContext("2d")!;
+    const img = g.createImageData(N, N);
+    fill(img.data);
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(3, 3);
+    t.anisotropy = 4;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const map = mk((d) => {
+    for (let i = 0; i < N * N; i++) {
+      // Mostly the weave; the creases are left to the normal map (shading, not stripes).
+      const v = Math.max(0, Math.min(255, Math.round(238 + (h[i] - 0.5) * 50)));
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+      d[i * 4 + 3] = 255;
+    }
+  }, true);
+  const normal = mk((d) => {
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++) {
+        const at = (xx: number, yy: number) => h[((yy + N) % N) * N + ((xx + N) % N)];
+        const dx = (at(x + 1, y) - at(x - 1, y)) * 2.5;
+        const dy = (at(x, y + 1) - at(x, y - 1)) * 2.5;
+        const len = Math.hypot(dx, dy, 1);
+        const i = (y * N + x) * 4;
+        d[i] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+        d[i + 1] = Math.round(((-dy / len) * 0.5 + 0.5) * 255);
+        d[i + 2] = Math.round(((1 / len) * 0.5 + 0.5) * 255);
+        d[i + 3] = 255;
+      }
+  }, false);
+  clothTex = { map, normal };
+  return clothTex;
 }
 
 // ── Weapons ───────────────────────────────────────────────────────────────

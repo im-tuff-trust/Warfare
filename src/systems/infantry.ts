@@ -273,6 +273,7 @@ export class Soldier implements Damageable {
   applyHit(zone: HitZone, damage: number) {
     const r = applyInfantryHit(this.health, zone, damage);
     if (r.killed) this.die();
+    else this.model.hit();
     return r;
   }
 
@@ -309,6 +310,7 @@ export class Soldier implements Damageable {
   applyExplosion(damage: number) {
     const killed = applyRawDamage(this.health, damage);
     if (killed) this.die();
+    else if (damage > 1) this.model.hit();
     return killed;
   }
 
@@ -668,6 +670,7 @@ export class Soldier implements Damageable {
     const origin = this.eye(new THREE.Vector3()).addScaledVector(right, 0.2).addScaledVector(d, 0.45);
     const vel = d.multiplyScalar(speed).addScaledVector(this.horizVel, 0.5);
     this.combat.throwGrenade(this, this.nation.id, kind, origin, vel);
+    this.model.threw();
     this.lastShotAt = performance.now();
     this.onThrew?.(this, kind);
     return true;

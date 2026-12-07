@@ -15,6 +15,7 @@ import {
   headGeometry,
 
   limbGeometry,
+  clothTextures,
   mat,
   nationLook,
   skinTone,
@@ -85,6 +86,15 @@ export class SoldierModel {
   private dead = false;
   private deadT = 0;
   private deadDir = 1;
+  /** 0: topples over (deadDir: back or face down); 2: drops to the knees, then over sideways. */
+  private deadStyle = 0;
+  /** Grenade throw in progress: 1 at the start, 0 when done. */
+  private throwT = 0;
+  /** Recoil of the body from a hit, and which way the shoulders twist. */
+  private flinch = 0;
+  private flinchRoll = 0;
+  /** Shooter's stance: how far the torso turns side-on behind a long gun. */
+  private blade = 0;
   private breath = Math.random() * 10;
   private wasGrounded = true;
   private farSkip = 0;
@@ -141,9 +151,13 @@ export class SoldierModel {
     const seed = opts.seed ?? seedCounter++;
     // Role outfit: crew coveralls, pilot's flying kit, recon smock, MG gunner's belts…
     const fit = roleOutfit(opts.role ?? "regular", nation.id);
-    const uniform = new THREE.MeshStandardMaterial({ color: fit.top ?? nation.uniformColor, roughness: fit.top === 0x5a3a22 ? 0.6 : 0.92 });
-    const trousers = new THREE.MeshStandardMaterial({ color: fit.legs ?? nation.uniformColor, roughness: 0.92 });
-    const smock = fit.camo ? new THREE.MeshStandardMaterial({ map: camoTexture(nation.id), roughness: 0.95 }) : uniform;
+    // Cloth: a woven texture and creases (normal map) under the uniform colour; the pilot's
+    // leather jacket is smoother.
+    const cloth = clothTextures();
+    const leather = fit.top === 0x5a3a22;
+    const uniform = new THREE.MeshStandardMaterial({ color: fit.top ?? nation.uniformColor, roughness: leather ? 0.6 : 0.95, map: leather ? null : cloth.map, normalMap: cloth.normal, normalScale: new THREE.Vector2(leather ? 0.25 : 0.5, leather ? 0.25 : 0.5) });
+    const trousers = new THREE.MeshStandardMaterial({ color: fit.legs ?? nation.uniformColor, roughness: 0.95, map: cloth.map, normalMap: cloth.normal, normalScale: new THREE.Vector2(0.5, 0.5) });
+    const smock = fit.camo ? new THREE.MeshStandardMaterial({ map: camoTexture(nation.id), roughness: 0.95, normalMap: cloth.normal, normalScale: new THREE.Vector2(0.5, 0.5) }) : uniform;
     for (const m of [uniform, trousers, smock]) {
       if (opts.highlight !== undefined) m.emissive = new THREE.Color(opts.highlight).multiplyScalar(0.2);
       if (!this.materials.includes(m)) this.materials.push(m);
@@ -181,6 +195,7 @@ export class SoldierModel {
     this.neck.add(head);
     this.skinMesh = mesh(H.skin, skin, head);
     mesh(H.dark, dark, head);
+    mesh(H.white, mat(0xe8e2d6, 0.4), head).castShadow = false;
     mesh(headgearGeometry(fit.headgear), fit.headgear === "netted" ? mat(0x4a5233, 0.95) : helmetMat, head);
     this.head = head;
 
@@ -404,6 +419,17 @@ export class SoldierModel {
     this.kick = Math.min(1, this.kick + 0.6);
   }
 
+  /** Threw a grenade: the throwing arm winds back and over (the rifle stays in the left hand). */
+  threw() {
+    this.throwT = 1;
+  }
+
+  /** Hit but alive: the body jerks back and twists, the head snaps. */
+  hit() {
+    this.flinch = 1;
+    this.flinchRoll = (Math.random() - 0.5) * 0.6;
+  }
+
   setVisible(v: boolean) {
     this.root.visible = v;
   }
@@ -435,6 +461,7 @@ export class SoldierModel {
     if (dead && !this.dead) {
       this.deadT = 0;
       this.deadDir = Math.random() < 0.6 ? 1 : -1;
+      this.deadStyle = Math.random() < 0.35 ? 2 : 0;
     }
     this.dead = dead;
     if (!dead) {
@@ -470,6 +497,8 @@ export class SoldierModel {
     this.sprintT = damp(this.sprintT, a.sprinting && a.grounded ? 1 : 0, 8, dt);
     this.reloadT = damp(this.reloadT, a.reloading ? 1 : 0, 8, dt);
     this.kick = Math.max(0, this.kick - dt * 9);
+    this.throwT = Math.max(0, this.throwT - dt / 0.8);
+    this.flinch = Math.max(0, this.flinch - dt * 3.2);
     this.breath += dt;
 
     // Legs turn toward the movement direction (strafing), walking backwards reverses the cycle.
@@ -529,7 +558,22 @@ export class SoldierModel {
     }
 
     // Death: topple over, limbs go slack.
-    if (this.dead) {
+    if (this.dead && this.deadStyle === 2) {
+      // Crumple: the legs go, he drops onto his knees, then keels over sideways.
+      this.deadT = Math.min(1, this.deadT + dt * 1.1);
+      const k = Math.min(1, this.deadT / 0.4);
+      const kk = k * k;
+      const f = Math.max(0, (this.deadT - 0.4) / 0.6);
+      const ff = f * f;
+      for (const i of [0, 1]) {
+        thighs[i] = thighs[i] * (1 - kk) + (0.15 + i * 0.25) * kk;
+        knees[i] = knees[i] * (1 - kk) + (1.9 - i * 0.4) * kk;
+      }
+      hipY = hipY * (1 - kk) + 0.5 * kk;
+      hipY = hipY * (1 - ff) + 0.2 * ff;
+      bodyPitch = -0.35 * kk * (1 - ff) - 0.2 * ff;
+      bodyRoll = this.deadDir * (Math.PI / 2) * 0.92 * ff;
+    } else if (this.dead) {
       this.deadT = Math.min(1, this.deadT + dt * 1.6);
       const e = this.deadT * this.deadT;
       bodyPitch = -this.deadDir * (Math.PI / 2) * 0.97 * e;
@@ -540,7 +584,18 @@ export class SoldierModel {
       }
     }
 
+    // Standing about: the weight shifts from foot to foot, one knee easing.
+    const idle = this.dead ? 0 : (1 - gait) * (1 - this.aimT) * (1 - this.proneT) * (1 - this.crouchT) * (1 - this.airT);
+    const shift = Math.sin(this.breath * 0.45);
+    if (idle > 0.01) {
+      knees[0] += idle * Math.max(0, shift) * 0.12;
+      knees[1] += idle * Math.max(0, -shift) * 0.12;
+      thighs[0] += idle * Math.max(0, shift) * 0.05;
+      thighs[1] += idle * Math.max(0, -shift) * 0.05;
+    }
+
     this.body.position.y = hipY;
+    this.body.position.x = idle * shift * 0.022;
     this.body.rotation.set(bodyPitch, this.dead ? 0 : this.moveYaw * 0.6, bodyRoll);
     for (const i of [0, 1] as const) {
       this.thigh[i].rotation.set(thighs[i], 0, (i === 0 ? -1 : 1) * 0.03);
@@ -553,17 +608,30 @@ export class SoldierModel {
     const aimPitch = this.dead ? 0 : a.aimPitch;
     const lean = 0.06 + 0.32 * this.crouchT + 0.22 * this.sprintT - this.airT * 0.1;
     const breathe = Math.sin(this.breath * 1.7) * 0.012 * (1 - gait);
+    // Throw: wind the right shoulder back, then whip it through and lean into it.
+    const tp = 1 - this.throwT;
+    const throwing = this.throwT > 0 ? 1 : 0;
+    const twist = !throwing ? 0 : tp < 0.3 ? -0.55 * (tp / 0.3) : tp < 0.55 ? -0.55 + 1.15 * ((tp - 0.3) / 0.25) : 0.6 * (1 - (tp - 0.55) / 0.45);
+    const throwLean = !throwing ? 0 : tp < 0.3 ? 0.12 * (tp / 0.3) : -0.25 * Math.sin(Math.min(1, (tp - 0.3) / 0.7) * Math.PI);
+    // A rifleman stands side-on behind his weapon: left shoulder forward, cheek down on the stock.
+    const longGun = !!this.weapon && !this.weapon.handgun && a.chute === "none" && !this.dead;
+    const bladeTarget = longGun ? (0.3 + 0.22 * this.aimT) * (1 - this.sprintT) * (1 - this.proneT) * (1 - throwing) : 0;
+    this.blade = damp(this.blade, bladeTarget, 8, dt);
+    const fl = this.flinch * this.flinch;
     this.spine.rotation.set(
-      -(lean * (1 - this.proneT)) + aimPitch * 0.35 * (1 - this.proneT) + breathe,
-      -this.moveYaw * 0.6 + c * 0.08 * gait * (1 - this.aimT),
-      0,
+      -(lean * (1 - this.proneT)) + aimPitch * 0.35 * (1 - this.proneT) + breathe + throwLean + fl * 0.32,
+      -this.moveYaw * 0.6 + c * 0.08 * gait * (1 - this.aimT) - this.blade + twist + fl * this.flinchRoll,
+      fl * this.flinchRoll * 0.5,
     );
     this.spine.position.y = 0.04 + breathe * 0.3;
     // Head looks along the aim; prone lifts it to look forward.
+    // Idle: he looks about now and then.
+    const look = idle * 0.45 * Math.sin(this.breath * 0.21) * Math.sin(this.breath * 0.13 + 1);
     this.neck.rotation.set(
-      aimPitch * 0.45 * (1 - this.proneT) + this.proneT * (1.3 + aimPitch * 0.4) + lean * 0.6 * (1 - this.proneT),
-      0,
-      0,
+      aimPitch * 0.45 * (1 - this.proneT) + this.proneT * (1.3 + aimPitch * 0.4) + lean * 0.6 * (1 - this.proneT) + fl * 0.35,
+      this.blade * 0.9 - twist * 0.6 + look,
+      -0.14 * this.aimT * (this.blade / 0.52),
+      "YXZ",
     );
     if (this.dead) this.neck.rotation.x = 0.2;
 
@@ -606,12 +674,20 @@ export class SoldierModel {
     const kick = this.kick;
     // Shouldered (aim) vs low ready vs port arms across the chest (sprint).
     const ready = 1 - aimT;
+    // Aiming: the butt in the shoulder pocket, the sights under the right eye (cheek on the
+    // stock). Low ready: butt at the hip-shoulder, muzzle down and across the body.
+    const eye = this.head.localToWorld(this.tmp2.set(0.035, 0.016, -0.09));
+    this.root.worldToLocal(eye);
     let x = shoulderR.x - 0.06;
-    let y = shoulderR.y - 0.02 - ready * 0.1;
+    let y = shoulderR.y - 0.02 - ready * 0.14;
     let z = shoulderR.z + 0.04 + kick * 0.05 - ready * 0.05;
-    let pitch = aimPitch * (1 - this.proneT * 0.5) - ready * 0.22 + kick * 0.09;
-    let yawW = ready * 0.08;
-    let roll = 0;
+    if (!w.handgun && aimT > 0) {
+      x = x * (1 - aimT * 0.75) + eye.x * aimT * 0.75;
+      y = y * (1 - aimT) + (eye.y - w.sightY - 0.012) * aimT;
+    }
+    let pitch = aimPitch * (1 - this.proneT * 0.5) - ready * 0.42 + kick * 0.09;
+    let yawW = ready * 0.32;
+    let roll = ready * 0.15;
     if (w.handgun) {
       // Arms out in front for a pistol.
       x = shoulderR.x - 0.18;
@@ -630,6 +706,14 @@ export class SoldierModel {
       pitch = pitch * (1 - t) + 0.75 * t;
       yawW = yawW * (1 - t) + 0.45 * t;
       roll = 0.3 * t;
+    }
+    if (this.throwT > 0) {
+      // Throwing: the weapon hangs in the left hand, low.
+      const t = Math.min(1, this.throwT * 4) * Math.min(1, (1 - this.throwT) * 6);
+      y -= 0.18 * t;
+      x -= 0.12 * t;
+      pitch -= 0.6 * t;
+      yawW += 0.3 * t;
     }
     if (this.reloadT > 0.01) {
       const t = this.reloadT;
@@ -667,6 +751,16 @@ export class SoldierModel {
       if (targets) {
         target.copy(i === 1 ? targets.grip : targets.fore);
         this.weaponHolder.localToWorld(target);
+        if (i === 1 && this.throwT > 0) {
+          // The throwing hand: back past the ear, then over and forward to the release.
+          const tp = 1 - this.throwT;
+          const back = this.tmp.set(0.2, RIG.shoulderY + 0.22, 0.22);
+          const rel = this.tmp2.set(0.1, RIG.shoulderY + 0.12, -0.42);
+          const hand = tp < 0.3 ? back.clone().multiplyScalar(tp / 0.3).add(new THREE.Vector3(0.22, RIG.shoulderY - 0.15, -0.1).multiplyScalar(1 - tp / 0.3)) : back.lerp(rel, Math.min(1, (tp - 0.3) / 0.25));
+          this.spine.localToWorld(hand);
+          const wgt = tp < 0.55 ? 1 : 1 - (tp - 0.55) / 0.45;
+          target.lerp(hand, wgt);
+        }
       } else if (this.anim.chute === "open") {
         // Hands up on the risers.
         this.spine.localToWorld(target.set(side * 0.3, RIG.shoulderY + 0.5, 0.02));
@@ -721,12 +815,24 @@ export class ViewModel {
 
   constructor() {
     this.root.add(this.holder);
-    this.sleeve = new THREE.MeshStandardMaterial({ color: 0x6b6a4a, roughness: 0.9 });
+    const cloth = clothTextures();
+    this.sleeve = new THREE.MeshStandardMaterial({ color: 0x6b6a4a, roughness: 0.95, map: cloth.map, normalMap: cloth.normal, normalScale: new THREE.Vector2(0.5, 0.5) });
     const skin = mat(0xd7a983, 0.75);
+    // Sleeves with a turned-back cuff, and hands that grip: palm, curled fingers, thumb, knuckles.
+    const sleeveGeo = mergeGeometries([
+      new THREE.CylinderGeometry(0.05, 0.043, 0.42, 14).rotateX(Math.PI / 2).translate(0, 0, 0.27),
+      new THREE.CylinderGeometry(0.052, 0.05, 0.05, 14).rotateX(Math.PI / 2).translate(0, 0, 0.075),
+    ])!;
+    const handGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.068, 0.03, 0.085).translate(0, 0, 0.0),
+      new THREE.CapsuleGeometry(0.018, 0.05, 3, 8).rotateZ(Math.PI / 2).translate(0, -0.022, -0.04),
+      new THREE.CapsuleGeometry(0.014, 0.04, 3, 8).rotateX(Math.PI / 2 - 0.5).translate(-0.035, -0.008, -0.03),
+      new THREE.CylinderGeometry(0.03, 0.034, 0.05, 10).rotateX(Math.PI / 2).translate(0, 0, 0.05),
+    ])!;
     for (let i = 0; i < 2; i++) {
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.42, 3, 8).rotateX(Math.PI / 2).translate(0, 0, 0.21), this.sleeve);
-      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.09), skin);
-      hand.position.z = -0.02;
+      const arm = new THREE.Mesh(sleeveGeo, this.sleeve);
+      const hand = new THREE.Mesh(handGeo, skin);
+      if (i === 1) hand.scale.x = -1;
       arm.add(hand);
       this.arms.push(arm);
       this.root.add(arm);

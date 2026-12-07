@@ -55,8 +55,48 @@ function finish(g: THREE.BufferGeometry, color: number): Part {
   return ni;
 }
 
-/** Box centred at (x, y, z). */
-const B = (color: number, w: number, h: number, d: number, x = 0, y = 0, z = 0) => finish(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
+/**
+ * A chamfered block lofted along Z (realism pass, user request): an octagonal section — a box
+ * with its long edges bevelled by `chamfer` of the smaller half-size — from z0 (back) to z1
+ * (front), each end with its own width, top and bottom. Flat-shaded, so machined receivers read
+ * crisp and wooden stocks (bigger chamfer) read rounded. Winding is fixed outward per triangle.
+ */
+function loft(color: number, x: number, z0: number, z1: number, top0: number, bot0: number, top1: number, bot1: number, w0: number, w1: number, chamfer: number): Part {
+  const ring = (z: number, top: number, bot: number, w: number) => {
+    const a = w / 2;
+    const b = (top - bot) / 2;
+    const yc = (top + bot) / 2;
+    const c = Math.min(a, b) * chamfer;
+    return [
+      [a - c, b], [a, b - c], [a, -b + c], [a - c, -b], [-a + c, -b], [-a, -b + c], [-a, b - c], [-a + c, b],
+    ].map(([px, py]) => new THREE.Vector3(x + px, yc + py, z));
+  };
+  const r0 = ring(z0, top0, bot0, w0);
+  const r1 = ring(z1, top1, bot1, w1);
+  const centre = new THREE.Vector3(x, (top0 + bot0 + top1 + bot1) / 4, (z0 + z1) / 2);
+  const pos: number[] = [];
+  const tri = (p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3) => {
+    // Outward: the face normal points away from the part's centre.
+    const n = new THREE.Vector3().subVectors(q, p).cross(new THREE.Vector3().subVectors(r, p));
+    const mid = new THREE.Vector3().add(p).add(q).add(r).divideScalar(3).sub(centre);
+    if (n.dot(mid) < 0) [q, r] = [r, q];
+    pos.push(p.x, p.y, p.z, q.x, q.y, q.z, r.x, r.y, r.z);
+  };
+  for (let i = 0; i < 8; i++) {
+    const j = (i + 1) % 8;
+    tri(r0[i], r0[j], r1[j]);
+    tri(r0[i], r1[j], r1[i]);
+  }
+  for (const r of [r0, r1]) for (let i = 1; i < 7; i++) tri(r[0], r[i], r[i + 1]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return finish(g, color);
+}
+
+/** Box centred at (x, y, z): edges bevelled unless it's a tiny part. */
+const B = (color: number, w: number, h: number, d: number, x = 0, y = 0, z = 0) =>
+  Math.min(w, h, d) < 0.012 ? finish(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color) : loft(color, x, z + d / 2, z - d / 2, y + h / 2, y - h / 2, y + h / 2, y - h / 2, w, w, 0.22);
 
 /** Cylinder along Z (r1 toward the butt / +z end, r2 toward the muzzle), centred at (x, y, z). */
 const Z = (color: number, rBack: number, rFront: number, len: number, x = 0, y = 0, z = 0, seg = 10) =>
@@ -69,24 +109,11 @@ const Y = (color: number, r: number, h: number, x = 0, y = 0, z = 0, seg = 10) =
 const X = (color: number, r: number, w: number, x = 0, y = 0, z = 0, seg = 14) => finish(new THREE.CylinderGeometry(r, r, w, seg).rotateZ(Math.PI / 2).translate(x, y, z), color);
 
 /**
- * Tapered prism (stocks, magazines): width w, from z0 (back) to z1 (front); top and bottom y at
- * each end. Flat-shaded.
+ * Tapered stock / magazine shape: width w, from z0 (back) to z1 (front); top and bottom y at each
+ * end. Heavily chamfered so stocks and grips read rounded, the way wood is shaped.
  */
 function P(color: number, w: number, z0: number, z1: number, top0: number, bot0: number, top1: number, bot1: number, x = 0): Part {
-  const h = w / 2;
-  const v = [
-    [x - h, bot0, z0], [x + h, bot0, z0], [x + h, top0, z0], [x - h, top0, z0],
-    [x - h, bot1, z1], [x + h, bot1, z1], [x + h, top1, z1], [x - h, top1, z1],
-  ];
-  const quads = [
-    [0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0],
-  ];
-  const pos: number[] = [];
-  for (const [a, b, c2, d] of quads) for (const k of [a, b, c2, a, c2, d]) pos.push(...v[k]);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return finish(g, color);
+  return loft(color, x, z0, z1, top0, bot0, top1, bot1, w, w * 0.94, 0.5);
 }
 
 /** A tilted copy (magazines raked forward, bolt handles turned down). */
@@ -117,6 +144,16 @@ function mergeParts(parts: Part[]): THREE.BufferGeometry | null {
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  // Texture coordinates projected from the position: u runs along the weapon (wood grain, the
+  // length of the steel), v around it — the side facing away from the projection gets x mixed in.
+  const uv = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+    const nx = Math.abs(nor[i * 3]), ny = Math.abs(nor[i * 3 + 1]);
+    uv[i * 2] = z * 2.2;
+    uv[i * 2 + 1] = (ny > nx ? x : y) * 9 + (ny > nx ? 0.37 : 0);
+  }
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   g.computeBoundingSphere();
   return g;
 }
@@ -504,6 +541,15 @@ export function weaponGeometry(cls: WeaponClass, nation: NationId, scoped: boole
       b = pistol(nation);
   }
   let sightY = b.sightY;
+  // Details every gun has: the dark bore at the muzzle, a trigger in its guard, a steel butt
+  // plate on a wooden butt.
+  const m = b.muzzle;
+  b.metal.push(Z(0x050505, 0.0062, 0.0062, 0.004, m.x, m.y, m.z - 0.0015, 8));
+  if (!b.handgun && cls !== "anti_tank") {
+    b.metal.push(tilt(B(C.black, 0.006, 0.032, 0.007, 0, b.grip.y + 0.022, b.grip.z - 0.065), 0.25, 0, V(0, b.grip.y + 0.035, b.grip.z - 0.065)));
+    b.metal.push(finish(new THREE.TorusGeometry(0.028, 0.0045, 4, 12, Math.PI).rotateY(Math.PI / 2).rotateX(Math.PI).translate(0, b.grip.y + 0.04, b.grip.z - 0.065), C.blued));
+  }
+  if (cls === "rifle" || cls === "carbine") b.metal.push(B(C.blued, 0.046, 0.13, 0.008, 0, -0.051, 0.002));
   if (scoped && !b.handgun) {
     b.metal.push(...scopeParts());
     sightY = 0.085;
@@ -524,9 +570,96 @@ export function weaponGeometry(cls: WeaponClass, nation: NationId, scoped: boole
 let woodMat: THREE.MeshStandardMaterial | null = null;
 let metalMat: THREE.MeshStandardMaterial | null = null;
 
+/** Seeded noise for the weapon textures (the same every load). */
+function texRng(seed: number) {
+  return () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+}
+
+function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, srgb: boolean): THREE.Texture {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  draw(c.getContext("2d")!);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Wood grain: long streaks along the stock, light and dark, a little wavy; near white so the vertex colour (walnut, beech, birch) shows through. */
+function woodGrain(): THREE.Texture {
+  return canvasTexture(256, 128, (g) => {
+    const r = texRng(77);
+    g.fillStyle = "#e8e8e8";
+    g.fillRect(0, 0, 256, 128);
+    for (let i = 0; i < 140; i++) {
+      const y0 = r() * 128;
+      const shade = r() < 0.6 ? Math.round(150 + r() * 70) : Math.round(235 + r() * 20);
+      g.strokeStyle = `rgba(${shade},${shade},${shade},${0.35 + r() * 0.5})`;
+      g.lineWidth = 0.6 + r() * 2.2;
+      g.beginPath();
+      const amp = 1 + r() * 3;
+      const f = 0.01 + r() * 0.03;
+      const ph = r() * 6;
+      for (let x = -4; x <= 260; x += 8) {
+        const yy = y0 + Math.sin(x * f + ph) * amp;
+        if (x === -4) g.moveTo(x, yy);
+        else g.lineTo(x, yy);
+      }
+      g.stroke();
+    }
+    // Pores and a few dark knots of figure.
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = `rgba(90,90,90,${0.15 + r() * 0.2})`;
+      g.fillRect(r() * 256, r() * 128, 1 + r() * 3, 0.7);
+    }
+  }, true);
+}
+
+/** Steel finish: mottled bluing / parkerizing with fine scratches and worn, lighter streaks. */
+function steelFinish(): { map: THREE.Texture; rough: THREE.Texture } {
+  const map = canvasTexture(128, 128, (g) => {
+    const r = texRng(31);
+    g.fillStyle = "#f0f0f0";
+    g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 220; i++) {
+      const v = Math.round(200 + r() * 55);
+      g.fillStyle = `rgba(${v},${v},${v},0.25)`;
+      g.beginPath();
+      g.arc(r() * 128, r() * 128, 2 + r() * 9, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.lineWidth = 0.6;
+    for (let i = 0; i < 90; i++) {
+      g.strokeStyle = `rgba(255,255,255,${0.25 + r() * 0.35})`;
+      const x = r() * 128, y = r() * 128;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + 6 + r() * 18, y + (r() - 0.5) * 4);
+      g.stroke();
+    }
+  }, true);
+  const rough = canvasTexture(128, 128, (g) => {
+    const r = texRng(53);
+    g.fillStyle = "#8a8a8a";
+    g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 400; i++) {
+      const v = Math.round(90 + r() * 120);
+      g.fillStyle = `rgba(${v},${v},${v},0.3)`;
+      g.fillRect(r() * 128, r() * 128, 2 + r() * 8, 1 + r() * 3);
+    }
+  }, false);
+  return { map, rough };
+}
+
 /** The two shared weapon materials: oiled wood and furniture; blued / parkerized steel. */
 export function weaponMaterials(): { wood: THREE.MeshStandardMaterial; metal: THREE.MeshStandardMaterial } {
-  woodMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
-  metalMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, color: 0xffffff });
+  // Oiled wood: a soft sheen, not a mirror of the sky (which turned dark walnut grey-blue).
+  woodMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0, map: woodGrain(), envMapIntensity: 0.45 });
+  if (!metalMat) {
+    const f = steelFinish();
+    metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.5, color: 0xffffff, map: f.map, roughnessMap: f.rough, envMapIntensity: 0.55 });
+  }
   return { wood: woodMat, metal: metalMat };
 }
