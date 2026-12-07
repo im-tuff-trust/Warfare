@@ -1,5 +1,5 @@
 /** Battle maps (README §8): files live in public/maps/<id>/map.json. */
-export type MapId = "normandy" | "test_range";
+export type MapId = "normandy" | "ardennes" | "tobruk" | "narvik" | "test_range";
 
 export interface MapInfo {
   id: MapId;
@@ -9,6 +9,9 @@ export interface MapInfo {
 
 export const MAPS: readonly MapInfo[] = [
   { id: "normandy", name: "Normandy Bocage", blurb: "Hedgerowed fields, Saint-Martin and its church, the Vire bridges. Four objectives." },
+  { id: "ardennes", name: "Ardennes Winter", blurb: "Snowbound pine forest, Sainte-Odile crossroads, a sawmill, foxholes and the Ourthe bridge. Four objectives." },
+  { id: "tobruk", name: "Tobruk Coast", blurb: "Desert by the sea: a harbour town, Fort Pilastrino, a supply dump and the escarpment. Both navies offshore." },
+  { id: "narvik", name: "Narvik Fjord", blurb: "A fjord under snow-capped mountains: the fishing quay, the railway yard, a farm and the church knoll." },
   { id: "test_range", name: "Proving Ground", blurb: "The open range, Villers-la-Croix and two hills. Four objectives." },
 ];
 

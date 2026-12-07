@@ -93,15 +93,6 @@ export const BALANCE = {
     friendlyFire: true,
   },
 
-  /** The map vote before each battle. */
-  mapVote: {
-    durationSec: 20,
-    /** Stand-in voters until multiplayer lobbies bring real ones. */
-    botVoters: 7,
-    /** How long the result shows before deploying. */
-    resultHoldSec: 2.5,
-  },
-
   /** AI soldiers far from the player update less often (README §12.5). */
   aiLod: {
     /** Beyond this, every 2nd tick… */
@@ -712,6 +703,8 @@ export const BALANCE = {
     aiDestroyers: 1,
     /** The enemy side keeps this many more of each at sea (user request: more enemy boats). */
     enemyExtra: { patrol: 3, submarine: 1, destroyer: 1 },
+    /** Enemy surface ships: this share of their patrol legs run along the coast off the battle, about this far out, within ± span of its centre. */
+    enemyCoastPatrol: { share: 0.7, offshoreM: 480, spanM: 700 },
     /** Destroyers: with nothing to fight at sea, the AI shells enemies ashore it can see within this range. */
     shoreBombardRangeM: 1500,
     /** Spread (deg) of a destroyer's main guns, and how often the AI picks a new shore target. */

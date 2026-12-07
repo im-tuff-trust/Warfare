@@ -1,6 +1,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { GROUPS, type World } from "../core/World";
+import { climateOf, type Climate } from "../data/climates";
 
 /** A hill or mountain on the flat map: a ridged peak with a trimesh collider (README §8). */
 export interface MountainData {
@@ -31,8 +32,12 @@ export function mountainHeight(m: MountainData, x: number, z: number): number {
   if (d >= 1) return 0;
   const base = Math.pow(Math.cos(d * Math.PI) * 0.5 + 0.5, 1.25);
   const s = m.seed;
-  // Ridges and gullies, strongest on the upper slopes; a second, lower summit.
-  const ridges = 0.14 * Math.sin(dx * 0.035 + s) * Math.cos(dz * 0.031 + s * 2) + 0.07 * Math.sin(dx * 0.083 - dz * 0.061 + s * 3) + 0.035 * Math.sin(dx * 0.19 + dz * 0.17 + s);
+  // Ridges and gullies, strongest on the upper slopes; a second, lower summit. Big mountains
+  // stretch the ridges with their size (fixed-metre ridges combed them into stripes).
+  const k = m.r > 250 ? 220 / m.r : 1;
+  const ex = dx * k;
+  const ez = dz * k;
+  const ridges = 0.14 * Math.sin(ex * 0.035 + s) * Math.cos(ez * 0.031 + s * 2) + 0.07 * Math.sin(ex * 0.083 - ez * 0.061 + s * 3) + 0.035 * Math.sin(ex * 0.19 + ez * 0.17 + s);
   const shoulder = 0.35 * Math.exp(-((dx - m.r * 0.35) ** 2 + (dz + m.r * 0.2) ** 2) / (m.r * m.r * 0.04));
   return m.h * base * (1 + ridges * base) + m.h * shoulder * base;
 }
@@ -45,7 +50,7 @@ export function terrainHeight(ms: readonly MountainData[], x: number, z: number)
 }
 
 /** Build a mountain mesh (grass to rock by height and slope) and its collider. */
-export function buildMountain(world: World, m: MountainData, quality: "low" | "medium" | "high") {
+export function buildMountain(world: World, m: MountainData, quality: "low" | "medium" | "high", cl: Climate = climateOf(undefined)) {
   const seg = quality === "low" ? 60 : 96;
   const geo = new THREE.PlaneGeometry(m.r * 2, m.r * 2, seg, seg).rotateX(-Math.PI / 2);
   const p = geo.getAttribute("position");
@@ -53,10 +58,8 @@ export function buildMountain(world: World, m: MountainData, quality: "low" | "m
   geo.computeVertexNormals();
   const n = geo.getAttribute("normal");
   const colors = new Float32Array(p.count * 3);
-  const grass = new THREE.Color(0x56603a);
-  const dry = new THREE.Color(0x7a7148);
-  const rock = new THREE.Color(0x77736a);
-  const scree = new THREE.Color(0x9a958a);
+  const [grass, dry, rock, scree] = cl.hill.map((h) => new THREE.Color(h));
+  const snow = new THREE.Color(cl.snow);
   const c = new THREE.Color();
   let seed = m.seed * 977 + 1;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -66,6 +69,8 @@ export function buildMountain(world: World, m: MountainData, quality: "low" | "m
     c.copy(grass).lerp(dry, Math.min(1, y * 1.4));
     c.lerp(rock, Math.min(1, Math.max(0, steep * 2.6 - 0.25 + y * 0.4)));
     if (y > 0.85) c.lerp(scree, (y - 0.85) * 4);
+    // Snow lies above the snow line, except on the steepest rock faces.
+    if (y > cl.snowLine) c.lerp(snow, Math.min(1, (y - cl.snowLine) * 6) * Math.max(0, 1 - steep * 2.2));
     c.multiplyScalar(0.9 + rnd() * 0.2);
     colors.set([c.r, c.g, c.b], i * 3);
   }
@@ -86,7 +91,9 @@ export function buildMountain(world: World, m: MountainData, quality: "low" | "m
   const pines: THREE.Matrix4[] = [];
   const rocks: THREE.Matrix4[] = [];
   const mx = new THREE.Matrix4();
-  for (let i = 0; i < 260; i++) {
+  // More trees and rocks on bigger mountains (by footprint area).
+  const nScatter = Math.round(260 * Math.max(1, (m.r / 200) ** 2));
+  for (let i = 0; i < nScatter; i++) {
     const a = rnd() * Math.PI * 2;
     const d = Math.sqrt(rnd()) * m.r * 0.92;
     const x = m.x + Math.cos(a) * d;
@@ -104,7 +111,7 @@ export function buildMountain(world: World, m: MountainData, quality: "low" | "m
     const trunk = new THREE.CylinderGeometry(0.15, 0.25, 3, 5).translate(0, 1.5, 0);
     const crown = new THREE.ConeGeometry(1.8, 7, 7).translate(0, 5.5, 0);
     const tm = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 1 }), pines.length);
-    const cm = new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ color: 0x2c4224, roughness: 1 }), pines.length);
+    const cm = new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ color: cl.pine, roughness: 1 }), pines.length);
     pines.forEach((m4, i) => {
       tm.setMatrixAt(i, m4);
       cm.setMatrixAt(i, m4);

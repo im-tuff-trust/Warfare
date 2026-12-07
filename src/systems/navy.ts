@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { seaDistance } from "../maps/water";
 import { BALANCE } from "../config/balance";
 import { GROUPS, type Damageable, type World } from "../core/World";
 import { boatOf, boatsOf, type BoatKind } from "../data/boats";
@@ -126,6 +127,12 @@ export class Navy {
    * fleets come in from there; replacements too.
    */
   offshore(team: number, k: number): { pos: THREE.Vector3; yaw: number } {
+    if (team === 1 && k % 2 === 1) {
+      // Half the enemy fleet is already on its coast patrol off the battle when it starts.
+      const F = BALANCE.naval.enemyCoastPatrol;
+      const z = ((k * 0.37) % 1) * 2 * F.spanM - F.spanM;
+      return { pos: new THREE.Vector3(seaDistance(this.sea, 0, z) - F.offshoreM - (k % 3) * 120, 0, z), yaw: Math.PI };
+    }
     const st = this.stations[team];
     if (st) {
       // A given station (beach assault): ships spread in two lines, bows toward the coast.
@@ -591,6 +598,18 @@ export class Navy {
     // With a given station (beach assault), halfway between it and the dock's.
     const st = this.stations[b.team];
     if (st) home.set((home.x + st[0]) / 2, 0, (home.z + st[1]) / 2);
+    // Enemy surface ships mostly patrol the coast off the battle (user request: enemy ships you
+    // actually see), close enough to be seen from the beach and to shell what's ashore.
+    // DESIGN-NOTE: every map puts the front around z = 0, between the two camps.
+    const F = N.enemyCoastPatrol;
+    if (b.team === 1 && !b.isSub && Math.random() < F.share) {
+      const z = (Math.random() * 2 - 1) * F.spanM;
+      const out = F.offshoreM * (0.7 + Math.random() * 0.6);
+      for (let k = 0; k < 8; k++) {
+        const p = new THREE.Vector3(seaDistance(this.sea, 0, z) - out - k * 60, 0, z);
+        if (this.world.waterDepth(p.x, p.z) > b.keel + 3) return p;
+      }
+    }
     for (let k = 0; k < 12; k++) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.random() * N.patrolRadiusM;

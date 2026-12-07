@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { climateOf } from "../data/climates";
 import type { World } from "../core/World";
 import type { MapData } from "../maps/loader";
 import { seaDistance } from "../maps/water";
@@ -28,7 +29,7 @@ export class Grass {
     this.spacing = quality === "high" ? 0.55 : 0.7;
     this.uniforms.uRadius.value = this.radius;
     const n = Math.ceil((Math.PI * this.radius * this.radius) / (this.spacing * this.spacing));
-    this.mesh = new THREE.InstancedMesh(tuftGeometry(), this.material(), n);
+    this.mesh = new THREE.InstancedMesh(tuftGeometry(climateOf(map.climate).grass ?? [0x3d5024, 0x869a48]), this.material(), n);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
@@ -157,11 +158,11 @@ uniform float uRadius;`,
 }
 
 /** Six blades leaning out from a point, dark at the root, light at the tip. */
-function tuftGeometry(): THREE.BufferGeometry {
+function tuftGeometry([rootC, tipC]: [number, number]): THREE.BufferGeometry {
   const pos: number[] = [];
   const colors: number[] = [];
-  const root = new THREE.Color(0x3d5024);
-  const tip = new THREE.Color(0x869a48);
+  const root = new THREE.Color(rootC);
+  const tip = new THREE.Color(tipC);
   const N = 6;
   for (let b = 0; b < N; b++) {
     const a = (b / N) * Math.PI * 2 + (b % 2) * 0.5;

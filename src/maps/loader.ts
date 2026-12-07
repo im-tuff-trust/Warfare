@@ -13,6 +13,7 @@ import { mapUrl, type MapId } from "../data/maps";
 import { TownBuilder, type TownData } from "./town";
 import { WaterMap, type CrossingData, type RiverData, type SeaData } from "./water";
 import { buildSea } from "../render/sea";
+import { climateOf, type Climate, type ClimateId } from "../data/climates";
 import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
 
 export interface MapObject {
@@ -43,6 +44,8 @@ export interface MapData {
   name: string;
   size: number;
   groundColor: string;
+  /** Colours of foliage, hills, sky haze and light (default temperate). */
+  climate?: ClimateId;
   spawn: { pos: [number, number, number]; yaw: number };
   objects: MapObject[];
   dummies: DummySpawn[];
@@ -219,7 +222,8 @@ function groundTexture(color: string): THREE.Texture {
  * Breaks up texture tiling over the open ground: world-space value noise at two scales (~180 m
  * meadows and ~35 m patches) tints the grass lighter, darker, drier or lusher.
  */
-function addGroundVariation(mat: THREE.MeshStandardMaterial) {
+function addGroundVariation(mat: THREE.MeshStandardMaterial, cl: Climate) {
+  const v3 = (c: number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(", ")})`;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vGroundXZ;")
@@ -243,13 +247,13 @@ float gNoise(vec2 p) {
   float mid = gNoise(vGroundXZ / 35.0 + 17.0);
   float fine = gNoise(vGroundXZ / 7.0 - 5.0);
   float v = big * 0.6 + mid * 0.3 + fine * 0.1;
-  vec3 dry = vec3(1.12, 1.04, 0.78);
-  vec3 lush = vec3(0.82, 0.95, 0.80);
+  vec3 dry = ${v3(cl.dry)};
+  vec3 lush = ${v3(cl.lush)};
   diffuseColor.rgb *= mix(lush, dry, smoothstep(0.25, 0.8, v)) * (0.92 + 0.16 * mid);
 }`,
       );
   };
-  mat.customProgramCacheKey = () => "ground-variation";
+  mat.customProgramCacheKey = () => `ground-variation-${cl.lush.join()}-${cl.dry.join()}`;
 }
 
 /** Small deterministic random for building the foliage shapes. */
@@ -358,12 +362,12 @@ export function labelSprite(text: string): THREE.Sprite {
 /** Where the sun stands (elevation 40°, from the south-south-west). */
 const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(50), THREE.MathUtils.degToRad(200));
 
-function makeSky(): Sky {
+function makeSky(cl: Climate = climateOf(undefined)): Sky {
   const sky = new Sky();
   sky.scale.setScalar(9000);
   const u = sky.material.uniforms;
-  u["turbidity"].value = 8;
-  u["rayleigh"].value = 2.0;
+  u["turbidity"].value = cl.turbidity;
+  u["rayleigh"].value = cl.rayleigh;
   u["mieCoefficient"].value = 0.005;
   u["mieDirectionalG"].value = 0.8;
   u["sunPosition"].value.copy(SUN_DIR);
@@ -374,10 +378,10 @@ function makeSky(): Sky {
  * The sky baked into a prefiltered environment map: image-based lighting and reflections for
  * every PBR material (metal hulls and armour pick up the sky; shadowed sides aren't flat).
  */
-export function skyEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+export function skyEnvironment(renderer: THREE.WebGLRenderer, climate?: string): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.add(makeSky());
+  envScene.add(makeSky(climateOf(climate)));
   // A dark lower half: the ground, so nothing is lit from below by the sky.
   const ground = new THREE.Mesh(new THREE.SphereGeometry(50, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3a3a26, side: THREE.BackSide }));
   envScene.add(ground);
@@ -391,17 +395,18 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   const scene = world.scene;
 
   // Sky
-  const sky = makeSky();
+  const cl = climateOf(map.climate);
+  const sky = makeSky(cl);
   const sun = SUN_DIR.clone();
   scene.add(sky);
   // DESIGN-NOTE: fog pushed out for aircraft (M7); the ground war still fades past ~1 km.
   // Its colour is the sky's haze at the horizon, so distant ground melts into the sky.
-  scene.fog = new THREE.Fog(quality === "low" ? 0xa9b8c4 : 0xb8c9d9, 450, 3200);
+  scene.fog = new THREE.Fog(quality === "low" ? cl.fogLow : cl.fog, 450, 3200);
 
   // Lights: cool sky fill from above, warm bounce from the grass, warm sun. On medium/high the
   // sky's environment map (see skyEnvironment) lights everything too, so the fill is lower.
-  scene.add(new THREE.HemisphereLight(0xc4d8f2, 0x56502f, quality === "low" ? 1.8 : 1.15));
-  const dir = new THREE.DirectionalLight(0xffe9c4, 4.4);
+  scene.add(new THREE.HemisphereLight(cl.hemiSky, cl.hemiGround, quality === "low" ? 1.8 : 1.15));
+  const dir = new THREE.DirectionalLight(cl.sun, cl.sunIntensity);
   dir.position.copy(sun).multiplyScalar(150);
   dir.castShadow = quality !== "low";
   const shadowSize = quality === "high" ? 4096 : 2048;
@@ -426,7 +431,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   const tex = groundTexture(map.groundColor);
   tex.repeat.set(map.size / 8, map.size / 8);
   const groundMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1 });
-  addGroundVariation(groundMat);
+  addGroundVariation(groundMat, cl);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.size, map.size), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -438,7 +443,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
 
   // Mountains, and the height query everything that needs ground height uses.
   const mountains = map.mountains ?? [];
-  for (const m of mountains) buildMountain(world, m, quality);
+  for (const m of mountains) buildMountain(world, m, quality, cl);
   world.terrainHeight = (x, z) => terrainHeight(mountains, x, z);
 
   // Trees: a trunk you collide with and a crown you don't. Instanced per 500 m tile so tiles
@@ -486,13 +491,13 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
     if (con.length)
       instanced(coniferGeo, crownMat, con, (m, c, t) => {
         m.compose(new THREE.Vector3(t.x, t.h * 0.3, t.z), qa.identity(), new THREE.Vector3(t.r, t.h * 0.75, t.r));
-        c.setHSL(0.28 + ((t.x * 7 + t.z) & 7) / 300, 0.35, 0.16 + ((t.x + t.z * 3) & 7) / 250);
+        c.setHSL(cl.conifer[0] + ((t.x * 7 + t.z) & 7) / 300, cl.conifer[1], cl.conifer[2] + ((t.x + t.z * 3) & 7) / 250);
       }, shadows);
     if (brd.length)
       instanced(broadGeo, crownMat, brd, (m, c, t) => {
         const r = t.r * 1.1;
         m.compose(new THREE.Vector3(t.x, t.h * 0.45, t.z), qa.setFromAxisAngle(UPY, t.x), new THREE.Vector3(r, t.h * 0.55, r));
-        c.setHSL(0.22 + ((t.x * 3 + t.z) & 7) / 200, 0.4, 0.19 + ((t.x * 5 + t.z) & 7) / 160);
+        c.setHSL(cl.broad[0] + ((t.x * 3 + t.z) & 7) / 200, cl.broad[1], cl.broad[2] + ((t.x * 5 + t.z) & 7) / 160);
       }, shadows);
   }
   for (const t of trees) {
@@ -507,7 +512,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
     for (const tile of tiles(bushes, (b) => [b[0], b[1]]))
       instanced(geo, mat, tile, (m, c, [x, z, r]) => {
         m.compose(new THREE.Vector3(x, 0, z), qa.setFromAxisAngle(UPY, x * 0.37 + z), new THREE.Vector3(r, r * (0.8 + (Math.abs(x + z) % 5) / 10), r * 0.9));
-        c.setHSL(0.2 + (Math.abs(x * 3 + z) % 11) / 220, 0.38, 0.17 + (Math.abs(x + z * 7) % 9) / 120);
+        c.setHSL(cl.bush[0] + (Math.abs(x * 3 + z) % 11) / 220, cl.bush[1], cl.bush[2] + (Math.abs(x + z * 7) % 9) / 120);
       }, quality === "high");
     // Grid of bushes for the hide check.
     // Numeric cell keys: this is asked for every candidate target an AI soldier weighs up.

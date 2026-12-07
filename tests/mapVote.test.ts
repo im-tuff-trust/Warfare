@@ -1,3 +1,4 @@
+import { MAPS } from "../src/data/maps";
 import { describe, expect, it } from "vitest";
 import { tallyVotes } from "../src/systems/mapVote";
 
@@ -10,6 +11,6 @@ describe("map vote", () => {
     expect(tallyVotes(["test_range", "normandy"], () => 0)).not.toBe(tallyVotes(["test_range", "normandy"], () => 0.99));
   });
   it("no votes still picks a map", () => {
-    expect(["normandy", "test_range"]).toContain(tallyVotes([]));
+    expect(MAPS.map((m) => m.id)).toContain(tallyVotes([]));
   });
 });

@@ -7,6 +7,7 @@ import { NATIONS, NATION_IDS } from "../data/nations";
 import { ORDER_LABELS, ORDER_TYPES, wheelSector, type CoverBox, type OrderType } from "../ai/tactics";
 import { buildMap, fetchMap, labelSprite, skyEnvironment } from "../maps/loader";
 import { Grass } from "../render/grass";
+import { climateOf } from "../data/climates";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
@@ -272,11 +273,11 @@ export class Game {
     const sceneBefore = new Set(this.world.scene.children);
     const coverPoints = buildMap(this.world, map, quality);
     if (quality !== "low") {
-      this.world.scene.environment = skyEnvironment(this.renderer);
+      this.world.scene.environment = skyEnvironment(this.renderer, map.climate);
       this.world.scene.environmentIntensity = BALANCE.render.envIntensity;
     }
     if (quality === "high") this.setupPost();
-    if (quality !== "low") this.grass = new Grass(this.world, map, quality);
+    if (quality !== "low" && climateOf(map.climate).grass) this.grass = new Grass(this.world, map, quality);
     // Each side's headquarters: the general's tent beside its camp.
     this.hqs = (map.camps ?? []).map((c) => {
       const hq = buildHeadquarters(this.world, c, labelSprite);
