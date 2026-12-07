@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { NationDef, NationId } from "../data/nations";
 import type { WeaponClass } from "../data/weapons";
+import { weaponGeometry, weaponMaterials } from "./weaponModels";
 
 /**
  * Low-poly soldier and weapon parts built from primitives (README §12: no external assets).
@@ -42,8 +43,6 @@ export function mat(color: number, roughness = 0.85, metalness = 0): THREE.MeshS
 }
 
 const SKIN_TONES = [0xd7a983, 0xc99a74, 0xe0b693, 0xb98b66];
-const WOOD = 0x5b3a22;
-const STEEL = 0x3c3e41;
 
 export interface NationLook {
   helmet: "m1" | "stahlhelm" | "brodie" | "ssh40" | "adrian";
@@ -212,134 +211,21 @@ export interface WeaponMesh {
  * `scoped` adds a telescopic sight (Recon in Semi mode).
  */
 export function buildWeapon(cls: WeaponClass, nation: NationId, scoped = false): WeaponMesh {
+  // Recognisable per-nation models (render/weaponModels.ts): two shared materials, two meshes.
   const g = new THREE.Group();
-  const wood = mat(WOOD, 0.7);
-  const steel = mat(STEEL, 0.5, 0.25);
-  const add = (geo: THREE.BufferGeometry, m: THREE.Material) => {
-    const mesh = new THREE.Mesh(geo, m);
+  const w = weaponGeometry(cls, nation, scoped);
+  const m = weaponMaterials();
+  for (const [geo, material] of [
+    [w.wood, m.wood],
+    [w.metal, m.metal],
+  ] as const) {
+    if (!geo) continue;
+    const mesh = new THREE.Mesh(geo, material);
     mesh.castShadow = true;
+    mesh.userData.sharedGeo = true;
     g.add(mesh);
-    return mesh;
-  };
-  const key = `w.${cls}.${nation}.${scoped}`;
-  let grip = new THREE.Vector3(0, -0.05, -0.24);
-  let fore = new THREE.Vector3(0, -0.035, -0.6);
-  let muzzle = new THREE.Vector3(0, 0.01, -1.12);
-  let sightY = 0.045;
-  let handgun = false;
-
-  switch (cls) {
-    case "rifle":
-    case "carbine": {
-      const k = cls === "carbine" ? 0.82 : 1;
-      add(
-        cached(`${key}.wood`, () =>
-          merge([
-            box(0.045, 0.1, 0.3, 0, -0.025, -0.15).scale(1, 1, 1),
-            box(0.04, 0.05, 0.1, 0, -0.05, -0.32),
-            box(0.045, 0.05, 0.5 * k, 0, -0.005, -0.32 - 0.25 * k),
-          ]),
-        ),
-        wood,
-      );
-      add(
-        cached(`${key}.steel`, () =>
-          merge([
-            box(0.035, 0.045, 0.2, 0, 0.02, -0.38),
-            cyl(0.011, 0.011, 0.4 * k, 8).rotateX(Math.PI / 2).translate(0, 0.012, -0.55 - 0.32 * k),
-            box(0.01, 0.025, 0.06, 0.025, 0.025, -0.34),
-            box(0.01, 0.02, 0.01, 0, 0.04, -0.4 - 0.62 * k),
-          ]),
-        ),
-        steel,
-      );
-      muzzle = new THREE.Vector3(0, 0.012, -0.55 - 0.52 * k);
-      fore = new THREE.Vector3(0, -0.03, -0.5 - 0.12 * k);
-      break;
-    }
-    case "smg":
-    case "assault_rifle": {
-      const ar = cls === "assault_rifle";
-      add(cached(`${key}.wood`, () => merge([box(0.045, 0.1, 0.24, 0, -0.03, -0.12), box(0.04, 0.09, 0.045, 0, -0.08, -0.27)])), wood);
-      add(
-        cached(`${key}.steel`, () =>
-          merge([
-            box(0.045, 0.06, 0.32, 0, 0.015, -0.4),
-            cyl(0.013, 0.013, 0.22, 8).rotateX(Math.PI / 2).translate(0, 0.02, -0.66),
-            // Magazine: a curved-ish box (assault rifle) or straight stick.
-            box(0.03, ar ? 0.2 : 0.17, 0.06, 0, -0.1, -0.42).rotateX(ar ? 0.25 : 0.05),
-            box(0.035, 0.05, 0.1, 0, -0.02, -0.56),
-          ]),
-        ),
-        steel,
-      );
-      grip = new THREE.Vector3(0, -0.07, -0.26);
-      fore = new THREE.Vector3(0, -0.02, -0.55);
-      muzzle = new THREE.Vector3(0, 0.02, -0.78);
-      break;
-    }
-    case "lmg": {
-      add(cached(`${key}.wood`, () => merge([box(0.05, 0.11, 0.3, 0, -0.03, -0.15), box(0.04, 0.09, 0.05, 0, -0.08, -0.32)])), wood);
-      add(
-        cached(`${key}.steel`, () =>
-          merge([
-            box(0.055, 0.075, 0.4, 0, 0.02, -0.5),
-            cyl(0.022, 0.022, 0.5, 10).rotateX(Math.PI / 2).translate(0, 0.025, -0.95),
-            cyl(0.012, 0.012, 0.12, 8).rotateX(Math.PI / 2).translate(0, 0.025, -1.24),
-            // Bipod folded under the barrel, carry handle and magazine / belt box.
-            box(0.012, 0.012, 0.32, 0.025, -0.02, -1.0),
-            box(0.012, 0.012, 0.32, -0.025, -0.02, -1.0),
-            box(0.03, 0.06, 0.14, 0, 0.09, -0.62),
-            nation === "uk" || nation === "france" ? box(0.03, 0.16, 0.08, 0, 0.12, -0.45).rotateX(-0.2) : box(0.09, 0.11, 0.1, 0.07, -0.06, -0.48),
-          ]),
-        ),
-        steel,
-      );
-      grip = new THREE.Vector3(0, -0.07, -0.33);
-      fore = new THREE.Vector3(0, -0.01, -0.7);
-      muzzle = new THREE.Vector3(0, 0.025, -1.3);
-      sightY = 0.07;
-      break;
-    }
-    case "anti_tank": {
-      add(
-        cached(`${key}.tube`, () =>
-          merge([
-            cyl(0.045, 0.045, 1.45, 14).rotateX(Math.PI / 2).translate(0, 0.07, -0.42),
-            cyl(0.055, 0.045, 0.12, 14).rotateX(Math.PI / 2).translate(0, 0.07, 0.26),
-            box(0.03, 0.12, 0.05, 0, -0.03, -0.3),
-            box(0.03, 0.1, 0.05, 0, -0.02, -0.62),
-            nation === "germany" ? box(0.36, 0.3, 0.012, 0, 0.12, -0.66) : box(0.015, 0.05, 0.06, 0.06, 0.11, -0.5),
-          ]),
-        ),
-        mat(nation === "germany" ? 0x4b4a34 : 0x3e4430, 0.6, 0.3),
-      );
-      grip = new THREE.Vector3(0, -0.08, -0.3);
-      fore = new THREE.Vector3(0, -0.06, -0.62);
-      muzzle = new THREE.Vector3(0, 0.07, -1.15);
-      sightY = 0.14;
-      break;
-    }
-    case "pistol": {
-      add(cached(`${key}.steel`, () => merge([box(0.03, 0.04, 0.19, 0, 0.0, -0.06), box(0.028, 0.1, 0.045, 0, -0.06, 0.0).rotateX(-0.25)])), steel);
-      grip = new THREE.Vector3(0, -0.06, 0.0);
-      fore = new THREE.Vector3(-0.015, -0.07, 0.02);
-      muzzle = new THREE.Vector3(0, 0.0, -0.16);
-      sightY = 0.03;
-      handgun = true;
-      break;
-    }
   }
-  if (scoped && !handgun) {
-    add(
-      cached(`${key}.scope`, () =>
-        merge([cyl(0.017, 0.017, 0.26, 10).rotateX(Math.PI / 2).translate(0, 0.085, -0.42), box(0.02, 0.04, 0.03, 0, 0.055, -0.36), box(0.02, 0.04, 0.03, 0, 0.055, -0.5)]),
-      ),
-      steel,
-    );
-    sightY = 0.085;
-  }
-  return { group: g, grip, fore, muzzle, sightY, handgun };
+  return { group: g, grip: w.grip.clone(), fore: w.fore.clone(), muzzle: w.muzzle.clone(), sightY: w.sightY, handgun: w.handgun };
 }
 
 export function nationLook(n: NationDef): NationLook {

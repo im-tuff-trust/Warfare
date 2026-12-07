@@ -128,6 +128,8 @@ These are data entries in `src/data/weapons.ts`. Where a nation had no standard-
 | France | RSC Mle 1917 | MAS-38 | FM 24/29 | Rifle grenade launcher (VB) | MAS 1935 |
 | USA | M1 Garand / M1 Carbine | M1 Thompson | BAR M1918 | M1 Bazooka | M1911 |
 
+Each nation's weapons are modelled after the real thing (render/weaponModels.ts, added on request): the Garand's handguards, the Lee-Enfield's box magazine and bolt knob, the PPSh's drum, the Sten's side magazine, the MG 42's perforated jacket, the DP-28's pan, the Bren's curved top magazine, the Panzerschreck's shield, the PTRD's two-metre barrel… Two shared vertex-coloured materials (wood, metal), so a weapon is two draw calls.
+
 Weapon stats (per entry): damage, rate of fire, magazine size, reload time, effective range, spread (hip / aimed), recoil, suppression value.
 
 ### 3.5 Infantry controls
