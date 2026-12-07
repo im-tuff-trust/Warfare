@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { BALANCE } from "../config/balance";
 import { GROUPS, type Damageable, type World } from "../core/World";
-import { boatOf, type BoatKind } from "../data/boats";
+import { boatOf, boatsOf, type BoatKind } from "../data/boats";
 import type { NationId } from "../data/nations";
 import type { Effects } from "../render/effects";
 import { JETTY_DECK_Y, JETTY_LENGTH_M } from "../render/sea";
@@ -50,6 +50,8 @@ interface FleetSlot {
   /** A boat left tied up at the jetty for anyone to take (not crewed by the AI). */
   spare: boolean;
   index: number;
+  /** Which class of boat (an id from that nation's roster), so a fleet is a mix of classes. */
+  model?: string;
 }
 
 /**
@@ -89,9 +91,16 @@ export class Navy {
     const N = BALANCE.naval;
     for (const team of [0, 1]) {
       let i = 0;
-      for (let k = 0; k < N.aiPatrolBoats; k++) this.slots.push({ team, kind: "patrol", boat: null, respawnIn: 0, spare: false, index: i++ });
-      for (let k = 0; k < N.aiSubmarines; k++) this.slots.push({ team, kind: "submarine", boat: null, respawnIn: 0, spare: false, index: i++ });
-      for (let k = 0; k < N.aiDestroyers; k++) this.slots.push({ team, kind: "destroyer", boat: null, respawnIn: 0, spare: false, index: i++ });
+      // The enemy's fleet is the bigger one (user request: more enemy boats); each fleet cycles
+      // through its nation's classes (Elco and Higgins PTs, Gato and Balao, S-boot and R-boot…).
+      const extra = team === 1 ? N.enemyExtra : { patrol: 0, submarine: 0, destroyer: 0 };
+      const add = (kind: "patrol" | "submarine" | "destroyer", n: number) => {
+        const classes = boatsOf(this.nations[team], kind);
+        for (let k = 0; k < n; k++) this.slots.push({ team, kind, boat: null, respawnIn: 0, spare: false, index: i++, model: classes.length ? classes[k % classes.length].id : undefined });
+      };
+      add("patrol", N.aiPatrolBoats + extra.patrol);
+      add("submarine", N.aiSubmarines + extra.submarine);
+      add("destroyer", N.aiDestroyers + extra.destroyer);
       this.slots.push({ team, kind: "patrol", boat: null, respawnIn: 0, spare: true, index: 0 });
       this.slots.push({ team, kind: "landing", boat: null, respawnIn: 0, spare: true, index: 1 });
     }
@@ -121,7 +130,8 @@ export class Navy {
     if (st) {
       // A given station (beach assault): ships spread in two lines, bows toward the coast.
       const yaw = Math.atan2(-(this.sea.coast[0][0] - st[0]), 0);
-      return { pos: new THREE.Vector3(st[0] - (k % 2) * 90, 0, st[1] + ((k % 6) - 2.5) * 80), yaw };
+      // Two lines of six, then another line further out for bigger fleets.
+      return { pos: new THREE.Vector3(st[0] - (k % 2) * 90 - Math.floor(k / 6) * 200, 0, st[1] + ((k % 6) - 2.5) * 80), yaw };
     }
     const d = this.dock(team);
     const f = headingDir(d.yaw);
@@ -148,7 +158,7 @@ export class Navy {
 
   private fillSlot(s: FleetSlot) {
     const at = s.spare ? this.berth(s.team, s.index) : this.offshore(s.team, s.index);
-    s.boat = this.spawn(s.team, s.kind, at);
+    s.boat = this.spawn(s.team, s.kind, at, s.model);
     if (!s.spare) this.captains.set(s.boat, this.newCaptain());
   }
 

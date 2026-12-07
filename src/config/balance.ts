@@ -710,6 +710,8 @@ export const BALANCE = {
     aiPatrolBoats: 2,
     aiSubmarines: 1,
     aiDestroyers: 1,
+    /** The enemy side keeps this many more of each at sea (user request: more enemy boats). */
+    enemyExtra: { patrol: 3, submarine: 1, destroyer: 1 },
     /** Destroyers: with nothing to fight at sea, the AI shells enemies ashore it can see within this range. */
     shoreBombardRangeM: 1500,
     /** Spread (deg) of a destroyer's main guns, and how often the AI picks a new shore target. */
