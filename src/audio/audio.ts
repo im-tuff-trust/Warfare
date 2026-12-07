@@ -72,6 +72,20 @@ interface EngineVoice {
   lfo: OscillatorNode;
   lfoGain: GainNode;
   seen: boolean;
+  /** Doppler: the distance to the listener at the last report, and when (audio clock). */
+  lastDist: number;
+  lastT: number;
+  /** Smoothed range rate (m/s, + opening). */
+  rate: number;
+}
+
+/**
+ * Doppler pitch factor for a source whose distance to the listener changes at `rangeRate` m/s
+ * (negative = closing): c / (c + rate), scaled by `strength` and clamped to [1/max, max].
+ */
+export function dopplerFactor(rangeRate: number, strength = 1, max = 1.5, c = 343): number {
+  const f = c / Math.max(c * 0.2, c + rangeRate * strength);
+  return Math.min(max, Math.max(1 / max, f));
 }
 
 const SPEED_OF_SOUND = 343;
@@ -251,6 +265,18 @@ class BattleAudio {
     v.seen = true;
     const t = ctx.currentTime;
     const L = Math.max(0, Math.min(1, level));
+    // Doppler (M12): pitch up as it closes, down as it opens; the rate covers our own motion too.
+    const dist = pos.distanceTo(this.listener);
+    const dtA = t - v.lastT;
+    if (dtA > 0.01) {
+      const raw = dtA < 0.5 ? (dist - v.lastDist) / dtA : 0;
+      v.rate += (raw - v.rate) * Math.min(1, dtA * 8);
+      v.lastDist = dist;
+      v.lastT = t;
+      const cents = 1200 * Math.log2(dopplerFactor(v.rate, A.dopplerStrength, A.dopplerMax));
+      for (const o of [v.oscA, v.oscB]) o.detune.setTargetAtTime(cents, t, 0.05);
+      v.filter.detune.setTargetAtTime(cents, t, 0.05);
+    }
     if (v.panner.positionX) {
       v.panner.positionX.setTargetAtTime(pos.x, t, 0.03);
       v.panner.positionY.setTargetAtTime(pos.y, t, 0.03);
@@ -306,7 +332,7 @@ class BattleAudio {
     oscA.start();
     oscB.start();
     lfo.start();
-    return { kind, oscA, oscB, filter, gain, panner, lfo, lfoGain, seen: true };
+    return { kind, oscA, oscB, filter, gain, panner, lfo, lfoGain, seen: true, lastDist: pos.distanceTo(this.listener), lastT: ctx.currentTime, rate: 0 };
   }
 
   /** Stop engines that weren't reported this frame. */

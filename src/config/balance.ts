@@ -338,6 +338,9 @@ export const BALANCE = {
     planeEngineM: 3000,
     heliEngineM: 1800,
     maxEngines: 10,
+    /** Engine Doppler: 1 = physical; the pitch shift is clamped to ×/÷ this (a 600 km/h fly-by would otherwise swing by ±50%). */
+    dopplerStrength: 1,
+    dopplerMax: 1.45,
   },
   render: {
     /** Soldiers beyond this (at normal zoom) are drawn as instanced stand-ins. */

@@ -579,6 +579,8 @@ Add a Vitest test that validates every data file (all IDs unique, every nation h
 - **60 FPS** on a mid-range laptop (integrated GPU) at Medium settings, 1080p.
 - Up to ~60 AI soldiers, 12 tanks and 8 planes active at once.
 - Techniques: instanced meshes for soldiers and foliage, LOD models, frustum culling, AI updates at a lower tick rate (e.g. 10 Hz) for far-away units, object pools for projectiles and effects.
+- Engine Doppler (M12): tank, plane and helicopter engines rise in pitch as they close on you and drop as they pass, from how fast their distance to the camera changes (your own motion counts too); clamped to ×/÷ `BALANCE.audio.dopplerMax`, scaled by `dopplerStrength`.
+- Menu flow (M11): the main menu is three steps, **Side** (nation, enemy, difficulty) → **Role** (deploy as) → **Outfit** (squad loadout, Garage, Hangar, helicopter or boat), each showing what's chosen, with Settings, Controls and Multiplayer as their own pages. **Deploy** is always at the bottom and leads to the map choice.
 - Done in the M12 pass (measured on Normandy mid-assault, ~80 soldiers, 11 tanks, 14 boats, 7 planes): about 350–500 draw calls; a soldier standing still re-checks its footing only every 0.5 s instead of running the character controller every tick (`BALANCE.perf`); the bush concealment check is cached per soldier; effects are pooled. Fixed on the way: a physics-engine crash when a soldier killed in mid-air was removed before landing, and bunker garrisons spawning inside the bunker wall.
 
 ---
