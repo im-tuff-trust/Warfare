@@ -155,6 +155,13 @@ export class PlaneModel {
   private burnt = { value: 0 };
   readonly wingL = new THREE.Group();
   readonly wingR = new THREE.Group();
+  /**
+   * Control surfaces (user request: plane animations), each a hinge group whose child turns about
+   * local X (the hinge line): ailerons, elevators, rudders, flaps. `k` maps the control to an angle.
+   */
+  private surfaces: { pivot: THREE.Object3D; kind: "aileron" | "elevator" | "rudder" | "flap"; k: number }[] = [];
+  private ctl = { pitch: 0, roll: 0, yaw: 0, flaps: 0 };
+  private gearT = 1;
 
   constructor(
     readonly def: PlaneDef,
@@ -207,7 +214,7 @@ export class PlaneModel {
     };
 
     // Skin materials (body, wings, fin) share the scheme; geometry is baked in root space.
-    const skin = (part: number, flash: THREE.Vector3 | null) => {
+    const skin = (part: number, flash: THREE.Vector3 | null, movable = false) => {
       const m = new THREE.MeshStandardMaterial({ roughness: look.gloss ? 0.22 : metal ? 0.32 : 0.72, metalness: metal ? 0.35 : look.gloss ? 0.15 : 0.08 });
       const flashCols = look.flash === "raf" ? [0xb8312b, 0xf0eee6, 0x1f3f8f] : [0x1f3f8f, 0xf0eee6, 0xc62828];
       const uniforms = {
@@ -235,13 +242,13 @@ export class PlaneModel {
       m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, uniforms);
         sh.vertexShader = sh.vertexShader
-          .replace("#include <common>", "#include <common>\nvarying vec3 vPP;\nvarying vec3 vPN;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPP = position;\nvPN = normal;");
+          .replace("#include <common>", "#include <common>\nvarying vec3 vPP;\nvarying vec3 vPN;" + (movable ? "\nattribute vec3 pp;\nattribute vec3 pn;" : ""))
+          .replace("#include <begin_vertex>", movable ? "#include <begin_vertex>\nvPP = pp;\nvPN = pn;" : "#include <begin_vertex>\nvPP = position;\nvPN = normal;");
         sh.fragmentShader = sh.fragmentShader
           .replace("#include <common>", "#include <common>\n" + SKIN_HEAD)
           .replace("vec4 diffuseColor = vec4( diffuse, opacity );", "vec4 diffuseColor = vec4( planeSkin(), opacity );");
       };
-      m.customProgramCacheKey = () => "plane-skin";
+      m.customProgramCacheKey = () => (movable ? "plane-skin-pp" : "plane-skin");
       return m;
     };
     const body = skin(0, null);
@@ -354,7 +361,7 @@ export class PlaneModel {
       return { chord, le: (x: number) => zRef - chord(x) * (elliptic ? 0.32 : 0.26) + sw * (x / span) };
     };
     /** One wing panel from x0 to x1 (abs), tilted by its dihedral about its root, baked in root space. */
-    const panel = (side: number, pf: Planform, x0: number, x1: number, dihedralDeg: number, y0: number, thick: number, tip: boolean) => {
+    const panel = (side: number, pf: Planform, x0: number, x1: number, dihedralDeg: number, y0: number, thick: number, tip: boolean, pivotX = x0) => {
       const shape = new THREE.Shape();
       const N = 16;
       const xs: number[] = [];
@@ -365,12 +372,48 @@ export class PlaneModel {
       xs.forEach((x, i) => (i === 0 ? shape.moveTo(side * x, pf.le(x)) : shape.lineTo(side * x, pf.le(x))));
       for (let i = N; i >= 0; i--) shape.lineTo(side * xs[i], pf.le(xs[i]) + pf.chord(xs[i]));
       const m = new THREE.Matrix4()
-        .makeTranslation(side * x0, y0, 0)
+        .makeTranslation(side * pivotX, y0, 0)
         .multiply(new THREE.Matrix4().makeRotationZ((side * dihedralDeg * Math.PI) / 180))
-        .multiply(new THREE.Matrix4().makeTranslation(-side * x0, 0, 0));
+        .multiply(new THREE.Matrix4().makeTranslation(-side * pivotX, 0, 0));
       const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 1 });
       g.rotateX(Math.PI / 2).translate(0, thick / 2, 0).applyMatrix4(m);
       return { geo: g, m };
+    };
+    /** The rear `frac` of a planform's chord: a control surface's own planform. */
+    const rearOf = (pf: Planform, frac: number): Planform => ({ chord: (x) => pf.chord(x) * frac, le: (x) => pf.le(x) + pf.chord(x) * (1 - frac) });
+    const surfMat = skin(1, null, true);
+    /**
+     * Hang a surface (geometry in root space) on the hinge line A→B: a group at A with local X
+     * along the hinge, the mesh under a pivot that turns about it. The camouflage keeps sampling
+     * the root-space position (pp), so the pattern doesn't slide when the surface moves.
+     */
+    const hinge = (parent: THREE.Object3D, geo: THREE.BufferGeometry, A: THREE.Vector3, Bp: THREE.Vector3, mat: THREE.Material, kind: "aileron" | "elevator" | "rudder" | "flap", k: number) => {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      g.computeVertexNormals();
+      g.setAttribute("pp", g.getAttribute("position").clone());
+      g.setAttribute("pn", g.getAttribute("normal").clone());
+      const grp = new THREE.Group();
+      grp.position.copy(A);
+      grp.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), Bp.clone().sub(A).normalize());
+      grp.updateMatrix();
+      g.applyMatrix4(grp.matrix.clone().invert());
+      const pivot = new THREE.Group();
+      grp.add(pivot);
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = true;
+      pivot.add(mesh);
+      parent.add(grp);
+      this.surfaces.push({ pivot, kind, k });
+    };
+    /** A hinged wing-type surface cut from planform `pf` between |x| x0 and x1. */
+    const flapSurface = (parent: THREE.Object3D, side: number, pf: Planform, frac: number, x0: number, x1: number, dihedralDeg: number, y0: number, thick: number, pivotX: number, kind: "aileron" | "elevator" | "flap", k: number) => {
+      const rp = rearOf(pf, frac);
+      const { geo, m } = panel(side, rp, x0, x1, dihedralDeg, y0, thick * 1.08, false, pivotX);
+      const A = new THREE.Vector3(side * x0, 0, rp.le(x0)).applyMatrix4(m);
+      const Bp = new THREE.Vector3(side * x1, 0, rp.le(x1)).applyMatrix4(m);
+      // The hinge line points outward on both wings: the same angle moves the two trailing edges
+      // opposite ways (ailerons); elevators and flaps flip it per side so both move together.
+      hinge(parent, geo, A, Bp, surfMat, kind, k * (kind === "aileron" ? 1 : side));
     };
     const wingPf = planform(s, c0, wingZ, look.wing === "elliptic", taper, sweep);
     const gull = look.wing === "invgull";
@@ -396,6 +439,14 @@ export class PlaneModel {
         outer = panel(side, wingPf, knee, s, 9, wingY + kneeDrop, th, true);
       } else outer = panel(side, wingPf, 0, s, dihedral, wingY, th, true);
       add(group, outer.geo, wingMat);
+      // Ailerons on the outer trailing edge, split flaps inboard.
+      if (gull) {
+        flapSurface(group, side, wingPf, 0.24, s * 0.58, s * 0.9, 9, wingY + kneeDrop, th, knee, "aileron", -0.38);
+        flapSurface(group, side, wingPf, 0.22, Math.max(R * 1.05, s * 0.12), knee * 0.95, -14, wingY, th, 0, "flap", 0.65);
+      } else {
+        flapSurface(group, side, wingPf, 0.24, s * 0.58, s * 0.9, dihedral, wingY, th, 0, "aileron", -0.38);
+        flapSurface(group, side, wingPf, 0.22, look.twinBoom ? S * 0.21 : Math.max(R * 1.05, s * 0.12), s * 0.55, dihedral, wingY, th, 0, "flap", 0.65);
+      }
       // National markings on top and underneath the outer wing.
       const mx = s * 0.72;
       const ms = wingPf.chord(mx) * 0.78;
@@ -443,7 +494,11 @@ export class PlaneModel {
     const st = look.twinBoom ? bx : S * (transport ? 0.2 : 0.17);
     const tailY = look.twinBoom ? wingYAt(bx) + 0.1 : R * 0.12;
     const tailPf = planform(st, ct, zTail, look.wing === "elliptic", look.twinBoom ? 0.95 : 0.6, ct * 0.15);
-    for (const side of [-1, 1]) add(this.root, panel(side, tailPf, 0, st, look.wing === "invgull" ? 0 : 2, tailY, 0.08, !look.twinBoom).geo, wingMat);
+    const tailDih = look.wing === "invgull" ? 0 : 2;
+    for (const side of [-1, 1]) {
+      add(this.root, panel(side, tailPf, 0, st, tailDih, tailY, 0.08, !look.twinBoom).geo, wingMat);
+      flapSurface(this.root, side, tailPf, 0.36, look.twinBoom ? 0 : R * 0.4, st * 0.93, tailDih, tailY, 0.08, 0, "elevator", -0.4);
+    }
     const fh = R * (transport ? 2.1 : look.fin === "twin" ? 1.5 : 2.0);
     const fc = ct * (transport ? 1.2 : 1.05);
     const finShape = (h: number) => {
@@ -468,6 +523,16 @@ export class PlaneModel {
       const flash = look.flash === "raf" ? new THREE.Vector3(f0 + fc * 0.18, f0 + fc * 0.55, yBase + h * 0.6) : new THREE.Vector3(f0 + fc * 0.62, f1 + 0.08, yBase + h + 1);
       const g = new THREE.ExtrudeGeometry(sh, { depth: 0.09, bevelEnabled: false, curveSegments: 6 }).rotateY(-Math.PI / 2).translate(x + 0.045, yBase, 0);
       add(this.root, g, skin(2, flash));
+      // The rudder: the rear third of the fin, hinged on a vertical line.
+      const fr = f1 - fc * 0.34;
+      const rs = new THREE.Shape();
+      rs.moveTo(fr, h * 0.04);
+      rs.lineTo(f1, h * 0.04);
+      rs.lineTo(f1, look.fin === "square" ? h * 0.82 : h * 0.46);
+      rs.lineTo(fr, look.fin === "square" ? h * 0.97 : h * 0.86);
+      rs.lineTo(fr, h * 0.04);
+      const rg = new THREE.ExtrudeGeometry(rs, { depth: 0.1, bevelEnabled: false, curveSegments: 1 }).rotateY(-Math.PI / 2).translate(x + 0.05, yBase, 0);
+      hinge(this.root, rg, new THREE.Vector3(x, yBase, fr), new THREE.Vector3(x, yBase + h, fr), skin(2, flash, true), "rudder", 0.4);
     };
     if (look.fin === "twin") {
       const fx = look.twinBoom ? bx : st;
@@ -656,9 +721,27 @@ export class PlaneModel {
     const spin = engineOn ? 8 + throttle * 50 : 0.5;
     for (const p of this.props) p.rotation.z += dt * spin;
     for (const d of this.discs) (d.material as THREE.MeshBasicMaterial).opacity = engineOn ? 0.06 + throttle * 0.1 : 0;
-    this.gear.visible = gearDown;
+    // Gear folds up into the wing (and back down) over about a second and a half.
+    this.gearT = THREE.MathUtils.clamp(this.gearT + (gearDown ? dt : -dt) / 1.4, 0, 1);
+    const gt = this.gearT * this.gearT * (3 - 2 * this.gearT);
+    this.gear.visible = gt > 0.02;
+    this.gear.scale.set(1, Math.max(0.02, gt), 1);
+    // Control surfaces ease toward the stick.
+    const a = 1 - Math.exp(-dt * 10);
+    for (const sf of this.surfaces) {
+      const want = sf.kind === "aileron" ? this.ctl.roll : sf.kind === "elevator" ? this.ctl.pitch : sf.kind === "rudder" ? this.ctl.yaw : this.ctl.flaps;
+      sf.pivot.rotation.x += (want * sf.k - sf.pivot.rotation.x) * (dt > 0 ? a : 1);
+    }
     this.wingL.visible = wingL;
     this.wingR.visible = wingR;
+  }
+
+  /** Stick, rudder and flaps for the control surfaces (-1…1; flaps 0/1). */
+  setControls(pitch: number, roll: number, yaw: number, flaps: boolean) {
+    this.ctl.pitch = THREE.MathUtils.clamp(pitch, -1, 1);
+    this.ctl.roll = THREE.MathUtils.clamp(roll, -1, 1);
+    this.ctl.yaw = THREE.MathUtils.clamp(yaw, -1, 1);
+    this.ctl.flaps = flaps ? 1 : 0;
   }
 
   setDestroyed(on: boolean, _color?: number) {

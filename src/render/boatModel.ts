@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { BoatDef } from "../data/boats";
 import type { NationDef } from "../data/nations";
+import { bakedFigure, bakedFigureMaterial } from "./models";
 
 /**
  * Procedural boats and submarines. -Z is forward; y = 0 is the waterline (the sea surface hides
@@ -30,6 +31,17 @@ export class BoatModel {
   /** Destroyers: the other main-gun turrets; `aft` ones stow pointing astern. Muzzle tips for firing. */
   readonly turrets: { mount: THREE.Group; barrel: THREE.Group; tip: THREE.Object3D; aft: boolean }[] = [];
   readonly gunTip = new THREE.Object3D();
+  /** Funnel tops in body space (destroyers: where the smoke comes out). */
+  readonly funnelTops: THREE.Vector3[] = [];
+  /** Animated parts (user request: boat animations): the flag, the radar, the screws, the wake. */
+  private flag!: THREE.Mesh;
+  private flagBase!: Float32Array;
+  private radar: THREE.Object3D | null = null;
+  private screws: THREE.Object3D[] = [];
+  private wake = new THREE.Group();
+  private wakeMat: THREE.MeshBasicMaterial;
+  private wakeTex: THREE.Texture;
+  private animT = Math.random() * 10;
   /** Where the gun's muzzle is, in body space. */
   readonly gunPos = new THREE.Vector3();
 
@@ -132,6 +144,13 @@ export class BoatModel {
       add(new THREE.CylinderGeometry(0.18, 0.28, 11, 6), dark, 0, F + 5.5, bz + L * 0.055);
       add(new THREE.BoxGeometry(5, 0.12, 0.12), dark, 0, F + 9, bz + L * 0.055);
       mastTop = new THREE.Vector3(0, F + 11, bz + L * 0.055);
+      // Air-search radar on the mast, turning.
+      const radar = new THREE.Group();
+      radar.position.set(0, F + 10.2, bz + L * 0.055);
+      add(new THREE.BoxGeometry(2.2, 0.5, 0.08), dark, 0, 0.35, 0, radar);
+      add(new THREE.CylinderGeometry(0.06, 0.06, 0.4, 6), dark, 0, 0.05, 0, radar);
+      this.body.add(radar);
+      this.radar = radar;
       // Deckhouse and funnels amidships.
       add(new THREE.BoxGeometry(B * 0.42, 2, L * 0.26), this.paint, 0, F + 1, -L * 0.02);
       const nf = def.funnels ?? 2;
@@ -139,6 +158,7 @@ export class BoatModel {
         const z = -L * 0.09 + (k * L * 0.13) / Math.max(1, nf - 1);
         add(new THREE.CylinderGeometry(1.2, 1.35, 5, 12).scale(1, 1, 1.5), this.paint, 0, F + 4.4, z);
         add(new THREE.CylinderGeometry(1.22, 1.22, 0.6, 12).scale(1, 1, 1.5), dark, 0, F + 7.1, z);
+        this.funnelTops.push(new THREE.Vector3(0, F + 7.5, z));
       }
       // Torpedo launcher (a bundle of tubes on a turntable) between the funnels and the aft guns.
       add(new THREE.CylinderGeometry(1.3, 1.3, 0.4, 12), dark, 0, F + 0.2, L * 0.15);
@@ -223,17 +243,15 @@ export class BoatModel {
     }
     // Crew: low-poly sailors at their stations, troops in a landing craft's well.
     this.body.add(this.crew);
-    const sailor = sailorParts(nation);
+    // Real soldier models baked into one mesh each (models.ts bakedFigure): sailors in navy blue
+    // and steel helmets, troops in full kit with rifles.
+    let nMen = 0;
     const man = (x: number, y: number, z: number, opts: { yaw?: number; parent?: THREE.Object3D; soldier?: boolean; lean?: number } = {}) => {
       const g = new THREE.Group();
-      const parts = opts.soldier ? sailor.troop : sailor.sailor;
-      for (const [geo, mat, py] of parts) {
-        const m = new THREE.Mesh(geo, mat);
-        m.userData.sharedGeo = true;
-        m.position.y = py;
-        m.castShadow = true;
-        g.add(m);
-      }
+      const m = new THREE.Mesh(bakedFigure(nation, opts.soldier ? "troop" : "sailor", nMen++), bakedFigureMaterial());
+      m.userData.sharedGeo = true;
+      m.castShadow = true;
+      g.add(m);
       g.position.set(x, y, z);
       g.rotation.set(opts.lean ?? 0, opts.yaw ?? 0, 0, "YXZ");
       (opts.parent ?? this.crew).add(g);
@@ -285,11 +303,98 @@ export class BoatModel {
       man(-0.8, 0.05, 0.7, { parent: this.gunMount });
     }
 
-    // Pennant in the nation's colour.
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.7), flagMat);
-    flag.position.copy(mastTop).add(new THREE.Vector3(0, 0, 0.75));
-    flag.rotation.y = Math.PI / 2;
+    // Ensign in the nation's colour, streaming from the mast (it waves: see animate()).
+    const flagGeo = new THREE.PlaneGeometry(1.4, 0.7, 12, 3).translate(0.7, 0, 0);
+    const flag = new THREE.Mesh(flagGeo, flagMat);
+    flag.position.copy(mastTop);
+    flag.rotation.y = -Math.PI / 2;
     this.body.add(flag);
+    this.flag = flag;
+    this.flagBase = (flagGeo.getAttribute("position").array as Float32Array).slice();
+
+    // Screws under the stern (they turn with the engines; seen from a submarine under water).
+    const screwGeo = screwGeometry();
+    const bronze = new THREE.MeshStandardMaterial({ color: 0x8a6a35, roughness: 0.4, metalness: 0.7 });
+    const nScrews = def.kind === "patrol" ? 3 : def.kind === "landing" ? 1 : 2;
+    const sy = def.kind === "submarine" ? F - B / 2 - 0.4 : -D * 0.7;
+    const sz = L / 2 - (def.kind === "submarine" ? 0.6 : L * 0.07);
+    const r = def.kind === "destroyer" ? 1.5 : def.kind === "submarine" ? 0.9 : 0.45;
+    for (let k = 0; k < nScrews; k++) {
+      const x = nScrews === 1 ? 0 : nScrews === 2 ? (k === 0 ? -1 : 1) * B * 0.22 : (k - 1) * B * 0.3;
+      const sc = new THREE.Mesh(screwGeo, bronze);
+      sc.userData.sharedGeo = true;
+      sc.scale.setScalar(r);
+      sc.position.set(x, sy, sz);
+      this.body.add(sc);
+      this.screws.push(sc);
+    }
+
+    // Wake: a bow wave curling away either side and a churned foam trail astern, at the water
+    // line (the group is kept level and at sea level), brighter and longer with speed.
+    this.wakeTex = foamTexture().clone();
+    this.wakeTex.needsUpdate = true;
+    this.wakeMat = new THREE.MeshBasicMaterial({ map: this.wakeTex, transparent: true, opacity: 0, depthWrite: false, color: 0xf2f6f6, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+    /** Fade out toward the far end (vertex alpha over local z from 0 to len). */
+    const fade = (g: THREE.BufferGeometry, len: number, power: number) => {
+      const p = g.getAttribute("position");
+      const col = new Float32Array(p.count * 4);
+      for (let i = 0; i < p.count; i++) {
+        col.set([1, 1, 1, Math.pow(Math.max(0, 1 - p.getZ(i) / len), power)], i * 4);
+      }
+      g.setAttribute("color", new THREE.BufferAttribute(col, 4));
+      return g;
+    };
+    const bowLen = Math.max(4, L * 0.45);
+    for (const sx of [-1, 1]) {
+      const g = fade(new THREE.PlaneGeometry(Math.max(1.2, B * 0.5), bowLen, 1, 4).rotateX(-Math.PI / 2).translate(sx * Math.max(0.6, B * 0.25), 0, bowLen / 2), bowLen, 1.5);
+      const m = new THREE.Mesh(g, this.wakeMat);
+      m.position.set(sx * B * 0.35, 0, -L / 2);
+      m.rotation.y = sx * -0.42;
+      m.renderOrder = 2;
+      this.wake.add(m);
+    }
+    const trailLen = L * 1.8;
+    const tg = new THREE.PlaneGeometry(1, trailLen, 1, 8).rotateX(-Math.PI / 2).translate(0, 0, trailLen / 2);
+    // Widen toward the far end (the trail spreads).
+    const tp = tg.getAttribute("position");
+    for (let i = 0; i < tp.count; i++) tp.setX(i, tp.getX(i) * (B * 0.9 + (tp.getZ(i) / trailLen) * B * 2.2));
+    fade(tg, trailLen, 1.2);
+    const trail = new THREE.Mesh(tg, this.wakeMat);
+    trail.position.set(0, 0, L / 2 - 0.5);
+    trail.renderOrder = 2;
+    this.wake.add(trail);
+    this.root.add(this.wake);
+  }
+
+  /**
+   * Per-frame animation: the ensign waves (faster with speed and wind), the radar turns, the
+   * screws spin with the engines, the wake shows with speed. `speedFrac` is -1…1 of top speed.
+   */
+  animate(dt: number, speedFrac: number, surfaced: boolean, alive: boolean) {
+    this.animT += dt;
+    const t = this.animT;
+    // Flag: a travelling wave, growing toward the fly end.
+    const pos = this.flag.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const base = this.flagBase;
+    const freq = 5 + Math.abs(speedFrac) * 6;
+    for (let i = 0; i < pos.count; i++) {
+      const x = base[i * 3];
+      const y = base[i * 3 + 1];
+      const w = x / 1.4;
+      pos.setZ(i, Math.sin(x * 4.2 - t * freq + y * 1.5) * 0.12 * w + Math.sin(x * 9 - t * freq * 1.7) * 0.03 * w);
+      pos.setY(i, y - w * w * 0.08);
+    }
+    pos.needsUpdate = true;
+    this.flag.visible = surfaced;
+    if (this.radar && alive) this.radar.rotation.y += dt * 1.6;
+    if (alive) for (const sc of this.screws) sc.rotation.z += dt * speedFrac * 22;
+    // Wake: level, at sea level, scrolling aft.
+    // Just above the sea (which sits at 0.06 and is pulled forward by a polygon offset).
+    this.wake.position.y = -this.root.position.y + 0.2;
+    this.wake.visible = surfaced && alive;
+    const sp = Math.abs(speedFrac);
+    this.wakeMat.opacity += (Math.min(0.7, sp * 1.1) - this.wakeMat.opacity) * Math.min(1, dt * 2);
+    this.wakeTex.offset.y -= dt * (0.15 + speedFrac * 1.2);
   }
 
   /** Point the gun: yaw relative to the hull, pitch up positive. */
@@ -358,37 +463,66 @@ export class BoatModel {
   }
 }
 
-type Part = [THREE.BufferGeometry, THREE.Material, number];
-const partCache = new Map<string, { sailor: Part[]; troop: Part[] }>();
+let screwGeo: THREE.BufferGeometry | null = null;
+/** A three-bladed screw (unit radius) facing along Z: the hub and twisted blades. */
+function screwGeometry(): THREE.BufferGeometry {
+  if (screwGeo) return screwGeo;
+  const parts: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.16, 0.2, 0.35, 10).rotateX(Math.PI / 2).toNonIndexed()];
+  for (let k = 0; k < 3; k++) {
+    const blade = new THREE.SphereGeometry(0.5, 8, 6).scale(0.42, 1, 0.1).translate(0, 0.55, 0).rotateY(0.5).rotateZ((k * Math.PI * 2) / 3);
+    parts.push(blade.toNonIndexed());
+  }
+  for (const p of parts) p.deleteAttribute("uv");
+  let n = 0;
+  for (const p of parts) n += p.getAttribute("position").count;
+  const pos = new Float32Array(n * 3);
+  const nor = new Float32Array(n * 3);
+  let o = 0;
+  for (const p of parts) {
+    pos.set(p.getAttribute("position").array as Float32Array, o * 3);
+    nor.set(p.getAttribute("normal").array as Float32Array, o * 3);
+    o += p.getAttribute("position").count;
+  }
+  screwGeo = new THREE.BufferGeometry();
+  screwGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  screwGeo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  return screwGeo;
+}
 
-/** Shared meshes for the deck figures (one set per nation): ~1.75 m tall, feet at y = 0. */
-function sailorParts(nation: NationDef): { sailor: Part[]; troop: Part[] } {
-  const hit = partCache.get(nation.id);
-  if (hit) return hit;
-  const skin = new THREE.MeshStandardMaterial({ color: 0xc89a78, roughness: 0.8 });
-  const navy = new THREE.MeshStandardMaterial({ color: 0x263046, roughness: 0.85 });
-  const cap = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.6, metalness: 0.2 });
-  const army = new THREE.MeshStandardMaterial({ color: nation.uniformColor, roughness: 0.9 });
-  const helmet = new THREE.MeshStandardMaterial({ color: new THREE.Color(nation.uniformColor).multiplyScalar(0.7), roughness: 0.6 });
-  const legs = new THREE.CylinderGeometry(0.15, 0.13, 0.85, 6);
-  const torso = new THREE.CylinderGeometry(0.2, 0.17, 0.62, 7);
-  const head = new THREE.SphereGeometry(0.12, 8, 6);
-  const brim = new THREE.CylinderGeometry(0.16, 0.16, 0.06, 8);
-  const dome = new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-  const out = {
-    sailor: [
-      [legs, navy, 0.42],
-      [torso, navy, 1.15],
-      [head, skin, 1.58],
-      [brim, cap, 1.69],
-    ] as Part[],
-    troop: [
-      [legs, army, 0.42],
-      [torso, army, 1.15],
-      [head, skin, 1.58],
-      [dome, helmet, 1.62],
-    ] as Part[],
+let foamTex: THREE.Texture | null = null;
+/** Churned white water: streaks along the wake, broken up, fading to nothing at the far end and the edges. */
+function foamTexture(): THREE.Texture {
+  if (foamTex) return foamTex;
+  const W = 64, H = 256;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(W, H);
+  let seed = 99;
+  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // Value noise on two scales: blotches of foam with dark water between, streaked along the wake.
+  const grid = (n: number) => Array.from({ length: n * n }, () => r());
+  const g1 = grid(16), g2 = grid(32);
+  const noise = (gr: number[], n: number, x: number, y: number) => {
+    const fx = (x / W) * n, fy = (y / H) * n * 2;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const tx = fx - x0, ty = fy - y0;
+    const at = (a: number, b: number) => gr[(((b % n) + n) % n) * n + (((a % n) + n) % n)];
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    return (at(x0, y0) * (1 - sx) + at(x0 + 1, y0) * sx) * (1 - sy) + (at(x0, y0 + 1) * (1 - sx) + at(x0 + 1, y0 + 1) * sx) * sy;
   };
-  partCache.set(nation.id, out);
-  return out;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const edge = Math.pow(Math.sin((x / (W - 1)) * Math.PI), 0.7);
+      const n = noise(g1, 4, x, y) * 0.6 + noise(g2, 12, x, y) * 0.4;
+      const a = Math.max(0, Math.min(1, (n - 0.42) * 2.6)) * edge * (0.75 + 0.25 * r());
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  g.putImageData(img, 0, 0);
+  foamTex = new THREE.CanvasTexture(c);
+  foamTex.wrapT = THREE.RepeatWrapping;
+  return foamTex;
 }

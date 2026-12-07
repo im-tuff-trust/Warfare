@@ -227,6 +227,15 @@ export class Effects {
     this.active.push({ obj: s, life: 1.4, maxLife: 1.4, kind: "impact", vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 2.5, (Math.random() - 0.5) * 0.8), rise: true });
   }
 
+  /** A puff of grey funnel smoke (destroyers under way); call repeatedly. */
+  exhaust(at: THREE.Vector3, size = 1) {
+    const s = this.take("impact") as THREE.Mesh;
+    (s.material as THREE.MeshBasicMaterial).color.setHSL(0.08, 0.04, 0.32 + Math.random() * 0.1);
+    s.position.copy(at);
+    s.scale.setScalar((9 + Math.random() * 5) * size);
+    this.active.push({ obj: s, life: 3.2, maxLife: 3.2, kind: "impact", vel: new THREE.Vector3((Math.random() - 0.5) * 1.2, 2.2 + Math.random(), (Math.random() - 0.5) * 1.2), rise: true });
+  }
+
   /** Thick smoke screen (tank smoke dischargers): a cluster of slow puffs that fade at the end. */
   smokeCloud(at: THREE.Vector3, radius: number, durationSec: number, color = 0xd8d6d0) {
     for (let i = 0; i < 9; i++) {

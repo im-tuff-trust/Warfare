@@ -69,6 +69,8 @@ interface HeliPuppet {
 interface BoatPuppet {
   kind: "n";
   model: BoatModel;
+  /** Position last frame (speed for the animations). */
+  last?: THREE.Vector3;
   team: number;
   target: THREE.Vector3;
   yaw: number;
@@ -544,6 +546,14 @@ export class ClientGame {
         d = Math.atan2(Math.sin(d), Math.cos(d));
         root.rotation.y += d * k;
         p.model.body.rotation.set(p.pitch, 0, p.roll, "YXZ");
+        // Speed from how far she moved this frame (flag, screws, wake).
+        const moved = p.last ? Math.hypot(root.position.x - p.last.x, root.position.z - p.last.z) : 0;
+        (p.last ??= new THREE.Vector3()).copy(root.position);
+        root.updateMatrixWorld();
+        p.model.animate(dt, dt > 0 ? Math.min(1, moved / dt / 14) : 0, root.position.y > -2, p.alive);
+        // Speed for the wake, flag and screws, from how far the boat moves between snapshots.
+        const v = root.position.distanceTo(p.target) / Math.max(dt, 1e-3) * k;
+        p.model.animate(dt, Math.min(1, v / Math.max(1, p.model.def.maxSpeedKmh / 3.6)), root.position.y > -2, p.alive);
       } else if (p.kind === "t") root.quaternion.slerp(p.quat, k);
       else if (p.kind === "p") {
         root.quaternion.slerp(p.quat, k);

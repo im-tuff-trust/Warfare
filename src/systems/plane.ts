@@ -407,6 +407,7 @@ export class Plane implements Damageable {
 
   update(dt: number, intent: PlaneIntent) {
     const st = this.state;
+    if (this.alive) this.model.setControls(intent.pitch, intent.roll, intent.yaw, st.flaps);
     if (!this.alive) {
       // Wreck: falls until it hits the ground, then burns.
       if (!st.onGround) {

@@ -76,6 +76,7 @@ export class Boat implements Damageable {
   private torpCooldown = 0;
   private chargeCooldown = 0;
   private wakeT = 0;
+  private smokeT = Math.random() * 0.5;
   private pitch = 0;
   private roll = 0;
   private body: RAPIER.RigidBody;
@@ -351,6 +352,15 @@ export class Boat implements Damageable {
       this.effects.wake(stern, Math.min(3, 1 + this.def.beamM / 4));
     }
 
+    // Funnel smoke under way (destroyers), thicker when she's pushed hard.
+    if (this.model.funnelTops.length && this.alive && !this.submerged) {
+      this.smokeT -= dt * (0.4 + fast * 1.6);
+      if (this.smokeT <= 0) {
+        this.smokeT = 0.5;
+        for (const top of this.model.funnelTops) this.effects.exhaust(this.model.body.localToWorld(top.clone()), 0.8 + fast * 0.6);
+      }
+    }
+
     this.weapons(dt, i);
     this.sync(dt);
     for (const s of this.aboard()) s.carryTo(new THREE.Vector3(this.pos.x, Math.max(0.3, this.sinkY + this.def.freeboardM), this.pos.z), this.yaw);
@@ -459,7 +469,9 @@ export class Boat implements Damageable {
     this.model.setPeriscope(this.isSub && this.submerged && !this.deep);
     this.model.setCrewVisible(this.alive && !this.submerged);
     if (this.def.kind === "landing") this.model.setTroops(this.alive ? this.passengers.length : 0);
-    void dt;
+    r.updateMatrixWorld();
+    const top = (this.def.maxSpeedKmh * (this.isSub ? BALANCE.naval.subSpeedMult : 1)) / 3.6;
+    this.model.animate(dt, this.speed / Math.max(0.1, top), !this.submerged, this.alive);
     this.body.setNextKinematicTranslation({ x: this.pos.x, y, z: this.pos.z });
     this.body.setNextKinematicRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, this.yaw, roll, "YXZ")));
   }

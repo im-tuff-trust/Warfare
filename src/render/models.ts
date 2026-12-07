@@ -20,6 +20,7 @@ import {
   nationLook,
   skinTone,
   torsoGeometry,
+  type Outfit,
   type WeaponMesh,
 } from "./soldierParts";
 
@@ -145,12 +146,12 @@ export class SoldierModel {
   private readonly nationId: NationId;
   private scoped = false;
 
-  constructor(nation: NationDef, opts: { highlight?: number; seed?: number; role?: string } = {}) {
+  constructor(nation: NationDef, opts: { highlight?: number; seed?: number; role?: string; outfit?: Partial<Outfit> } = {}) {
     this.nationId = nation.id;
     const look = nationLook(nation);
     const seed = opts.seed ?? seedCounter++;
     // Role outfit: crew coveralls, pilot's flying kit, recon smock, MG gunner's belts…
-    const fit = roleOutfit(opts.role ?? "regular", nation.id);
+    const fit = { ...roleOutfit(opts.role ?? "regular", nation.id), ...opts.outfit };
     // Cloth: a woven texture and creases (normal map) under the uniform colour; the pilot's
     // leather jacket is smoother.
     const cloth = clothTextures();
@@ -477,7 +478,8 @@ export class SoldierModel {
 
   // ── Animation ─────────────────────────────────────────────────────────
 
-  private pose(dt: number) {
+  /** Pose for this frame (also used once to bake a static figure). */
+  pose(dt: number) {
     const a = this.anim;
     this.crouchT = damp(this.crouchT, this.stance === "crouch" && !this.dead ? 1 : 0, 8, dt);
     this.proneT = damp(this.proneT, this.stance === "prone" && !this.dead ? 1 : 0, 5, dt);
@@ -909,4 +911,67 @@ function leafMat(c: number): THREE.MeshStandardMaterial {
   let m = leafMats.get(c);
   if (!m) leafMats.set(c, (m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, side: THREE.DoubleSide })));
   return m;
+}
+
+
+// ── Baked figures ───────────────────────────────────────────────────────────
+
+const bakedCache = new Map<string, THREE.BufferGeometry>();
+let bakedMat: THREE.MeshStandardMaterial | null = null;
+
+/** The one material every baked figure shares (its colours are in the geometry). */
+export function bakedFigureMaterial(): THREE.MeshStandardMaterial {
+  return (bakedMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+}
+
+/**
+ * A full soldier model posed once and baked into a single vertex-coloured geometry (feet at
+ * y = 0, facing -Z): the crews and embarked troops on boats (user request: realistic soldiers
+ * rather than peg figures), one draw call each.
+ *  - sailor: navy blue, steel helmet at action stations, no webbing, arms at his sides.
+ *  - troop: the nation's infantryman in full kit, rifle held at the ready.
+ */
+export function bakedFigure(nation: NationDef, kind: "sailor" | "troop", seed = 0): THREE.BufferGeometry {
+  const key = `${nation.id}.${kind}.${seed % 4}`;
+  const hit = bakedCache.get(key);
+  if (hit) return hit;
+  const navy = 0x262f45;
+  const m = new SoldierModel(nation, {
+    seed,
+    role: "regular",
+    outfit: kind === "sailor" ? { top: navy, legs: navy, web: false, pack: false, kit: [], headColor: 0x4a4f52 } : undefined,
+  });
+  if (kind === "troop") m.setWeaponClass("rifle");
+  m.anim.grounded = true;
+  for (let i = 0; i < 30; i++) m.pose(0.1);
+  m.root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(m.root.matrixWorld).invert();
+  const parts: THREE.BufferGeometry[] = [];
+  const mtx = new THREE.Matrix4();
+  m.root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible) return;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    let g = mesh.geometry.clone();
+    if (g.index) g = g.toNonIndexed();
+    for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal" && name !== "color") g.deleteAttribute(name);
+    const n = g.getAttribute("position").count;
+    const base = mat.color ?? new THREE.Color(1, 1, 1);
+    const src = g.getAttribute("color");
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const k = src && mat.vertexColors ? [src.getX(i), src.getY(i), src.getZ(i)] : [1, 1, 1];
+      col[i * 3] = base.r * k[0];
+      col[i * 3 + 1] = base.g * k[1];
+      col[i * 3 + 2] = base.b * k[2];
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    g.applyMatrix4(mtx.multiplyMatrices(inv, mesh.matrixWorld));
+    parts.push(g);
+  });
+  m.dispose();
+  const out = mergeGeometries(parts)!;
+  out.computeBoundingSphere();
+  bakedCache.set(key, out);
+  return out;
 }
