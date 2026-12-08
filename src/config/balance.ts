@@ -488,6 +488,21 @@ export const BALANCE = {
     startBackM: 1800,
   },
   /** The general's shouted orders (HUD banner at the top). */
+  /** Photo mode: free-camera speed, zoom limits, and how far from you it may wander. */
+  photo: {
+    speedMps: 8,
+    fastMult: 5,
+    minFov: 8,
+    maxFov: 100,
+    maxRangeM: 600,
+  },
+  /** Intercepted enemy radio traffic (data/radioVoices.ts). */
+  chatter: {
+    /** A routine line about this often; events (a point lost, shelling) prompt one sooner. */
+    everySec: 55,
+    minGapSec: 12,
+    showSec: 6,
+  },
   /** Campaign carry-over (systems/campaign.ts). */
   campaign: {
     /** Your squad, you included: never more than the full six, never fewer than two. */

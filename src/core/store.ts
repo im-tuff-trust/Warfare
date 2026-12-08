@@ -535,6 +535,12 @@ interface GameStore {
   setBattleResult: (r: { won: boolean; reason: string } | null) => void;
   /** The friendly general's latest shouted order (banner at the top of the screen). */
   generalOrder: ShoutedOrder | null;
+  /** Photo mode: HUD hidden, battle frozen. */
+  photoMode: boolean;
+  setPhotoMode: (v: boolean) => void;
+  /** The latest intercepted enemy radio line. */
+  chatter: { id: number; nation: NationId; said: string; means: string } | null;
+  setChatter: (c: { id: number; nation: NationId; said: string; means: string } | null) => void;
   /** A mission's status line (airfield waves, the escort's bombers). */
   mission: string | null;
   setMission: (m: string | null) => void;
@@ -659,6 +665,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   generalOrder: null,
   support: null,
   mission: null,
+  chatter: null,
+  photoMode: false,
+  setPhotoMode: (photoMode) => set({ photoMode }),
+  setChatter: (chatter) => set({ chatter }),
   setMission: (mission) => {
     if (get().mission !== mission) set({ mission });
   },

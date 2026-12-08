@@ -3,7 +3,7 @@ import { BattleBar } from "./BattleBar";
 import { Minimap } from "./Minimap";
 import { TankHud } from "./TankHud";
 import { PlaneHud } from "./PlaneHud";
-import { GeneralShout } from "./GeneralShout";
+import { EnemyChatter, GeneralShout } from "./GeneralShout";
 
 function Crosshair({ spreadDeg, aiming }: { spreadDeg: number; aiming: boolean }) {
   // Convert spread cone angle to an approximate pixel gap at the current vertical FOV.
@@ -199,6 +199,7 @@ export function Hud() {
         </div>
       ))}
       <GeneralShout />
+      <EnemyChatter />
       {hud.mode === "plane" ? <PlaneHud /> : hud.mode === "tank" ? <TankHud /> : hud.scoped ? (
         <div className="scope">
           <ScopeReticle />

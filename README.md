@@ -180,6 +180,7 @@ Weapon stats (per entry): damage, rate of fire, magazine size, reload time, effe
 | Reload | `R` |
 | Grenade / smoke | `G` / `T` |
 | Radio: choose / call fire support | `J` / `K` |
+| Photo mode (save a picture with `Enter`) | `O` |
 | Take a fallen soldier's weapon | `E` (standing over the body) |
 | Walk around inside your vehicle | `I` |
 | Switch weapon | `Mouse wheel` |
@@ -575,6 +576,36 @@ Each headquarters tent has:
 - two staff officers at the map table;
 - a radioman crouched at his set;
 - a runner who carries messages to the nearest point his side holds and comes back (`BALANCE.hqLife`).
+
+### Radio voices and enemy chatter
+
+The general's orders are spoken in a voice of his nation's language and accent where the browser has one: American or British English, French, German or Russian (`src/data/radioVoices.ts`, `src/audio/voice.ts`). Otherwise the browser's default voice reads them.
+
+Our sets also pick up the enemy's radio. A red-edged line appears under the general's banner, in their language with a translation, spoken more quietly in their voice. They talk about:
+- our artillery or bombers landing on them;
+- falling back when they lose a point;
+- our tanks hitting theirs;
+- their wounded;
+- running short of reinforcements;
+- otherwise, routine contact reports every minute or so.
+
+There are never two lines within 12 s (`src/systems/chatter.ts`, `BALANCE.chatter`). An English-speaking enemy talks in English.
+
+### Photo mode
+
+Press `O` to freeze the battle, hide the HUD and take a free camera.
+
+| Key | Action |
+|---|---|
+| `WASD` | fly (`Shift` is faster) |
+| `Space` / `C` | up / down |
+| Mouse | look |
+| Wheel or `+` / `-` | zoom (8°–100° field of view) |
+| `Q` / `E` | roll |
+| `Enter` | save the frame as a PNG |
+| `O` | back to the battle |
+
+The camera stays above ground and within 600 m of your soldier (`BALANCE.photo`).
 
 ### Weather and time of day
 

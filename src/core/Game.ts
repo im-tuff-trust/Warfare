@@ -43,6 +43,8 @@ import { GeneralOrders } from "../systems/generalOrders";
 import { FireSupport, SUPPORT_NAMES } from "../systems/support";
 import { Atmosphere } from "../render/weather";
 import { Buildings } from "../systems/buildings";
+import { EnemyRadio } from "../systems/chatter";
+import type { ChatterKind } from "../data/radioVoices";
 import { AirfieldDefense, EscortMission, type GameMode } from "../systems/missions";
 import { applyBattle, currentStage, loadCampaign, newCampaign, saveCampaign, ticketFraction, type CampaignState } from "../systems/campaign";
 import { CAMPAIGN } from "../data/campaign";
@@ -617,6 +619,7 @@ export class Game {
       if (mine || e.attackerId === this.player.id) {
         const r = e.result;
         if (r.killed) this.stats.vehicleKills++;
+        this.chatterEvents.push("armour");
         const ko = r.knockedOut ?? [];
         const text = r.killed
           ? "TARGET DESTROYED"
@@ -883,6 +886,7 @@ export class Game {
     SoldierModel.detachLod();
     this.atmosphere?.dispose();
     useGameStore.getState().setMission(null);
+    useGameStore.getState().setPhotoMode(false);
     useGameStore.getState().setSupport(null);
     this.glints?.dispose();
     this.aircraftMarkers?.dispose();
@@ -991,6 +995,15 @@ export class Game {
     // Mouse look runs per rendered frame for responsiveness. While a radial wheel is open the
     // mouse moves the wheel selection instead of the camera.
     const { dx, dy } = this.input.consumeMouseDelta();
+    // Photo mode: the battle stands still while you fly the camera round it.
+    if (!paused && this.input.pressedThisFrame("photo")) this.togglePhoto();
+    if (this.photo) {
+      if (!paused) this.photoFrame(dt, dx, dy);
+      this.drawPhoto();
+      this.input.endTick();
+      this.input.endFrame();
+      return;
+    }
     if (!paused) {
       if (this.wheel) this.moveWheel(dx, dy);
       else if (this.walk.active) this.walk.look(dx, dy, store.settings.mouseSensitivity, store.settings.invertY);
@@ -1022,6 +1035,77 @@ export class Game {
     this.render(dt);
     this.input.endFrame();
   };
+
+  // ── Photo mode ─────────────────────────────────────────────────────────
+
+  private photo: { pos: THREE.Vector3; yaw: number; pitch: number; roll: number; fov: number; fovBefore: number } | null = null;
+
+  private togglePhoto() {
+    const st = useGameStore.getState();
+    if (this.photo) {
+      this.camera.fov = this.photo.fovBefore;
+      this.camera.rotation.z = 0;
+      this.camera.updateProjectionMatrix();
+      this.photo = null;
+      st.setPhotoMode(false);
+      return;
+    }
+    const e = new THREE.Euler().setFromQuaternion(this.camera.quaternion, "YXZ");
+    this.photo = { pos: this.camera.getWorldPosition(new THREE.Vector3()), yaw: e.y, pitch: e.x, roll: 0, fov: this.camera.fov, fovBefore: this.camera.fov };
+    st.setPhotoMode(true);
+  }
+
+  /** WASD fly (Shift faster), Space / C up and down, mouse look, wheel or +/- zoom, Q/E roll. */
+  private photoFrame(dt: number, dx: number, dy: number) {
+    const P = BALANCE.photo;
+    const ph = this.photo!;
+    const inp = this.input;
+    const sens = useGameStore.getState().settings.mouseSensitivity;
+    ph.yaw -= dx * 0.0022 * sens * (ph.fov / 70);
+    ph.pitch = THREE.MathUtils.clamp(ph.pitch - dy * 0.0022 * sens * (ph.fov / 70), -1.5, 1.5);
+    const zoom = inp.wheelSteps() + (inp.isDown("zoomIn") ? -dt * 6 : 0) + (inp.isDown("zoomOut") ? dt * 6 : 0);
+    ph.fov = THREE.MathUtils.clamp(ph.fov * Math.pow(1.08, zoom), P.minFov, P.maxFov);
+    if (inp.isDown("orderWheel")) ph.roll += dt * 0.6;
+    if (inp.isDown("interact")) ph.roll -= dt * 0.6;
+    const speed = P.speedMps * (inp.isDown("sprint") ? P.fastMult : 1);
+    const fwd = new THREE.Vector3(-Math.sin(ph.yaw) * Math.cos(ph.pitch), Math.sin(ph.pitch), -Math.cos(ph.yaw) * Math.cos(ph.pitch));
+    const right = new THREE.Vector3(Math.cos(ph.yaw), 0, -Math.sin(ph.yaw));
+    const mz = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
+    const mx = (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
+    const my = (inp.isDown("jump") ? 1 : 0) - (inp.isDown("crouch") ? 1 : 0);
+    ph.pos.addScaledVector(fwd, mz * speed * dt).addScaledVector(right, mx * speed * dt);
+    ph.pos.y += my * speed * dt;
+    // Never under the ground, nor too far from the player.
+    ph.pos.y = Math.max(ph.pos.y, this.world.terrainHeight(ph.pos.x, ph.pos.z) + 0.3);
+    const home = this.player.position;
+    const off = ph.pos.clone().sub(home);
+    if (off.length() > P.maxRangeM) ph.pos.copy(home).addScaledVector(off.normalize(), P.maxRangeM);
+    if (inp.pressedThisFrame("photoShot")) this.savePhoto = true;
+  }
+
+  private savePhoto = false;
+  private drawPhoto() {
+    const ph = this.photo!;
+    this.camera.position.copy(ph.pos);
+    this.camera.rotation.set(ph.pitch, ph.yaw, ph.roll, "YXZ");
+    if (this.camera.fov !== ph.fov) {
+      this.camera.fov = ph.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.updateMatrixWorld();
+    if (this.composer) this.composer.render(0);
+    else this.renderer.render(this.world.scene, this.camera);
+    if (this.savePhoto) {
+      this.savePhoto = false;
+      // Straight after drawing, while the frame is still in the buffer.
+      const url = this.renderer.domElement.toDataURL("image/png");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `combined-arms-44-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.png`;
+      a.click();
+      useGameStore.getState().pushFeed("Photo saved");
+    }
+  }
 
   // ── Squad command input (frame-level) ──────────────────────────────────
 
@@ -1619,6 +1703,7 @@ export class Game {
     this.mp?.battleEvent(e);
     const st = useGameStore.getState();
     if (e.kind === "captured") st.pushFeed(`${e.team === 0 ? "We captured" : "The enemy captured"} ${e.point.id} · ${e.point.name}`);
+    if ((e.kind === "captured" && e.team === 0) || (e.kind === "neutralised" && e.from === 1)) this.chatterEvents.push("retreat");
     else if (e.kind === "neutralised") st.pushFeed(`${e.point.id} · ${e.point.name} ${e.from === 0 ? "lost — the enemy is taking it" : "neutralised"}`);
     else if (e.kind === "tickets-low") st.pushFeed(e.team === 0 ? "Our reinforcements are running low!" : "The enemy is running short of reinforcements");
   }
@@ -1758,11 +1843,32 @@ export class Game {
       const what = kind === "artillery" ? "Fire mission" : kind === "smoke" ? "Smoke mission" : "Bombers are on their way";
       st.setGeneralOrder(this.orders.say(`${what} at grid ${grid} — ${kind === "airstrike" ? "keep your heads down" : `shot, ${Math.round(r.eta)} seconds`}!`));
       st.pushFeed(`Radio: ${SUPPORT_NAMES[kind]} called at ${grid} (${this.support.left[kind]} left)`);
+      window.setTimeout(() => this.chatterEvents.push(kind === "airstrike" ? "air" : "artillery"), BALANCE.support.delaySec * 1000);
     } else {
       const why = { "none-left": `No more ${SUPPORT_NAMES[kind].toLowerCase()} available`, "no-hq": "HQ isn't answering — the general is dead", "too-far": "Out of range — too far from your position", "danger-close": "Negative — danger close, our men are there", unavailable: "Nothing available to send" }[r.reason];
       if (r.reason !== "no-hq") st.setGeneralOrder(this.orders.say(why + "!"));
       st.pushFeed(`Radio: ${why}`);
     }
+  }
+
+  /** Enemy radio traffic we pick up (systems/chatter.ts), and what prompted it since last time. */
+  private enemyRadio: EnemyRadio | null = null;
+  private chatterEvents: ChatterKind[] = [];
+  private lastEnemyDowned = 0;
+  private updateChatter() {
+    const st = useGameStore.getState();
+    this.enemyRadio ??= new EnemyRadio(this.enemyNation);
+    const downed = this.hostiles.all().filter((s) => s.downed > 0).length;
+    if (downed > this.lastEnemyDowned) this.chatterEvents.push("wounded");
+    this.lastEnemyDowned = downed;
+    if (this.battle.tickets[1] < BALANCE.battle.startingTickets * 0.3) this.chatterEvents.push("reinforce");
+    const order: ChatterKind[] = ["artillery", "retreat", "armour", "air", "wounded", "reinforce", "contact"];
+    const ev = [...new Set(this.chatterEvents)].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    this.chatterEvents = [];
+    // Only once the fighting has started, and not from a dead HQ's men in silence.
+    if (this.world.time - this.startedAt < 20) return;
+    const line = this.enemyRadio.update(1, ev);
+    if (line) st.setChatter({ id: line.id, nation: this.enemyNation, said: line.said, means: line.means });
   }
 
   /** The general's radio: see systems/generalOrders.ts. */
@@ -1786,6 +1892,7 @@ export class Game {
       ourGeneralAlive: this.command.sides[0].stage === 0,
       enemyGeneralAlive: this.command.sides[1].stage === 0,
     });
+    this.updateChatter();
     if (o) {
       st.setGeneralOrder(o);
       this.command.sides[0].commander?.model.shout(3);

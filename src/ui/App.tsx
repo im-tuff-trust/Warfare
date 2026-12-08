@@ -203,6 +203,7 @@ export function App() {
   }, []);
 
   const result = useGameStore((s) => s.battleResult);
+  const photoMode = useGameStore((s) => s.photoMode);
   const report = useGameStore((s) => s.report);
   useEffect(() => {
     if (result && document.pointerLockElement) document.exitPointerLock();
@@ -262,7 +263,11 @@ export function App() {
 
   return (
     <>
-      <Hud />
+      {photoMode ? (
+        <div className="photo-hint">PHOTO MODE · WASD fly · Shift faster · Space / C up, down · mouse look · wheel zoom · Q / E roll · Enter save · O exit</div>
+      ) : (
+        <Hud />
+      )}
       {paused && hangarOpen && (
         <div className="pause hangar-overlay">
           <div className="pause-box wide" onClick={(e) => e.stopPropagation()}>
