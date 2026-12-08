@@ -34,7 +34,13 @@ export function PlaneHud() {
       {p.leadScreen && <div className="air-lead" style={{ left: `${p.leadScreen.x * 100}%`, top: `${p.leadScreen.y * 100}%` }} />}
       {p.noseScreen && <div className="air-nose" style={{ left: `${p.noseScreen.x * 100}%`, top: `${p.noseScreen.y * 100}%` }}>+</div>}
       {p.station && <div className="turret-cross">+</div>}
-      {p.station && <div className="air-station">{p.station.toUpperCase()} · LMB fire · mouse aim · autopilot holding course</div>}
+      {p.station && (
+        <div className="air-station">
+          {p.station === "Bombsight"
+            ? `BOMBSIGHT · ${Math.round(p.altitudeM)} m · ${Math.round(p.speedKmh)} km/h · A/D steer onto the target · hold Space when it meets the cross · ${p.bombs.length} bombs`
+            : `${p.station.toUpperCase()} · LMB fire · mouse aim · autopilot holding course`}
+        </div>
+      )}
       {p.stall && <div className="air-warn">STALL</div>}
       {p.lost && <div className="air-warn lost">PLANE LOST — HOLD B TO BAIL OUT</div>}
       {p.bail > 0 && (

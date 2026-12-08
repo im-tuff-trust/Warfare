@@ -18,6 +18,8 @@ type Mode = "patrol" | "intercept" | "approach" | "dive" | "egress";
  */
 export class PlaneBrain {
   mode: Mode = "patrol";
+  /** Escorting a formation: stay with it (no ground-attack runs). */
+  escort = false;
   private target: Damageable | null = null;
   private lastTargetPos = new THREE.Vector3();
   private targetVel = new THREE.Vector3();
@@ -138,7 +140,7 @@ export class PlaneBrain {
     switch (this.mode) {
       case "patrol": {
         this.nextRunIn -= dt;
-        if (this.nextRunIn <= 0) {
+        if (this.nextRunIn <= 0 && !this.escort) {
           const g = this.pickGround();
           if (g) {
             this.setTarget(g);
@@ -218,7 +220,7 @@ export class PlaneBrain {
         // Climb away along the current heading.
         this.egressFor -= dt;
         const flat = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
-        aim = pos.clone().addScaledVector(flat, 400).setY(Math.max(pos.y + 150, P.attackAltM));
+        aim = pos.clone().addScaledVector(flat, 400).setY(Math.min(Math.max(pos.y + 150, P.attackAltM), Math.max(P.attackAltM, this.patrol.centre.y + 250)));
         if (this.egressFor <= 0) {
           this.mode = "patrol";
           this.target = null;

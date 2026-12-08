@@ -1,6 +1,9 @@
 import { PlaneBrain } from "../ai/planeAI";
 import * as THREE from "three";
 import { dressAirfield } from "../render/airfield";
+import { Bailouts } from "../render/bailouts";
+import { HeavyFlak } from "../systems/heavyFlak";
+import { BomberRaids } from "../ai/bomberRaid";
 import { BALANCE } from "../config/balance";
 import type { NationId } from "../data/nations";
 import { planesOf, type PlaneDef } from "../data/planes";
@@ -111,6 +114,52 @@ export class AirController {
     readonly airstrip: AirstripData | undefined,
   ) {
     if (airstrip) this.drawAirstrip(airstrip);
+    this.flak = new HeavyFlak(world, effects);
+    this.bailouts = new Bailouts(world.scene);
+  }
+
+  /** Heavy flak round the bases, crews bailing out of stricken bombers, and the bomber raids. */
+  readonly flak: HeavyFlak;
+  readonly bailouts: Bailouts;
+  raids: BomberRaids | null = null;
+  /** Raid news for the feed ("bombers inbound"). */
+  onRaidNews?: (text: string, ours: boolean) => void;
+  private bailedOut = new WeakSet<Plane>();
+
+  /** A multi-crew aircraft is going down: its crew (all but the player) jump. */
+  bailCrew(p: Plane) {
+    if (this.bailedOut.has(p) || (p.def.crew ?? 1) < 2) return;
+    this.bailedOut.add(p);
+    const n = (p.def.crew ?? 1) - (p.occupant ? 1 : 0);
+    this.bailouts.bail(p.nation, n, p.state.pos.clone(), p.velocity.clone());
+  }
+
+  /** Start the bomber raids (both sides), once the nations are known. */
+  startRaids(friendly: NationId, enemy: NationId) {
+    this.raids = new BomberRaids(
+      this.world,
+      this.combat,
+      this.effects,
+      [friendly, enemy],
+      (team) =>
+        this.dumps
+          .filter((d) => d.team !== team && d.isAlive())
+          .map((d) => d.centre(new THREE.Vector3()))
+          .sort(() => Math.random() - 0.5),
+      (team) => {
+        const b = this.bases.find((x) => x.team === team);
+        return b ? new THREE.Vector3(b.runway.x, 0, b.runway.z) : new THREE.Vector3(0, 0, team === 0 ? 2000 : -2000);
+      },
+      {
+        onShotDown: (p, by, cause) => {
+          this.bailCrew(p);
+          this.onShotDown?.(p, by, cause);
+        },
+        onBail: (p) => this.bailCrew(p),
+        onRaid: (team, def) =>
+          this.onRaidNews?.(team === 0 ? `Our ${def.name}s are going in on the enemy supply dumps — escort fighters with them` : `Enemy ${def.name}s inbound for our supply dumps!`, team === 0),
+      },
+    );
   }
 
   /** The player's plane at the airstrip pad. */
@@ -202,6 +251,13 @@ export class AirController {
     for (const b of bases) {
       this.bases.push(b);
       if (b.team !== 0 && b.pad) this.drawRunway(b.runway, b.pad, b.team);
+      // Heavy flak: a battery off the runway and one among the dumps.
+      this.flak.addBattery(b.team, new THREE.Vector3(b.runway.x - b.runway.width / 2 - 170, 0, b.runway.z));
+      if (b.dumps.length) {
+        const cx = b.dumps.reduce((a, d) => a + d.x, 0) / b.dumps.length;
+        const cz = b.dumps.reduce((a, d) => a + d.z, 0) / b.dumps.length;
+        this.flak.addBattery(b.team, new THREE.Vector3(cx + 60, 0, cz + 60), 3);
+      }
       for (const d of b.dumps) {
         const dump = new SupplyDump(this.world, this.effects, b.team, new THREE.Vector3(d.x, 0, d.z), d.kind);
         dump.onDestroyed = (dd, by) => {
@@ -265,7 +321,10 @@ export class AirController {
   }
 
   private add(plane: Plane, spawn: { pos: THREE.Vector3; yaw: number }, airborne: boolean, orbit?: TargetOrbit) {
-    plane.onDestroyed = (p, by, cause) => this.onShotDown?.(p, by, cause);
+    plane.onDestroyed = (p, by, cause) => {
+      if (!p.state.onGround) this.bailCrew(p);
+      this.onShotDown?.(p, by, cause);
+    };
     plane.onEvent = (p, t) => this.onEvent?.(p, t);
     this.slots.push({ plane, spawn, airborne, orbit, respawnIn: 0 });
   }
@@ -294,8 +353,9 @@ export class AirController {
 
   /** Move to a crew station (null: back to the pilot's seat). */
   setStation(p: Plane, id: string | null) {
-    if (id !== null && !p.turrets.some((t) => t.def.id === id)) return;
-    if (this.station) p.model.setGunnerVisible(this.station, true);
+    if (id !== null && id !== "sight" && !p.turrets.some((t) => t.def.id === id)) return;
+    if (id === "sight" && !p.def.bombBay) return;
+    if (this.station) p.model.setGunnerVisible(this.station === "sight" ? "chin" : this.station, true);
     this.station = id;
     this.camInit = false;
     if (id === null) {
@@ -305,9 +365,15 @@ export class AirController {
       this.aimPitch = this.lookPitch = pitch;
       return;
     }
-    p.model.setGunnerVisible(id, false);
     const { heading } = attitude(p.state.quat);
     if (!p.manned) this.auto = { heading, alt: p.state.pos.y };
+    if (id === "sight") {
+      // The bombardier's seat: his chin guns go quiet while he's on the sight.
+      p.model.setGunnerVisible("chin", false);
+      p.manned = { id: "sight", dir: new THREE.Vector3(0, -1, 0), fire: false };
+      return;
+    }
+    p.model.setGunnerVisible(id, false);
     const t = p.turrets.find((x) => x.def.id === id)!;
     const d = p.turretDir(t, new THREE.Vector3());
     this.aimYaw = Math.atan2(-d.x, -d.z);
@@ -317,7 +383,7 @@ export class AirController {
 
   /** The stations in order: pilot, then each turret. */
   stations(p: Plane): (string | null)[] {
-    return [null, ...p.turrets.map((t) => t.def.id)];
+    return [null, ...p.turrets.map((t) => t.def.id), ...(p.def.bombBay ? ["sight"] : [])];
   }
 
   enter(s: Soldier, p: Plane) {
@@ -365,6 +431,18 @@ export class AirController {
   private buildIntent(p: Plane, scheme: "mouse" | "direct"): PlaneIntent {
     const inp = this.input;
     const i = this.intent;
+    if (this.station === "sight" && p.manned) {
+      // Bombsight: the bombardier steers the autopilot left/right (A/D) onto the target and holds
+      // Space to let the stick go.
+      const steer = (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
+      this.auto.heading -= steer * BALANCE.bomber.sightSteerDegPerSec * (Math.PI / 180) * (1 / 60);
+      const a = this.auto;
+      const target = new THREE.Vector3(-Math.sin(a.heading), 0, -Math.cos(a.heading)).multiplyScalar(BALANCE.bomber.autopilotLeadM).add(p.state.pos);
+      target.y = a.alt;
+      const c = mouseAimControls(p.state.quat, target.sub(p.state.pos));
+      Object.assign(i, emptyPlaneIntent(), { pitch: c.pitch, roll: c.roll, yaw: c.yaw, dropBomb: inp.isDown("jump") });
+      return i;
+    }
     if (this.station && p.manned) {
       // Autopilot: hold the heading and height, throttle as set; the trigger works the turret.
       const a = this.auto;
@@ -463,6 +541,9 @@ export class AirController {
       }
     }
     for (const d of this.dumps) d.update(dt);
+    this.flak.update(dt);
+    this.bailouts.update(dt);
+    this.raids?.update(dt);
     return bailed;
   }
 
@@ -507,6 +588,19 @@ export class AirController {
   updateCamera(dt: number, p: Plane, scheme: "mouse" | "direct") {
     const A = BALANCE.air;
     const st = p.state;
+    if (this.station === "sight") {
+      // Looking down through the bombsight from the nose at where the bombs would land.
+      const eye = p.model.root.localToWorld(new THREE.Vector3(0, -2.2, -p.def.lengthM * 0.3));
+      const hit = p.predictImpact(new THREE.Vector3());
+      const fwd = forwardOf(st.quat);
+      this.camera.position.copy(eye);
+      this.camera.up.copy(fwd);
+      this.camera.lookAt(hit);
+      this.camera.fov += (BALANCE.camera.fovDeg / (this.gunZoom * 1.6) - this.camera.fov) * Math.min(1, dt * 8);
+      this.camera.updateProjectionMatrix();
+      this.camPos.copy(eye);
+      return;
+    }
     if (this.station) {
       // At the gun: the eye just behind the guns, looking where they point, rolling with the plane.
       const t = p.turrets.find((x) => x.def.id === this.station);
@@ -603,8 +697,8 @@ export class AirController {
       ...p.hud(),
       aimScreen: scheme === "mouse" && !this.station ? this.project(aim) : null,
       noseScreen: this.station ? null : this.project(nose),
-      station: this.station ? (p.turrets.find((t) => t.def.id === this.station)?.def.name ?? null) : null,
-      stations: p.turrets.length ? ["Pilot", ...p.turrets.map((t) => t.def.name)] : [],
+      station: this.station === "sight" ? "Bombsight" : this.station ? (p.turrets.find((t) => t.def.id === this.station)?.def.name ?? null) : null,
+      stations: p.turrets.length ? ["Pilot", ...p.turrets.map((t) => t.def.name), ...(p.def.bombBay ? ["Bombsight"] : [])] : [],
       leadScreen: p.spec.gunsight ? this.leadPoint(p) : null,
       homeBearingDeg: -bearing,
       homeDistM: dist,

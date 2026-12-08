@@ -202,10 +202,10 @@ export const PLANES: PlaneDef[] = [
   p({ id: "us_f4u1d", nation: "usa", name: "F4U-1D Corsair", role: "attacker", ...attacker, topSpeedKmh: 670, stallKmh: 140, massKg: 6000, rollRateDeg: 115, pitchRateDeg: 50, climbMps: 16, armorMm: 12, guns: [{ gun: MG.m2, count: 6, ammo: 375 }], defaultItems: ["rockets_4", "rockets_4", "bomb_500"], hardpoints: 5, wingspanM: 12.5, lengthM: 10.2 }),
   p({ id: "us_p40n", nation: "usa", name: "P-40N Warhawk", role: "fighter", ...fighter, topSpeedKmh: 560, stallKmh: 150, massKg: 3900, rollRateDeg: 135, guns: [{ gun: MG.m2, count: 6, ammo: 235 }], defaultItems: ["bomb_250"], hardpoints: 3, wingspanM: 11.4, lengthM: 10.2 }),
   // DESIGN-NOTE: crew trimmed to five (user request): pilot, bombardier on the chin guns, flight
-  // engineer in the top turret, the ball turret gunner and the tail gunner. 50 bombs of 50 kg
-  // (100 lb) in the bay; the real aircraft could carry about 40 of those. Built about 1.2x real
+  // engineer in the top turret, the ball turret gunner and the tail gunner. 50 bombs of 100 kg
+  // (250 lb) in the bay, more than the real aircraft's internal load (by request). Built about 1.2x real
   // size (user request: "it should be big") so it towers over the fighters.
-  p({ id: "us_b17g", nation: "usa", name: "B-17G Flying Fortress", role: "bomber", topSpeedKmh: 460, stallKmh: 150, pitchRateDeg: 15, rollRateDeg: 32, climbMps: 5, massKg: 25000, guns: [], hardpoints: 0, fuelMinutes: 40, armorMm: 10, wingspanM: 38, lengthM: 27.5, fourEngine: true, bombBay: { kg: 50, count: 50 }, turrets: B17_TURRETS, crew: 5 }),
+  p({ id: "us_b17g", nation: "usa", name: "B-17G Flying Fortress", role: "bomber", topSpeedKmh: 460, stallKmh: 150, pitchRateDeg: 15, rollRateDeg: 32, climbMps: 5, massKg: 25000, guns: [], hardpoints: 0, fuelMinutes: 40, armorMm: 10, wingspanM: 38, lengthM: 27.5, fourEngine: true, bombBay: { kg: 100, count: 50 }, turrets: B17_TURRETS, crew: 5 }),
   p({ id: "us_c47", nation: "usa", name: "C-47 Skytrain", role: "transport", ...transport, topSpeedKmh: 360, stallKmh: 110, massKg: 11800 }),
   // Gliders. DESIGN-NOTE: France had no assault glider in service; the Free French get the Waco.
   p({ id: "us_cg4a", nation: "usa", name: "Waco CG-4A", ...glider, topSpeedKmh: 220, stallKmh: 80, massKg: 3400, wingspanM: 25.5, lengthM: 14.7 }),

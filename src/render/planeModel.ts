@@ -148,6 +148,8 @@ export class PlaneModel {
   readonly look: PlaneLook;
   private props: THREE.Object3D[] = [];
   private discs: THREE.Mesh[] = [];
+  /** Engines shot out (multi-engined): their props stand still. */
+  private deadEngines = new Set<number>();
   private gear = new THREE.Group();
   private payload = new THREE.Group();
   private payloadL = new THREE.Group();
@@ -810,6 +812,23 @@ export class PlaneModel {
     return this.bay ? this.bayT : 1;
   }
 
+  /** Engine `i` (wing engines left to right, inner first) shot out: its prop stops (feathered). */
+  setEngineOut(i: number, out: boolean) {
+    if (out) this.deadEngines.add(i);
+    else this.deadEngines.delete(i);
+  }
+
+  /** Where engine `i`'s prop is (local), for its smoke. */
+  enginePos(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const p = this.props[i];
+    return p ? out.copy(p.position).applyMatrix4(p.parent && p.parent !== this.root ? p.parent.matrix : new THREE.Matrix4()) : out.set(0, 0, -this.def.lengthM / 2);
+  }
+
+  /** How many engines with props the model has. */
+  engineCount(): number {
+    return this.props.length;
+  }
+
   /** Show or hide the crewman at a gun (the player takes his place). */
   setGunnerVisible(id: string, on: boolean) {
     const g = this.gunners.get(id);
@@ -933,8 +952,10 @@ export class PlaneModel {
 
   update(dt: number, throttle: number, engineOn: boolean, gearDown: boolean, wingL: boolean, wingR: boolean) {
     const spin = engineOn ? 8 + throttle * 50 : 0.5;
-    for (const p of this.props) p.rotation.z += dt * spin;
-    for (const d of this.discs) (d.material as THREE.MeshBasicMaterial).opacity = engineOn ? 0.06 + throttle * 0.1 : 0;
+    this.props.forEach((p, i) => {
+      if (!this.deadEngines.has(i)) p.rotation.z += dt * spin;
+    });
+    this.discs.forEach((d, i) => ((d.material as THREE.MeshBasicMaterial).opacity = engineOn && !this.deadEngines.has(i) ? 0.06 + throttle * 0.1 : 0));
     // Gear folds up into the wing (and back down) over about a second and a half.
     this.gearT = THREE.MathUtils.clamp(this.gearT + (gearDown ? dt : -dt) / 1.4, 0, 1);
     const gt = this.gearT * this.gearT * (3 - 2 * this.gearT);

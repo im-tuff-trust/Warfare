@@ -521,6 +521,8 @@ export class Game {
       if (!ours && (by === this.player.id || by === this.playerPlane?.id)) this.stats.kills++;
     };
     this.air.dressAirfields(sel.nation, enemy.id);
+    this.air.startRaids(sel.nation, enemy.id);
+    this.air.onRaidNews = (text) => useGameStore.getState().pushFeed(text);
     this.air.addTargets(enemy.id, map.targetPlanes ?? []);
     this.air.addFriendlies(sel.nation, map.friendlyPlanes ?? (map.targetPlanes ?? []).map((o) => ({ centre: [o.centre[0], o.centre[1] - 40, o.centre[2] + 300] as [number, number, number], radius: o.radius })));
     this.air.onEvent = (pl, text) => {
@@ -996,7 +998,7 @@ export class Game {
         useGameStore.getState().setHangarOpen(true);
         document.exitPointerLock();
       }
-      // Bomber crew stations: 1 pilot, 2–5 the turrets; V steps to the next one.
+      // Bomber crew stations: 1 pilot, 2–5 the turrets, 6 the bombsight; V steps to the next one.
       const bomber = plane;
       if (bomber.turrets.length) {
         const list = this.air.stations(bomber);
@@ -1008,7 +1010,13 @@ export class Game {
         if (next !== null && list[next] !== this.air.station) {
           this.air.setStation(bomber, list[next]);
           const t = bomber.turrets.find((x) => x.def.id === list[next!]);
-          useGameStore.getState().pushFeed(t ? `${t.def.name}: mouse aims, LMB fires — the bomber holds course. 1 back to the controls` : "Back at the controls");
+          useGameStore.getState().pushFeed(
+            list[next!] === "sight"
+              ? "Bombsight: A/D steer onto the target, hold Space as it meets the cross, wheel zooms. 1 back to the controls"
+              : t
+                ? `${t.def.name}: mouse aims, LMB fires — the bomber holds course. 1 back to the controls`
+                : "Back at the controls",
+          );
         }
       }
       return;

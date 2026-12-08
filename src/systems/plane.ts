@@ -192,6 +192,13 @@ export class Plane implements Damageable {
   private burnTimer = 0;
   private wreckLeft = 0;
   private mods: FlightMods;
+  /**
+   * Multi-engined aircraft (user request: engine-by-engine damage): each engine's health (0..1).
+   * One out costs its share of the power and pulls the nose towards that side; its prop stops and
+   * it trails smoke. Single-engined planes keep the one "engine" component.
+   */
+  engines: number[] = [];
+  private engineSmoke = 0;
 
   constructor(
     private world: World,
@@ -227,6 +234,7 @@ export class Plane implements Damageable {
     if (def.role === "glider") this.state.gearDown = true;
     this.health = this.fullHealth();
     this.rearm();
+    this.engines = new Array(def.fourEngine ? 4 : def.twinEngine ? 2 : 0).fill(1);
     this.mods = this.computeMods();
 
     this.model = new PlaneModel(def, this.nation, this.spec.visuals, paint);
@@ -322,6 +330,8 @@ export class Plane implements Damageable {
 
   applyComponentHit(component: string, damage: number, attackerId: number, penetrationMm: number): boolean {
     if (!this.alive) return false;
+    // Big airframes soak up more: a heavy bomber takes a fraction of what a fighter would.
+    damage *= Math.min(1, Math.sqrt(BALANCE.air.toughRefKg / this.def.massKg));
     this.damage(component as PlaneComponent, damage, attackerId, penetrationMm);
     // Rounds into the nose or the fuselage tank can carry on into the cockpit.
     if ((component === "engine" || component === "fuel") && Math.random() < BALANCE.air.pilotPassChance) this.damage("pilot", damage * 0.7, attackerId, penetrationMm * 0.6);
@@ -331,9 +341,37 @@ export class Plane implements Damageable {
     return !this.alive;
   }
 
+  /** A hit on one of several engines (`side` -1 left, 1 right, 0 either). */
+  private damageEngine(side: number, dmg: number) {
+    const n = this.engines.length;
+    const half = n / 2;
+    const pool = [...Array(n).keys()].filter((i) => (side < 0 ? i < half : side > 0 ? i >= half : true) && this.engines[i] > 0);
+    if (!pool.length) return;
+    const i = pool[Math.floor(Math.random() * pool.length)];
+    const before = this.engines[i];
+    this.engines[i] = Math.max(0, before - dmg / BALANCE.air.componentHealth);
+    if (before > 0 && this.engines[i] <= 0) {
+      this.model.setEngineOut(i, true);
+      this.onEvent?.(this, `Engine ${i + 1} out`);
+    }
+    // The airframe's engine health is the average (HUD silhouette, fire); all dead: no engines.
+    this.health.engine = (this.engines.reduce((a, e) => a + e, 0) / n) * BALANCE.air.componentHealth;
+    if (this.engines.every((e) => e <= 0)) this.state.engineOn = false;
+    this.mods = this.computeMods();
+  }
+
   private damage(c: PlaneComponent, dmg: number, attackerId: number, penetrationMm: number) {
     const A = BALANCE.air;
     if (!(c in this.health)) return;
+    // Multi-engined: engine hits (and some wing hits) land on a particular engine.
+    if (this.engines.length > 1 && (c === "engine" || ((c === "wingL" || c === "wingR") && Math.random() < A.wingHitsEngine))) {
+      this.lastAttacker = attackerId;
+      this.damageEngine(c === "wingL" ? -1 : c === "wingR" ? 1 : 0, dmg);
+      if (c === "engine") {
+        if (Math.random() < A.engineFireChance * 0.5) this.ignite();
+        return;
+      }
+    }
     this.lastAttacker = attackerId;
     // Armour protects the pilot and engine from rounds that don't get through it.
     const armour = c === "pilot" ? this.spec.pilotArmorMm : c === "engine" ? this.spec.engineArmorMm : 0;
@@ -402,14 +440,21 @@ export class Plane implements Damageable {
     const wl = h("wingL");
     const wr = h("wingR");
     const engine = h("engine");
+    // Several engines: each counts for its share, a damaged one runs rough, a dead one gives nothing.
+    const one = (e: number) => (e <= 0 ? 0 : e < A.engineLeakBelow ? 0.55 + 0.45 * e : 1);
+    const multi = this.engines.length > 1;
+    const power = multi ? this.engines.reduce((a, e) => a + one(e), 0) / this.engines.length : one(engine);
+    const half = this.engines.length / 2;
+    const asym = multi ? (this.engines.slice(half).reduce((a, e) => a + one(e), 0) - this.engines.slice(0, half).reduce((a, e) => a + one(e), 0)) / this.engines.length : 0;
     return {
-      enginePower: engine <= 0 ? 0 : engine < A.engineLeakBelow ? 0.55 + 0.45 * engine : 1,
+      enginePower: power,
       liftMult: 0.55 + 0.45 * Math.min(wl, wr),
       pitchMult: 0.35 + 0.65 * h("tail"),
       yawMult: 0.35 + 0.65 * h("tail"),
       rollMult: 1,
       // The weaker wing drops.
-      rollBias: this.lost ? (wl < wr ? -0.9 : 0.9) : (wr - wl) * 0.35,
+      // Engines out on one side swing the nose (and drop the wing) towards it.
+      rollBias: this.lost ? (wl < wr ? -0.9 : 0.9) : (wr - wl) * 0.35 + asym * BALANCE.air.engineOutRoll,
       dragAdd: this.payloadWeight * A.payloadDragPerKg + (2 - wl - wr) * 0.25,
       weightAdd: this.payloadWeight / this.def.massKg,
       fuelLeak: h("fuel") < 0.7 ? A.fuelLeakPerSec * (1 - h("fuel")) : 0,
@@ -506,8 +551,23 @@ export class Plane implements Damageable {
     if (piloted && !this.lost) this.updateWeapons(dt, intent);
     if (this.turrets.length) this.updateTurrets(dt);
     this.updateFire(dt);
+    this.smokeDeadEngines(dt);
     if (this.occupant) this.occupant.carryTo(st.pos, attitude(st.quat).heading);
     this.syncModel(dt);
+  }
+
+  /** Dead or damaged engines trail smoke from their nacelles. */
+  private smokeDeadEngines(dt: number) {
+    if (this.engines.length < 2) return;
+    this.engineSmoke -= dt;
+    if (this.engineSmoke > 0) return;
+    this.engineSmoke = 0.12;
+    const p = new THREE.Vector3();
+    this.engines.forEach((e, i) => {
+      if (e >= BALANCE.air.engineLeakBelow) return;
+      this.model.enginePos(i, p);
+      this.effects.exhaust(this.model.root.localToWorld(p), e <= 0 ? 2.2 : 1.2);
+    });
   }
 
   /**
@@ -558,7 +618,8 @@ export class Plane implements Damageable {
     if (!this.onFire) return;
     const A = BALANCE.air;
     this.fireLeft -= dt;
-    this.health.engine = Math.max(0, this.health.engine - A.fireEngineDps * dt);
+    if (this.engines.length > 1) this.damageEngine(0, A.fireEngineDps * dt);
+    else this.health.engine = Math.max(0, this.health.engine - A.fireEngineDps * dt);
     if (this.health.engine <= 0) this.state.engineOn = false;
     this.burnTimer -= dt;
     if (this.burnTimer <= 0) {
@@ -645,6 +706,8 @@ export class Plane implements Damageable {
     for (const t of this.turrets) {
       this.model.turretMount(t.def.id, mount);
       const origin = this.model.root.localToWorld(mount.clone());
+      // The bombardier on the sight leaves the chin guns unmanned.
+      if (this.manned?.id === "sight" && t.def.id === "chin") continue;
       if (this.manned?.id === t.def.id) {
         this.mannedTurret(t, dt, origin, inv);
         continue;
@@ -736,6 +799,15 @@ export class Plane implements Damageable {
     }
   }
 
+  /** Where a bomb let go now would land (flat ground, no drag): the bombsight's aiming point. */
+  predictImpact(out: THREE.Vector3): THREE.Vector3 {
+    const g = -BALANCE.physics.gravity;
+    const v = this.velocity;
+    const h = Math.max(0, this.state.pos.y);
+    const t = (v.y + Math.sqrt(Math.max(0, v.y * v.y + 2 * g * h))) / g;
+    return out.set(this.state.pos.x + v.x * t, 0, this.state.pos.z + v.z * t);
+  }
+
   /** Where a turret's guns point now (world). */
   turretDir(t: TurretState, out: THREE.Vector3): THREE.Vector3 {
     return out.set(Math.sin(t.yaw) * Math.cos(t.pitch), Math.sin(t.pitch), -Math.cos(t.yaw) * Math.cos(t.pitch)).applyQuaternion(this.state.quat);
@@ -770,6 +842,8 @@ export class Plane implements Damageable {
     this.state.engineOn = true;
     this.state.gearDown = true;
     this.rearm();
+    this.engines.fill(1);
+    for (let i = 0; i < this.engines.length; i++) this.model.setEngineOut(i, false);
     this.syncPayloadModel();
     this.mods = this.computeMods();
   }
@@ -794,6 +868,8 @@ export class Plane implements Damageable {
     if (airborne) this.state.pos.y = pos.y;
     this.health = this.fullHealth();
     this.rearm();
+    this.engines.fill(1);
+    for (let i = 0; i < this.engines.length; i++) this.model.setEngineOut(i, false);
     this.syncPayloadModel();
     this.model.setDestroyed(false, this.nation.vehicleColor);
     this.mods = this.computeMods();

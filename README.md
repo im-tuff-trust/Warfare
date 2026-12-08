@@ -276,9 +276,21 @@ Penetration math: compare shell penetration (adjusted for distance) vs. effectiv
 
 Transports are AI-flown in v1 (used for the paratrooper spawn). The player flies fighters, ground-attack planes and the B-17.
 
-**B-17G Flying Fortress** (user request): a four-engined heavy bomber, built about 1.2× real size so it dwarfs the fighters (38 m span). It has a **five-man crew**: the pilot (you), the bombardier on the chin turret, the flight engineer in the top turret, the **ball turret gunner** slung under the belly, and the tail gunner. Each gunner is a figure at his gun and turns with his turret. The gunners fight on their own: each picks the nearest enemy aircraft inside his arc, swings onto it and fires twin .50s in bursts (`BALANCE.bomber`). The **bomb bay holds 50 bombs** (100 lb). Hold `Space` and the doors swing open and the bombs go down in a stick, one every 0.14 s, until you let go. The doors close a moment later. It has no forward guns and no hardpoints, and the AI does not fly it.
+**B-17G Flying Fortress** (user request): a four-engined heavy bomber, built about 1.2× real size so it dwarfs the fighters (38 m span). It has a **five-man crew**: the pilot (you), the bombardier on the chin turret, the flight engineer in the top turret, the **ball turret gunner** slung under the belly, and the tail gunner. Each gunner is a figure at his gun and turns with his turret. The gunners fight on their own: each picks the nearest enemy aircraft inside his arc, swings onto it and fires twin .50s in bursts (`BALANCE.bomber`). The **bomb bay holds 50 bombs** (250 lb). Hold `Space` and the doors swing open and the bombs go down in a stick, one every 0.14 s, until you let go. The doors close a moment later. It has no forward guns and no hardpoints, and the AI does not fly it.
 
-**Crew stations:** in the B-17, `1` is the pilot's seat and `2`–`5` put you on the chin, top, ball or tail guns (`V` steps to the next). On a gun the camera is at the turret (inside the ball, looking out between the barrels) and the mouse aims it, `LMB` fires, and the bomber holds the heading and height it had when you left the controls. That gunner's figure steps aside while you're there.
+**Bomber raids** (`src/ai/bomberRaid.ts`, `BALANCE.raid`): every few minutes each side sends three bombers in a V with a two‑fighter escort against the other side's supply dumps. The Americans send B‑17s; other nations send their heaviest twin‑engined bomb carriers.
+- The formation flies straight and level at 800 m, with the wingmen holding their slots off the leader.
+- Each bomber works out where its bombs would land and drops a stick as that point crosses the target. Then the formation turns for home.
+- The escorts weave round the formation and go after enemy fighters. They make no ground attacks.
+- The feed announces raids going in and enemy bombers inbound.
+
+**Heavy flak** (`src/systems/heavyFlak.ts`): batteries of big guns in sandbagged pits by each runway and among each side's dumps. They fire time‑fused shells at enemy aircraft above 140 m, aimed ahead of them with some scatter, and the shells burst in black puffs. Shrapnel hits anything within 26 m. Heavy airframes shrug off more of it, and all aircraft heavier than 9 t take reduced damage generally (`BALANCE.air.toughRefKg`).
+
+**Engine‑by‑engine damage:** twin‑ and four‑engined aircraft track each engine separately. Engine hits and some wing hits land on a particular engine. A damaged engine runs rough and smokes; a dead one stops its propeller, trails smoke and loses its share of the power. Engines out on one side pull that wing down.
+
+**Bailing out:** when a multi‑crew aircraft goes out of control or is shot down in the air, its crew jump one after another, free‑fall a moment and drift down under white canopies.
+
+**Crew stations:** in the B-17, `1` is the pilot's seat, `2`–`5` put you on the chin, top, ball or tail guns, and `6` is the **bombsight** (`V` steps to the next). On the bombsight you look down from the nose at where the bombs would land; `A`/`D` steer the autopilot onto the target, hold `Space` as the target meets the cross, and the wheel zooms. On a gun the camera is at the turret (inside the ball, looking out between the barrels) and the mouse aims it, `LMB` fires, and the bomber holds the heading and height it had when you left the controls. That gunner's figure steps aside while you're there.
 
 **Airfields** (user request: lots of aircraft, a real airfield): each runway is dressed for its own side's nation (`src/render/airfield.ts`):
 - **Ground:** a parallel taxiway with link roads and threshold markings.
@@ -361,7 +373,7 @@ Component damage, like tanks:
 | Bail out | Hold `B` |
 | Zoom the view out / in | Mouse wheel or `-` / `=` (chase distance ×0.35–×4; on a turret, sight magnification up to ×4) |
 | B-17: bomb stick | Hold `Space` |
-| B-17: crew station | `1` pilot · `2`–`5` chin / top / ball / tail guns · `V` next |
+| B-17: crew station | `1` pilot · `2`–`5` chin / top / ball / tail guns · `6` bombsight · `V` next |
 
 ---
 

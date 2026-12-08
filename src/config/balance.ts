@@ -446,7 +446,45 @@ export const BALANCE = {
     respawnBackM: 2200,
   },
 
-  /** Aircraft (README §5). */
+  /** Heavy flak batteries around the airbases (bursts at altitude). */
+  flak: {
+    gunsPerBattery: 4,
+    batterySpreadM: 70,
+    reloadSec: 6.5,
+    rangeM: 2600,
+    /** Only aircraft above this height draw heavy flak. */
+    minAltM: 140,
+    shellSpeed: 750,
+    /** Aim error (m) close in, growing with range. */
+    scatterM: 22,
+    puffRadiusM: 9,
+    /** Shrapnel reaches this far from the burst; damage per splinter at point blank. */
+    lethalM: 26,
+    damage: 20,
+    /** Heavy airframes shrug off splinters: damage × (this ÷ mass in kg), at most ×1. */
+    toughKg: 9000,
+  },
+  /** Bomber crews bailing out. */
+  bailout: { gapSec: 0.9, freefallSec: 2.2, sinkMps: 5.5, windX: 2.5, windZ: 1, lingerSec: 14 },
+  /**
+   * Bomber raids: every so often each side sends a formation of bombers with a fighter escort to
+   * bomb the other side's supply dumps, then fly home.
+   */
+  raid: {
+    firstSec: 70,
+    intervalSec: 210,
+    bombers: 3,
+    escorts: 2,
+    altM: 800,
+    /** Formation spacing (m): wingmen back and out from the leader. */
+    slotBackM: 45,
+    slotOutM: 38,
+    /** Bombs go down while the predicted impact is within half this of the target along the track, and this far to the side. */
+    stickM: 170,
+    lateralM: 160,
+    /** Bombers start this far behind their own lines, and go home past it. */
+    startBackM: 1800,
+  },
   /** The general's shouted orders (HUD banner at the top). */
   generals: {
     /** A standing order when nothing has happened for this long. */
@@ -483,8 +521,16 @@ export const BALANCE = {
     mannedSpreadDeg: 0.7,
     /** While he is on a gun the bomber flies on, holding this heading and height. */
     autopilotLeadM: 900,
+    /** Bombsight: how fast A/D turn the autopilot's heading. */
+    sightSteerDegPerSec: 6,
   },
+  /** Aircraft (README §5). */
   air: {
+    /** Multi-engined: chance a wing hit lands on an engine, and the roll pull of engines out on one side. */
+    wingHitsEngine: 0.4,
+    /** Aircraft heavier than this take damage × √(this ÷ mass): bombers are tough. */
+    toughRefKg: 9000,
+    engineOutRoll: 0.5,
     /** Plane view zoom: each wheel step / +− press scales the chase distance (or the gun sight's magnification). */
     zoom: { step: 1.18, chaseMin: 0.35, chaseMax: 4, gunMax: 4 },
     gearHeightM: 1.9,
