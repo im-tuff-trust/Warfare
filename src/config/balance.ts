@@ -488,6 +488,97 @@ export const BALANCE = {
     startBackM: 1800,
   },
   /** The general's shouted orders (HUD banner at the top). */
+  /** Destructible houses (systems/buildings.ts). */
+  buildings: {
+    /**
+     * Structural strength per cubic metre of house: a 9×8 m two-storey house ≈ 230, about three
+     * 75 mm HE shells; a big three-storey block takes ten, or a few artillery rounds; one bomb
+     * flattens either.
+     */
+    healthPerM3: 0.45,
+    /** Blast damage × radius / 4 (a stand-in for the charge's weight) counts against a house, out to reachMult × its radius. */
+    blastMult: 1,
+    /** Hand grenades barely scratch masonry. */
+    grenadeMult: 0.1,
+    reachMult: 1.5,
+    /** Damage to anyone inside when it comes down. */
+    crushDamage: 90,
+    dustSec: 25,
+    stumpMaxM: 2.2,
+  },
+  /** Weather and time of day (data/weather.ts). */
+  weather: {
+    rainDrops: 3500,
+    rainBoxM: 60,
+    rainSpeed: 28,
+    streakM: 0.9,
+    flareFirstSec: 8,
+    flareEverySec: 22,
+    flareMax: 3,
+    flareBurstM: 160,
+    flareSinkMps: 4,
+    flareBurnSec: 35,
+    flareIntensity: 9000,
+    flareRadiusM: 320,
+  },
+  /** Wounded instead of killed (README: medics and wounded). */
+  wounded: {
+    /** Chance a killing hit (not to the head, not a direct blast) leaves him down instead. */
+    chance: 0.4,
+    bleedOutSec: 45,
+    /** Seconds a friend must stay beside him to patch him up, and how close. */
+    patchSec: 4,
+    patchM: 2,
+    /** Health he gets back (fraction of max). */
+    reviveHealth: 0.35,
+    callEverySec: 7,
+    crawlMult: 0.35,
+    /** An AI friend this close runs over to help. */
+    medicRangeM: 60,
+  },
+  /** Little things soldiers do (README: soldier bodies). */
+  soldierLife: {
+    /** Chance a killed soldier's helmet comes off, and how long it lies there. */
+    helmetOffChance: 0.55,
+    helmetLingerSec: 60,
+    /** Squad leaders wave the men on when you order a rush; chance an AI rifleman shouts as he opens fire. */
+    shoutOnFireChance: 0.15,
+    /** How close you need to be to swap weapons with a body (E), and how long a dropped weapon lies. */
+    pickupM: 2.2,
+  },
+  /** The HQ's people going about their work. */
+  hqLife: {
+    runnerFirstSec: 30,
+    runnerEverySec: 70,
+    /** How long the runner is out before heading back. */
+    runnerAwaySec: 60,
+    /** The general leans over and points at the map about this often. */
+    pointEverySec: 12,
+  },
+  /** Radio calls to HQ (README: fire support). */
+  support: {
+    /** Calls per battle, each kind. */
+    artilleryUses: 3,
+    smokeUses: 3,
+    airstrikeUses: 1,
+    /** Seconds from the call to the first round landing ("shot… splash"). */
+    delaySec: 6,
+    artilleryRounds: 10,
+    artilleryOverSec: 7,
+    artilleryScatterM: 26,
+    artilleryRadiusM: 7,
+    artilleryDamage: 140,
+    smokeRounds: 4,
+    smokeScatterM: 16,
+    smokeRadiusM: 12,
+    smokeSec: 45,
+    /** Furthest you can call it from your position. */
+    maxRangeM: 1400,
+    /** Closer than this to friendly troops and HQ refuses ("danger close"). */
+    dangerCloseM: 30,
+    /** The enemy calls artillery on contested points held by us this often (with their general alive). */
+    enemyIntervalSec: 150,
+  },
   generals: {
     /** A standing order when nothing has happened for this long. */
     standingOrderSec: 40,

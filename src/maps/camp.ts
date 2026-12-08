@@ -127,13 +127,81 @@ export interface HeadquartersLayout {
   /** Riflemen posts around it. */
   guardPosts: THREE.Vector3[];
   cover: CoverPoint[];
+  /** Staff officers stand round the map table; the radioman sits at his set. */
+  staffPosts: THREE.Vector3[];
+  radioPost: THREE.Vector3;
+  /** Where the runner waits between messages. */
+  runnerPost: THREE.Vector3;
+  /** The middle of the map table (the general points at it). */
+  table: THREE.Vector3;
+}
+
+let mapTexture: THREE.Texture | null = null;
+/** A hand-drawn situation map: fields, a river, roads, a grid and unit marks in red and blue. */
+function situationMap(): THREE.Texture {
+  if (mapTexture) return mapTexture;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext("2d");
+  if (!g) return (mapTexture = new THREE.Texture());
+  g.fillStyle = "#ddd3b0";
+  g.fillRect(0, 0, 256, 128);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = rnd() > 0.5 ? "rgba(120,140,80,0.35)" : "rgba(160,150,90,0.3)";
+    g.fillRect(rnd() * 256, rnd() * 128, 10 + rnd() * 30, 8 + rnd() * 20);
+  }
+  g.strokeStyle = "#4a78a8";
+  g.lineWidth = 4;
+  g.beginPath();
+  g.moveTo(0, 40);
+  g.bezierCurveTo(70, 70, 150, 10, 256, 60);
+  g.stroke();
+  g.strokeStyle = "#7a5a3a";
+  g.lineWidth = 1.5;
+  for (let i = 0; i < 4; i++) {
+    g.beginPath();
+    g.moveTo(rnd() * 256, 0);
+    g.lineTo(rnd() * 256, 128);
+    g.stroke();
+  }
+  g.strokeStyle = "rgba(40,40,40,0.35)";
+  g.lineWidth = 0.5;
+  for (let x = 0; x <= 256; x += 32) g.strokeRect(x, 0, 0.5, 128);
+  for (let y = 0; y <= 128; y += 32) g.strokeRect(0, y, 256, 0.5);
+  // Our arrows (blue) and their positions (red).
+  g.lineWidth = 3;
+  for (const [col, n] of [["#2c4f9c", 3], ["#b0302a", 4]] as const) {
+    g.strokeStyle = col;
+    g.fillStyle = col;
+    for (let i = 0; i < n; i++) {
+      const x = col === "#2c4f9c" ? 20 + rnd() * 90 : 140 + rnd() * 100;
+      const y = 15 + rnd() * 100;
+      if (col === "#2c4f9c") {
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + 30, y - 8);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(x + 36, y - 10);
+        g.lineTo(x + 26, y - 14);
+        g.lineTo(x + 28, y - 2);
+        g.fill();
+      } else g.strokeRect(x, y, 12, 8);
+    }
+  }
+  mapTexture = new THREE.CanvasTexture(c);
+  mapTexture.colorSpace = THREE.SRGBColorSpace;
+  return mapTexture;
 }
 
 /**
  * The general's headquarters (README §10): an open-sided command tent with a map table beside
  * the camp, two sandbagged MG nests in front of it and posts for a rifle guard.
  */
-export function buildHeadquarters(world: World, camp: CampData, label: (text: string) => THREE.Sprite): HeadquartersLayout {
+export function buildHeadquarters(world: World, camp: CampData, label: (text: string) => THREE.Sprite, pennant = camp.team === 0 ? "#4a6a9a" : "#9a4a3a"): HeadquartersLayout {
   const cover: CoverPoint[] = [];
   const canvas = new THREE.MeshStandardMaterial({ color: camp.team === 0 ? 0x6f6d50 : 0x5c614c, roughness: 1, side: THREE.DoubleSide });
   const sand = new THREE.MeshStandardMaterial({ color: 0x8f8463, roughness: 1 });
@@ -161,6 +229,37 @@ export function buildHeadquarters(world: World, camp: CampData, label: (text: st
   solid(0, -0.6, [2.4, 0.08, 1.3], wood, false, 0.85);
   solid(0, -0.6, [2.2, 0.02, 1.1], paper, false, 0.9);
   for (const a of [-0.9, 0.9]) solid(a, -0.6, [0.1, 0.8, 0.1], wood, false, 0.4);
+  // The situation map pinned to it.
+  const table = at(0, -0.6).setY(0.92);
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.05), new THREE.MeshStandardMaterial({ map: situationMap(), roughness: 1 }));
+  sheet.rotation.order = "YXZ";
+  sheet.rotation.y = camp.yaw;
+  sheet.rotation.x = -Math.PI / 2;
+  sheet.position.copy(table).setY(0.915);
+  sheet.receiveShadow = true;
+  world.scene.add(sheet);
+  // Field radio on a crate in the corner, with its whip antenna up.
+  const steel = new THREE.MeshStandardMaterial({ color: 0x4a4f3c, roughness: 0.7, metalness: 0.3 });
+  solid(3.1, -2.4, [0.9, 0.7, 0.6], wood, false, 0.35);
+  solid(3.1, -2.4, [0.6, 0.45, 0.35], steel, false, 0.92);
+  const ant = at(3.35, -2.45);
+  const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 5.5, 5), steel);
+  whip.position.set(ant.x, 1.15 + 2.75, ant.z);
+  world.scene.add(whip);
+  // A unit pennant on a pole (plain colours: no national or party emblems, README §7).
+  // DESIGN-NOTE: a plain HQ pennant in the side's colour rather than a national flag.
+  const pole = at(-4.6, 3.6);
+  world.addStaticCylinder({ x: pole.x, y: 3, z: pole.z }, 3, 0.06);
+  const poleMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 6, 6), wood);
+  poleMesh.position.set(pole.x, 3, pole.z);
+  world.scene.add(poleMesh);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9, 8, 1), new THREE.MeshStandardMaterial({ color: new THREE.Color(pennant), roughness: 0.9, side: THREE.DoubleSide }));
+  flag.geometry.translate(0.8, 0, 0);
+  flag.position.set(pole.x, 5.4, pole.z);
+  flag.rotation.y = camp.yaw + 0.6;
+  flag.castShadow = true;
+  flag.name = "hq-pennant";
+  world.scene.add(flag);
   // Sandbag MG nests (horseshoes) at the front corners, and a low wall behind.
   const mgNests: THREE.Vector3[] = [];
   for (const s of [-1, 1]) {
@@ -175,5 +274,15 @@ export function buildHeadquarters(world: World, camp: CampData, label: (text: st
   const sign = label(`${camp.team === 0 ? "Friendly" : "Enemy"} HQ`);
   sign.position.set(tent.x, 4.2, tent.z);
   world.scene.add(sign);
-  return { tent, generalPost: at(0, -2.3), mgNests, guardPosts, cover };
+  return {
+    tent,
+    generalPost: at(0, -2.3),
+    mgNests,
+    guardPosts,
+    cover,
+    staffPosts: [at(-1.8, -0.9), at(1.8, -0.4)],
+    radioPost: at(3.1, -1.6),
+    runnerPost: at(-2.5, 2),
+    table,
+  };
 }

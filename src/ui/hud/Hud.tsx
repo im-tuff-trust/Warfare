@@ -121,6 +121,7 @@ function Bar({ value, max, color, label }: { value: number; max: number; color: 
 
 export function Hud() {
   const hud = useGameStore((s) => s.hud);
+  const support = useGameStore((s) => s.support);
   const acc = hud.shotsFired > 0 ? Math.round((100 * hud.shotsHit) / hud.shotsFired) : 0;
   const lowHealth = hud.health / hud.maxHealth < 0.35;
 
@@ -205,6 +206,9 @@ export function Hud() {
       ) : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
       {hud.nearTank && <div className="prompt">E — enter tank</div>}
       {hud.nearEnemyTank && <div className="prompt warn">E — force the hatch open (the crew will fight!)</div>}
+      {hud.patching && <div className="prompt">{hud.patching}</div>}
+      {hud.downed > 0 && <div className="prompt warn">WOUNDED — crawl to cover, a squad mate can patch you up · {hud.downed} s</div>}
+      {hud.nearWeapon && !hud.nearPlane && !hud.nearTank && <div className="prompt">E — take the {hud.nearWeapon}</div>}
       {hud.nearPlane && <div className="prompt">{hud.nearEnemyPlane ? "E — commandeer enemy plane" : "E — enter plane"}</div>}
       {hud.para && (
         <div className={`jump-light ${hud.para.light}`}>
@@ -251,6 +255,7 @@ export function Hud() {
           {hud.grenades.smoke > 0 && <span className="chip">T SMOKE ×{hud.grenades.smoke}</span>}
           {hud.legWounded && <span className="chip warn">LEG HIT</span>}
           {hud.armWounded && <span className="chip warn">ARM HIT</span>}
+          {support && <span className={`chip${support.left ? "" : " warn"}`}>J/K RADIO: {support.selected.toUpperCase()} ×{support.left}</span>}
           <span className="chip">{hud.thirdPerson ? "3RD PERSON" : "1ST PERSON"}</span>
           {hud.water && <span className="chip water">{hud.water === "swim" ? "SWIMMING" : "WADING"}</span>}
           {hud.thirdPerson && <span className={`chip${hud.shiftLock ? " on" : ""}`}>{hud.shiftLock ? "SHIFT LOCK" : "FREE CAM"}</span>}

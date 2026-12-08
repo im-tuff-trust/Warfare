@@ -53,6 +53,22 @@ const WOOD = 0x5a4030;
 const STREET = 0x77736b;
 const RUBBLE = 0x8d857a;
 
+/** A house standing in the world: its mesh, its collision body, footprint half-sizes and height. */
+export interface TownHouse {
+  spec: BuildingSpec;
+  mesh: THREE.Mesh;
+  body: unknown;
+  hx: number;
+  hz: number;
+  height: number;
+}
+
+function colliderQuat(c: { yaw: number; tilt?: number }): THREE.Quaternion {
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw);
+  if (c.tilt) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), c.tilt));
+  return q;
+}
+
 /** Little deterministic RNG (map seed → same town every time). */
 function rng(seed: number) {
   let s = seed % 2147483647 || 1;
@@ -72,6 +88,11 @@ export class TownBuilder {
   readonly specs: BuildingSpec[] = [];
   private rnd: () => number;
   private col = new THREE.Color();
+  /** Each house's own geometry and solids (so it can be knocked down); -1 while building shared parts. */
+  private cur = -1;
+  private parts: { spec: BuildingSpec; geos: THREE.BufferGeometry[]; colliders: { c: THREE.Vector3; h: THREE.Vector3; yaw: number; tilt?: number }[] }[] = [];
+  /** Houses that can be knocked down, once added to the world (see systems/buildings.ts). */
+  readonly destructible: TownHouse[] = [];
 
   constructor(private data: TownData) {
     this.rnd = rng(data.seed);
@@ -83,8 +104,9 @@ export class TownBuilder {
     const g = new THREE.BoxGeometry(sx, sy, sz);
     g.rotateY(yaw).translate(cx, cy, cz);
     this.paint(g, color, jitter);
-    this.geos.push(g);
-    if (solid) this.colliders.push({ c: new THREE.Vector3(cx, cy, cz), h: new THREE.Vector3(sx / 2, sy / 2, sz / 2), yaw });
+    const into = this.cur >= 0 ? this.parts[this.cur] : null;
+    (into?.geos ?? this.geos).push(g);
+    if (solid) (into?.colliders ?? this.colliders).push({ c: new THREE.Vector3(cx, cy, cz), h: new THREE.Vector3(sx / 2, sy / 2, sz / 2), yaw });
   }
 
   private paint(g: THREE.BufferGeometry, color: number, jitter: number) {
@@ -218,7 +240,7 @@ export class TownBuilder {
     const cx = x0 + STAIR_W / 2;
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
-    this.colliders.push({
+    (this.cur >= 0 ? this.parts[this.cur].colliders : this.colliders).push({
       c: new THREE.Vector3(b.x + cx * c + cz * s, cy, b.z - cx * s + cz * c),
       h: new THREE.Vector3(STAIR_W / 2, t / 2, Math.hypot(H, L) / 2),
       yaw: b.yaw,
@@ -239,7 +261,7 @@ export class TownBuilder {
     g.rotateY(Math.PI / 2).translate(-len / 2, y, 0);
     g.rotateY(b.yaw).translate(b.x, 0, b.z);
     this.paint(g, color, 0.05);
-    this.geos.push(g);
+    (this.cur >= 0 ? this.parts[this.cur].geos : this.geos).push(g);
     // Solid enough to stand bullets: a box inside the lower half of the roof.
     this.lbox(b, -b.w / 2, b.w / 2, y, y + rh * 0.5, -b.d / 4, b.d / 4, color, true);
     // Chimney.
@@ -250,6 +272,20 @@ export class TownBuilder {
   }
 
   private building(b: BuildingSpec) {
+    // Houses, shops and blocks can be knocked down; the church and its tower stand.
+    const own = b.style !== "church" && b.style !== "tower";
+    if (own) {
+      this.cur = this.parts.length;
+      this.parts.push({ spec: b, geos: [], colliders: [] });
+    }
+    try {
+      this.buildingParts(b);
+    } finally {
+      this.cur = -1;
+    }
+  }
+
+  private buildingParts(b: BuildingSpec) {
     this.specs.push(b);
     const ruin = b.style === "ruin";
     const tall = b.style === "church";
@@ -404,8 +440,26 @@ export class TownBuilder {
     return this;
   }
 
-  /** Put the merged mesh and the colliders into the world. */
+  /** Put the merged mesh and the colliders into the world (each house its own, removable). */
   addTo(world: World) {
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+    for (const [i, part] of this.parts.entries()) {
+      const g = mergeGeometries(part.geos.map((x) => (x.index ? x.toNonIndexed() : x)), false);
+      part.geos.forEach((x) => x.dispose());
+      if (!g) continue;
+      g.computeVertexNormals();
+      g.computeBoundingSphere();
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.name = `town-house-${i}`;
+      world.scene.add(mesh);
+      const b = part.spec;
+      const across = Math.abs(Math.sin(b.yaw)) > 0.5;
+      const height = part.colliders.reduce((m, c) => Math.max(m, c.c.y + c.h.y), 0);
+      const body = world.addRemovableSolid(part.colliders.map((c) => ({ c: c.c, h: c.h, q: colliderQuat(c) })));
+      this.destructible.push({ spec: b, mesh, body, hx: (across ? b.d : b.w) / 2, hz: (across ? b.w : b.d) / 2, height });
+    }
+    this.parts = [];
     const merged = mergeGeometries(this.geos.map((g) => (g.index ? g.toNonIndexed() : g)), false);
     this.geos.forEach((g) => g.dispose());
     this.geos = [];
@@ -420,10 +474,7 @@ export class TownBuilder {
     // Batched into the world's static trimeshes (see World.bakeStatics).
     const q = new THREE.Quaternion();
     const tilt = new THREE.Quaternion();
-    for (const c of this.colliders) {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw);
-      if (c.tilt) q.multiply(tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), c.tilt));
-      world.addStaticCuboid(c.c, c.h, q);
-    }
+    void tilt;
+    for (const c of this.colliders) world.addStaticCuboid(c.c, c.h, q.copy(colliderQuat(c)));
   }
 }

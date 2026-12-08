@@ -34,7 +34,9 @@ export type Action =
   | "rescue"
   | "zoomIn"
   | "zoomOut"
-  | "interior";
+  | "interior"
+  | "radioSelect"
+  | "radio";
 
 /** Default key bindings, as KeyboardEvent.code values. */
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
@@ -73,6 +75,8 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   zoomIn: ["Equal", "NumpadAdd"],
   zoomOut: ["Minus", "NumpadSubtract"],
   interior: ["KeyI"],
+  radioSelect: ["KeyJ"],
+  radio: ["KeyK"],
 };
 
 /** What each action is called in the key-binding menu. */
@@ -112,6 +116,8 @@ export const ACTION_LABELS: Record<Action, string> = {
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
   interior: "Walk around inside your vehicle",
+  radioSelect: "Radio: choose fire support",
+  radio: "Radio: call fire support at crosshair",
 };
 
 const BINDINGS_KEY = "ca44.bindings.v1";

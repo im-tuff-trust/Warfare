@@ -46,6 +46,9 @@ let seedCounter = 1;
  * crouch-walk, prone crawl, aiming, reloading, recoil, jump, parachute and a falling death.
  * The hit volumes stay the simple hitbox layout in systems/hitboxes.ts.
  */
+/** Hand signals (user request: wave forward, point, salute). */
+export type Gesture = "point" | "pointDown" | "wave" | "salute" | "halt";
+
 export class SoldierModel {
   /** Every live model, animated once per rendered frame by `SoldierModel.tickAll`. */
   private static all = new Set<SoldierModel>();
@@ -73,6 +76,17 @@ export class SoldierModel {
   private weaponClass: WeaponClass | null = null;
   private canopy: THREE.Group | null = null;
   private materials: THREE.Material[] = [];
+  /** The helmet or cap (knocked off when he's killed), eyelids and the open mouth. */
+  private headgear: THREE.Mesh | null = null;
+  private lids: THREE.Mesh[] = [];
+  private mouth: THREE.Mesh | null = null;
+  private blinkIn = 1 + Math.random() * 4;
+  private blinkT = 0;
+  private shoutT = 0;
+  /** A hand signal in progress: what, and how far through (1 → 0). */
+  private gestureKind: Gesture | null = null;
+  private gestureT = 0;
+  private gestureLen = 1;
 
   private stance: Stance = "stand";
   private crouchT = 0;
@@ -189,7 +203,7 @@ export class SoldierModel {
     const head = new THREE.Group();
     head.position.y = 0.12;
     this.neck.add(head);
-    mesh(headgearGeometry(fit.headgear), fit.headgear === "netted" ? mat(0x4a5233, 0.95) : helmetMat, head);
+    this.headgear = mesh(headgearGeometry(fit.headgear), fit.headgear === "netted" ? mat(0x4a5233, 0.95) : helmetMat, head);
     this.head = head;
 
     for (const i of [0, 1] as const) {
@@ -249,8 +263,74 @@ export class SoldierModel {
     skinned.boundingSphere = skinned.geometry.boundingSphere.clone();
     this.skinned = skinned;
     this.root.add(this.weaponHolder);
+    this.buildFace(head);
     SoldierModel.all.add(this);
     this.pose(0);
+  }
+
+  private static faceGeo: { lid: THREE.BufferGeometry; mouth: THREE.BufferGeometry; mouthMat: THREE.Material } | null = null;
+  /** Eyelids (closed for a blink) and a dark open mouth (shouting), on the head joint. */
+  private buildFace(head: THREE.Group) {
+    const F = (SoldierModel.faceGeo ??= {
+      lid: new THREE.SphereGeometry(0.0132, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2 + 0.3),
+      mouth: new THREE.SphereGeometry(0.017, 10, 6),
+      mouthMat: new THREE.MeshStandardMaterial({ color: 0x2a1210, roughness: 0.9 }),
+    });
+    const skin = new THREE.MeshStandardMaterial({ color: this.palette.skin, roughness: 0.8 });
+    this.materials.push(skin);
+    for (const sx of [-1, 1]) {
+      const lid = new THREE.Mesh(F.lid, skin);
+      lid.position.set(sx * 0.034, 0.012, -0.0835);
+      lid.visible = false;
+      head.add(lid);
+      this.lids.push(lid);
+    }
+    const m = new THREE.Mesh(F.mouth, F.mouthMat);
+    m.position.set(0, -0.058, -0.096);
+    m.visible = false;
+    head.add(m);
+    this.mouth = m;
+  }
+
+  /** Shout (orders, "man down", a charge): the mouth opens for a while. */
+  shout(sec = 1.5) {
+    this.shoutT = Math.max(this.shoutT, sec);
+  }
+
+  /** A hand signal: point ahead, point down at the map, wave the men forward, or salute. */
+  gesture(kind: Gesture, sec = 1.8) {
+    if (this.dead) return;
+    this.gestureKind = kind;
+    this.gestureT = 1;
+    this.gestureLen = sec;
+    if (kind === "wave") this.shout(sec * 0.7);
+  }
+
+  /** Is a hand signal under way? */
+  gesturing(): boolean {
+    return this.gestureT > 0;
+  }
+
+  /** Blinks and the mouth, each frame. */
+  private animateFace(dt: number) {
+    this.blinkIn -= dt;
+    if (this.blinkIn <= 0) {
+      this.blinkT = 0.14;
+      this.blinkIn = 2 + Math.random() * 5;
+    }
+    this.blinkT = Math.max(0, this.blinkT - dt);
+    const closed = this.dead ? 0.85 : this.blinkT > 0 ? Math.sin((this.blinkT / 0.14) * Math.PI) : 0;
+    for (const l of this.lids) {
+      l.visible = closed > 0.05;
+      l.scale.set(1, Math.max(0.05, closed), 1);
+    }
+    this.shoutT = Math.max(0, this.shoutT - dt);
+    if (this.mouth) {
+      // Words: the jaw works open and shut while he shouts; slack when dead.
+      const open = this.dead ? 0.25 : this.shoutT > 0 ? 0.45 + 0.4 * Math.abs(Math.sin(this.breath * 11)) : 0;
+      this.mouth.visible = open > 0.02;
+      this.mouth.scale.set(0.95, Math.max(0.05, open), 0.35);
+    }
   }
 
   /** Animate every soldier for this rendered frame (distant ones less often). */
@@ -293,6 +373,7 @@ export class SoldierModel {
 
   static tickAll(dt: number, cam: THREE.PerspectiveCamera) {
     SoldierModel.tickLoose(dt);
+    SoldierModel.tickHelmets(dt);
     const camera = cam.position;
     // Zoomed in (scope, binoculars): detail holds out proportionally further.
     const lodM = BALANCE.render.soldierLodM * (BALANCE.camera.fovDeg / Math.max(1, cam.fov));
@@ -517,11 +598,65 @@ export class SoldierModel {
       this.deadT = 0;
       this.deadDir = Math.random() < 0.6 ? 1 : -1;
       this.deadStyle = Math.random() < 0.35 ? 2 : 0;
+      this.gestureT = 0;
+      if (Math.random() < BALANCE.soldierLife.helmetOffChance) this.knockHeadgear();
     }
     this.dead = dead;
     if (!dead) {
       this.deadT = 0;
       this.body.rotation.set(0, 0, 0);
+      if (this.headgear) this.headgear.visible = true;
+    }
+  }
+
+  /** The helmet comes off and bounces away along the ground. */
+  private knockHeadgear() {
+    const h = this.headgear;
+    const scene = this.root.parent;
+    if (!h || !h.visible || !scene || !this.root.visible) return;
+    h.updateMatrixWorld(true);
+    const g = new THREE.Group();
+    const copy = new THREE.Mesh(h.geometry, h.material);
+    copy.castShadow = true;
+    g.add(copy);
+    h.matrixWorld.decompose(g.position, g.quaternion, g.scale);
+    scene.add(g);
+    h.visible = false;
+    const a = this.root.rotation.y + (Math.random() - 0.5) * 2;
+    const sp = 1 + Math.random() * 1.6;
+    SoldierModel.helmets.push({ g, v: new THREE.Vector3(-Math.sin(a) * sp, 2 + Math.random() * 1.5, -Math.cos(a) * sp), floor: this.root.position.y + 0.08, t: 0, spin: new THREE.Vector3(Math.random() * 6 - 3, Math.random() * 4 - 2, Math.random() * 6 - 3) });
+  }
+
+  /** Helmets knocked off: they fly, bounce, roll and lie there for a while. */
+  private static helmets: { g: THREE.Group; v: THREE.Vector3; floor: number; t: number; spin: THREE.Vector3 }[] = [];
+  private static tickHelmets(dt: number) {
+    const H = SoldierModel.helmets;
+    for (let i = H.length - 1; i >= 0; i--) {
+      const h = H[i];
+      h.t += dt;
+      if (h.v.lengthSq() > 0.01 || h.g.position.y > h.floor + 0.01) {
+        h.v.y -= 9.81 * dt;
+        h.g.position.addScaledVector(h.v, dt);
+        h.g.rotation.x += h.spin.x * dt;
+        h.g.rotation.y += h.spin.y * dt;
+        h.g.rotation.z += h.spin.z * dt;
+        if (h.g.position.y < h.floor) {
+          h.g.position.y = h.floor;
+          h.v.y = Math.abs(h.v.y) * 0.3;
+          h.v.x *= 0.5;
+          h.v.z *= 0.5;
+          h.spin.multiplyScalar(0.5);
+          if (h.v.y < 0.4) {
+            h.v.set(0, 0, 0);
+            // Settles on its crown or its rim.
+            h.g.rotation.set(Math.random() < 0.5 ? Math.PI : 0.15, h.g.rotation.y, 0);
+          }
+        }
+      }
+      if (h.t > BALANCE.soldierLife.helmetLingerSec || H.length > 60) {
+        h.g.removeFromParent();
+        H.splice(i, 1);
+      }
     }
   }
 
@@ -556,6 +691,9 @@ export class SoldierModel {
     this.throwT = Math.max(0, this.throwT - dt / 0.8);
     this.flinch = Math.max(0, this.flinch - dt * 3.2);
     this.breath += dt;
+    this.gestureT = Math.max(0, this.gestureT - dt / this.gestureLen);
+    if (this.gestureT === 0) this.gestureKind = null;
+    this.animateFace(dt);
 
     // Legs turn toward the movement direction (strafing), walking backwards reverses the cycle.
     const moving = spd > 0.3;
@@ -771,6 +909,14 @@ export class SoldierModel {
       pitch -= 0.6 * t;
       yawW += 0.3 * t;
     }
+    if (this.gestureT > 0) {
+      // A hand signal: the weapon hangs in the left hand, low and across.
+      const t = Math.min(1, this.gestureT * 5) * Math.min(1, (1 - this.gestureT) * 6);
+      y -= 0.2 * t;
+      x -= 0.14 * t;
+      pitch -= 0.7 * t;
+      yawW += 0.35 * t;
+    }
     if (this.reloadT > 0.01) {
       const t = this.reloadT;
       y -= 0.12 * t;
@@ -797,6 +943,39 @@ export class SoldierModel {
     this.solveArms({ grip: w.grip, fore });
   }
 
+  /** Move the right hand's IK target (world space) toward the pose of the current hand signal. */
+  private gestureHand(target: THREE.Vector3) {
+    const t = 1 - this.gestureT;
+    // Ease in over the first fifth, hold, ease out over the last fifth.
+    const w = Math.min(1, t * 5, (1 - t) * 5);
+    const k = w * w * (3 - 2 * w);
+    const hand = this.tmp.set(0, 0, 0);
+    const Y = RIG.shoulderY;
+    switch (this.gestureKind) {
+      case "point":
+        hand.set(0.22, Y + 0.08, -0.62);
+        break;
+      case "pointDown":
+        hand.set(0.12, Y - 0.25, -0.55);
+        break;
+      case "wave": {
+        // Arm up, sweeping forward from behind the head: "on me, move up!"
+        const sw = Math.sin(t * Math.PI * 4);
+        hand.set(0.2, Y + 0.5 - Math.max(0, sw) * 0.15, 0.05 - sw * 0.35);
+        break;
+      }
+      case "salute":
+        this.head.localToWorld(hand.set(0.07, 0.05, -0.08));
+        this.spine.worldToLocal(hand);
+        break;
+      case "halt":
+        hand.set(0.22, Y + 0.55, -0.05);
+        break;
+    }
+    this.spine.localToWorld(hand);
+    target.lerp(hand, k);
+  }
+
   /** Two-bone IK: right hand to the grip, left hand to the fore-end (or hang / riser pose). */
   private solveArms(targets: { grip: THREE.Vector3; fore: THREE.Vector3 } | null) {
     for (const i of [0, 1] as const) {
@@ -817,9 +996,13 @@ export class SoldierModel {
           const wgt = tp < 0.55 ? 1 : 1 - (tp - 0.55) / 0.45;
           target.lerp(hand, wgt);
         }
+        if (i === 1 && this.gestureT > 0 && this.gestureKind) this.gestureHand(target);
       } else if (this.anim.chute === "open") {
         // Hands up on the risers.
         this.spine.localToWorld(target.set(side * 0.3, RIG.shoulderY + 0.5, 0.02));
+      } else if (i === 1 && this.gestureT > 0 && this.gestureKind) {
+        this.spine.localToWorld(target.set(side * 0.24, RIG.shoulderY - 0.5, -0.04));
+        this.gestureHand(target);
       } else {
         // Arms hanging (dead / no weapon), swinging opposite the legs when walking.
         const swing = this.dead ? 0 : Math.sin(this.phase) * side * 0.28 * Math.min(1, this.speed / 3.5);

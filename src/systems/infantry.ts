@@ -271,10 +271,83 @@ export class Soldier implements Damageable {
   }
 
   applyHit(zone: HitZone, damage: number) {
+    const wasDown = this.downed > 0;
     const r = applyInfantryHit(this.health, zone, damage);
+    if (r.killed && !wasDown && zone !== "head" && this.goDown()) return { ...r, killed: false };
     if (r.killed) this.die();
     else this.model.hit();
     return r;
+  }
+
+  /**
+   * Wounded and down (user request: medics and wounded): seconds until he bleeds out, 0 when he's
+   * on his feet. He lies there, crawls a little and calls for a medic; a friend beside him patches
+   * him up. Shot again, he dies.
+   */
+  downed = 0;
+  /** Seconds a friend has spent patching him up. */
+  patching = 0;
+  /** May this soldier be wounded instead of killed (not in vehicles, chutes or water)? */
+  woundable = true;
+  private medicCall = 0;
+
+  private goDown(): boolean {
+    const W = BALANCE.wounded;
+    if (!this.woundable || this.vehicle || this.chute !== "none" || this.waterDepth > 0.4 || this.position.y > 3 || Math.random() >= W.chance) return false;
+    this.health.alive = true;
+    this.health.health = 1;
+    this.downed = W.bleedOutSec;
+    this.patching = 0;
+    this.medicCall = 0.5;
+    this.aiming = false;
+    this.setStance("prone");
+    this.model.hit();
+    this.onDowned?.(this);
+    return true;
+  }
+
+  /** Patched up: back on his feet with some of his health. */
+  revive() {
+    if (this.downed <= 0 || !this.health.alive) return;
+    this.downed = 0;
+    this.patching = 0;
+    this.health.health = Math.max(this.health.health, this.health.maxHealth * BALANCE.wounded.reviveHealth);
+    this.setStance("crouch");
+  }
+
+  /** Called when he goes down (the "Medic!" callout). */
+  onDowned?: (s: Soldier) => void;
+  onMedicCall?: (s: Soldier) => void;
+
+  /** Bleeding: crawl only, no shooting, calls for help; dies when time runs out. */
+  private tickDowned(dt: number, intent: SoldierIntent) {
+    this.downed -= dt;
+    if (this.downed <= 0) {
+      this.health.health = 0;
+      this.health.alive = false;
+      this.downed = 0;
+      this.die();
+      return;
+    }
+    this.medicCall -= dt;
+    if (this.medicCall <= 0) {
+      this.medicCall = BALANCE.wounded.callEverySec * (0.7 + Math.random() * 0.6);
+      this.model.shout(1.2);
+      this.onMedicCall?.(this);
+    }
+    if (this.stance !== "prone") this.setStance("prone");
+    intent.trigger = false;
+    intent.aim = false;
+    intent.sprint = false;
+    intent.jump = false;
+    intent.grenade = null;
+    intent.reload = false;
+    intent.medkit = false;
+    intent.toggleCrouch = false;
+    intent.toggleProne = false;
+    intent.stance = undefined;
+    intent.moveX *= BALANCE.wounded.crawlMult;
+    intent.moveZ *= BALANCE.wounded.crawlMult;
   }
 
   /** Seconds this soldier still burns (incendiary rounds, a burning patch of ground). */
@@ -308,8 +381,10 @@ export class Soldier implements Damageable {
   }
 
   applyExplosion(damage: number) {
-    const killed = applyRawDamage(this.health, damage);
-    if (killed) this.die();
+    const wasDown = this.downed > 0;
+    let killed = applyRawDamage(this.health, damage);
+    if (killed && !wasDown && damage < this.health.maxHealth * 1.5 && this.goDown()) killed = false;
+    else if (killed) this.die();
     else if (damage > 1) this.model.hit();
     return killed;
   }
@@ -382,6 +457,10 @@ export class Soldier implements Damageable {
     if (!this.health.alive) return;
     const I = BALANCE.infantry;
     tickHealthEffects(this.health, dt);
+    if (this.downed > 0) {
+      this.tickDowned(dt, intent);
+      if (!this.health.alive) return;
+    }
     this.yaw = intent.yaw;
     this.pitch = intent.pitch;
 
@@ -610,6 +689,8 @@ export class Soldier implements Damageable {
 
   private fireOne(intent: SoldierIntent) {
     const def = this.weapon.def;
+    // Opening up after a lull: sometimes with a yell.
+    if (performance.now() - this.lastShotAt > 3000 && Math.random() < BALANCE.soldierLife.shoutOnFireChance) this.model.shout(1.2);
     const eye = this.eye(new THREE.Vector3());
     // Find the aim point along the camera ray, then fire from the soldier's eye toward it.
     let dir: THREE.Vector3;
@@ -830,6 +911,8 @@ export class Soldier implements Damageable {
     this.yaw = yaw;
     this.vy = 0;
     this.setStance("stand");
+    this.downed = 0;
+    this.patching = 0;
     this.collider.setEnabled(true);
     this.hitboxes.setEnabled(true);
     this.model.setDead(false);
@@ -839,6 +922,23 @@ export class Soldier implements Damageable {
   /** Set health to a fraction of maximum (crew leaving a tank wounded). */
   setHealthFraction(f: number) {
     this.health.health = Math.max(1, Math.min(1, f) * this.health.maxHealth);
+  }
+
+  /**
+   * Swap the weapon in hand for the one a fallen soldier dropped (user request: pick up weapons).
+   * The body is left holding ours. Returns the name of what was picked up.
+   * DESIGN-NOTE: the magazine and reserve come with it as they were; an empty gun is still a gun.
+   */
+  takeWeaponFrom(body: Soldier): string | null {
+    if (body.isAlive() || !this.isAlive() || body === this) return null;
+    const theirs = body.weapons[body.weaponIndex];
+    const mine = this.weapons[this.weaponIndex];
+    if (!theirs || !mine || theirs.def.id === mine.def.id) return null;
+    this.weapons[this.weaponIndex] = theirs;
+    body.weapons[body.weaponIndex] = mine;
+    this.model.setWeaponClass(theirs.def.class, false);
+    body.model.setWeaponClass(mine.def.class, false);
+    return theirs.def.name;
   }
 
   /**

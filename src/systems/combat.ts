@@ -283,6 +283,9 @@ export class Combat {
     }
   }
 
+  /** Every explosion (shells, bombs, grenades, artillery): for knocking houses down. */
+  onExplosion?: (shooter: Damageable, at: THREE.Vector3, radiusM: number, damage: number) => void;
+
   /** A frag grenade goes off: fragments in a few metres, and solid cover between you and it saves you. */
   private grenadeBlast(shooter: Damageable, at: THREE.Vector3, name: string) {
     const G = BALANCE.grenades;
@@ -291,6 +294,7 @@ export class Combat {
       this.effects.splash(at.clone().setY(0), 1.5);
       audio.play("explosion", at, 0.5);
     } else this.effects.explosion(at.clone().setY(at.y + 0.2), G.fragFlashM);
+    if (!wet) this.onExplosion?.(shooter, at, G.fragRadiusM, G.fragDamage * BALANCE.buildings.grenadeMult);
     const c = new THREE.Vector3();
     const from = at.clone().setY(at.y + 0.25);
     const dir = new THREE.Vector3();
@@ -365,6 +369,7 @@ export class Combat {
       audio.play("explosion", at, radiusM / 6);
       if (at.y > -2) this.effects.explosion(at.clone().setY(0.5), radiusM * 0.4);
     } else this.effects.explosion(at, radiusM);
+    if (!wet) this.onExplosion?.(shooter, at, radiusM, damage);
     const c = new THREE.Vector3();
     for (const d of this.world.allDamageables()) {
       if (!d.isAlive()) continue;
@@ -669,7 +674,10 @@ export class Combat {
     if (p.proximityM && at.y > 4) {
       this.effects.flakBurst(at, radius);
       audio.play("flak", at, radius / 5);
-    } else this.effects.explosion(at, radius);
+    } else {
+      this.effects.explosion(at, radius);
+      this.onExplosion?.(p.shooter, at, radius, p.splashDamage);
+    }
     const c = new THREE.Vector3();
     for (const d of this.world.allDamageables()) {
       if (d === alreadyHit || !d.isAlive()) continue;

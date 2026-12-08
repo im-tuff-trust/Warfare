@@ -390,16 +390,19 @@ export class SoldierBrain {
     let best: Damageable | null = null;
     let bestD = Infinity;
     const c = new THREE.Vector3();
+    // Rain, fog and darkness shorten the range men pick each other out at (flares light it up).
+    const seeM = engageRange * ctx.world.visibilityAt(s.position);
     for (const d of ctx.world.allDamageables()) {
-      if (d.team === s.team || !d.isAlive() || d.isVehicle || isMounted(d)) continue;
+      // The wounded lying helpless aren't worth a round while others are fighting.
+      if (d.team === s.team || !d.isAlive() || d.isVehicle || isMounted(d) || ((d as { downed?: number }).downed ?? 0) > 0) continue;
       const dist = d.centre(c).distanceTo(s.position);
-      if (dist > engageRange * concealmentOf(d) || dist >= bestD) continue;
+      if (dist > Math.min(engageRange * concealmentOf(d), seeM * (d.isVehicle ? 1.5 : 1)) || dist >= bestD) continue;
       // Keep current target if still visible (prevents flicking).
       if (!this.visiblePoint(ctx, d)) continue;
       best = d;
       bestD = dist;
     }
-    if (this.target && this.target.isAlive() && best !== this.target) {
+    if (this.target && this.target.isAlive() && !((this.target as { downed?: number }).downed ?? 0) && best !== this.target) {
       const cur = this.target.centre(c).distanceTo(s.position);
       if (cur < engageRange && cur < bestD * 1.3 && this.visiblePoint(ctx, this.target)) return this.target;
     }

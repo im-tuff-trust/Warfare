@@ -14,6 +14,7 @@ import { Hangar } from "./Hangar";
 import { KeyBindings } from "./KeyBindings";
 import { BOAT_KIND_NAMES, boatOf, boatsOf } from "../../data/boats";
 import { heliOf, helisOf } from "../../data/helicopters";
+import { TIMES, TIMES_OF_DAY, WEATHER, WEATHER_IDS } from "../../data/weather";
 
 const DEPLOY_OPTIONS = [
   {
@@ -334,6 +335,25 @@ export function MainMenu({
                 </button>
               ))}
             </div>
+          </section>
+
+          <section>
+            <h2>Weather &amp; time of day</h2>
+            <div className="segmented">
+              {WEATHER_IDS.map((w) => (
+                <button key={w} className={(selection.weather ?? "clear") === w ? "selected" : ""} onClick={() => updateSelection({ weather: w })}>
+                  {WEATHER[w].name}
+                </button>
+              ))}
+            </div>
+            <div className="segmented">
+              {TIMES.map((t) => (
+                <button key={t} className={(selection.timeOfDay ?? "day") === t ? "selected" : ""} onClick={() => updateSelection({ timeOfDay: t })}>
+                  {TIMES_OF_DAY[t].name}
+                </button>
+              ))}
+            </div>
+            {selection.timeOfDay === "night" && <p className="hint">Illumination flares go up over the fighting; men see little beyond them.</p>}
           </section>
         </>
       )}

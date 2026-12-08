@@ -40,6 +40,9 @@ import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
 import { Plane, emptyPlaneIntent } from "../systems/plane";
 import { GeneralOrders } from "../systems/generalOrders";
+import { FireSupport, SUPPORT_NAMES } from "../systems/support";
+import { Atmosphere } from "../render/weather";
+import { Buildings } from "../systems/buildings";
 import { attitude } from "../systems/flight";
 import { AirController } from "./AirController";
 import { ParaController, type DropRun } from "./ParaController";
@@ -115,6 +118,10 @@ export class Game {
   private renderer!: THREE.WebGLRenderer;
   private camera = new THREE.PerspectiveCamera(BALANCE.camera.fovDeg, 1, 0.05, 12000);
   private air!: AirController;
+  /** Radio calls to HQ for artillery, smoke and air strikes. */
+  private support!: FireSupport;
+  /** The town's houses, which explosions can bring down. */
+  private buildings!: Buildings;
   private para!: ParaController;
   private mapData!: MapData;
   private enemyNation: NationId = "germany";
@@ -192,6 +199,7 @@ export class Game {
   private allies!: Hostiles;
   private spawn = { pos: new THREE.Vector3(), yaw: 0 };
   private sun?: THREE.DirectionalLight;
+  private atmosphere: Atmosphere | null = null;
   private running = false;
   private rafId = 0;
   /** Hosting: keeps the battle running when the browser stops animation frames (hidden tab). */
@@ -295,6 +303,9 @@ export class Game {
       height: c.height,
     }));
     this.sun = this.world.scene.getObjectByName("sun") as THREE.DirectionalLight | undefined;
+    // Weather and the hour: relight the map, rain, night flares; men see less far.
+    this.atmosphere = new Atmosphere(this.world.scene, this.renderer, store.selection.weather ?? "clear", store.selection.timeOfDay ?? "day");
+    this.world.visibilityAt = (p) => this.atmosphere!.visibilityAt(p);
 
     const sel = store.selection;
     this.spawn.pos.set(...map.spawn.pos);
@@ -523,6 +534,13 @@ export class Game {
     this.air.dressAirfields(sel.nation, enemy.id);
     this.air.startRaids(sel.nation, enemy.id);
     this.air.onRaidNews = (text) => useGameStore.getState().pushFeed(text);
+    this.buildings = new Buildings(this.world, this.effects);
+    this.combat.onExplosion = (by, at, r, dmg) => this.buildings.explosion(at, r, dmg, by);
+    this.buildings.onCollapse = (h, by) => {
+      if (by && (by === this.player || by.id === this.playerTank?.id || by.id === this.air.playerPlaneSlot()?.plane.id)) useGameStore.getState().pushFeed("You brought a building down");
+      else if (this.player.position.distanceTo(new THREE.Vector3(h.spec.x, 0, h.spec.z)) < 300) useGameStore.getState().pushFeed("A building collapses nearby");
+    };
+    this.support = new FireSupport(this.world, this.combat, this.effects, (team, at) => !!this.air.raids?.launch(team, at));
     this.air.addTargets(enemy.id, map.targetPlanes ?? []);
     this.air.addFriendlies(sel.nation, map.friendlyPlanes ?? (map.targetPlanes ?? []).map((o) => ({ centre: [o.centre[0], o.centre[1] - 40, o.centre[2] + 300] as [number, number, number], radius: o.radius })));
     this.air.onEvent = (pl, text) => {
@@ -834,6 +852,7 @@ export class Game {
   dispose() {
     audio.stopAll();
     SoldierModel.detachLod();
+    this.atmosphere?.dispose();
     this.glints?.dispose();
     this.aircraftMarkers?.dispose();
     this.mp?.dispose();
@@ -893,6 +912,7 @@ export class Game {
     if ((this.lastCallout.get(s) ?? -Infinity) > now - CALLOUT_COOLDOWN_SEC) return;
     this.lastCallout.set(s, now);
     useGameStore.getState().pushCallout(`${s.slot} · ${s.role.name}`, text);
+    s.model.shout(1.4);
   }
 
   /**
@@ -1068,6 +1088,10 @@ export class Game {
         this.air.enter(this.player, pl);
         useGameStore.getState().pushFeed(`${stolen ? "Commandeered! " : ""}Flying the ${pl.def.name} — W throttle up, pull up past ${pl.def.stallKmh + 20} km/h`);
         return;
+      } else {
+        const body = this.nearBody();
+        const got = body && this.player.takeWeaponFrom(body);
+        if (got) useGameStore.getState().pushFeed(`Picked up a ${got} from ${body.label}`);
       }
     }
     if (this.squad.aliveCount() === 0) return;
@@ -1091,6 +1115,32 @@ export class Game {
     if (!this.wheel && inp.pressedThisFrame("squadWheel")) this.openWheel("squad");
     if (this.wheel?.kind === "order" && inp.releasedThisFrame("orderWheel")) this.closeWheel(true);
     if (this.wheel?.kind === "squad" && inp.releasedThisFrame("squadWheel")) this.closeWheel(true);
+  }
+
+  /** A fallen soldier close enough to take his weapon, carrying something other than ours. */
+  private nearBody(): Soldier | null {
+    const p = this.player;
+    if (!p.isAlive() || p.vehicle) return null;
+    const R = BALANCE.soldierLife.pickupM;
+    let best: Soldier | null = null;
+    let bestD: number = R;
+    const mine = p.weapons[p.weaponIndex]?.def.id;
+    for (const s of [...this.hostiles.all(), ...this.allies.all(), ...this.squad.members]) {
+      if (s.isAlive() || s === p || s.vehicle) continue;
+      const w = s.weapons[s.weaponIndex];
+      if (!w || w.def.id === mine) continue;
+      const d = s.position.distanceTo(p.position);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  private bodyWeaponName(): string | null {
+    const b = this.nearBody();
+    return b ? (b.weapons[b.weaponIndex]?.def.name ?? null) : null;
   }
 
   /** Put the commander straight into the player's tank (tank deployment). */
@@ -1290,8 +1340,8 @@ export class Game {
       const nation = team === 0 ? playerNation : this.enemyNation;
       const side = team === 0 ? "Friendly" : NATIONS[this.enemyNation].adjective;
       const into = team === 0 ? this.allies : this.hostiles;
-      const make = (role: RoleId, at: THREE.Vector3, label: string, fireMode: "semi" | "auto" = "semi") =>
-        new Soldier(this.world, this.combat, { nation, role, fireMode, team, position: at.clone().setY(0.1), yaw: 0, label });
+      const make = (role: RoleId, at: THREE.Vector3, label: string, fireMode: "semi" | "auto" = "semi", yaw = 0) =>
+        new Soldier(this.world, this.combat, { nation, role, fireMode, team, position: at.clone().setY(0.1), yaw, label });
       const general = make("regular", hq.generalPost, `${side} general`);
       into.add(general, hq, hq.generalPost, "hold");
       this.command.setGeneral(team, general);
@@ -1301,6 +1351,115 @@ export class Game {
         into.add(mg, hq, p, "hold");
       });
       hq.guardPosts.slice(0, BALANCE.command.guardRiflemen).forEach((p, i) => into.add(make(i % 2 ? "regular" : "recon", p, `${side} HQ guard`), hq, p, "hold"));
+      // The staff: officers at the map table, a radioman at his set, a runner carrying messages.
+      hq.staffPosts.forEach((p) => {
+        const o = make("regular", p, `${side} staff officer`, "semi", Math.atan2(-(hq.table.x - p.x), -(hq.table.z - p.z)));
+        into.add(o, hq, p, "hold");
+      });
+      const radioman = make("regular", hq.radioPost, `${side} radioman`);
+      radioman.forceStance("crouch");
+      into.add(radioman, hq, hq.radioPost, "hold");
+      const runner = make("light", hq.runnerPost, `${side} runner`);
+      into.add(runner, hq, hq.runnerPost, "hold");
+      this.hqLife.push({ team, hq, runner, general, t: BALANCE.hqLife.runnerFirstSec * (0.5 + Math.random()), out: false });
+    }
+  }
+
+  /** People moving round each HQ: the runner's errands to the front, the general at his map. */
+  /** AI friends running to a wounded man: wounded → medic. */
+  private medics = new Map<Soldier, Soldier>();
+  private patchingHud: string | null = null;
+  /**
+   * The wounded (see Soldier.downed): a friend who stays beside one patches him up. The nearest AI
+   * friend of the same garrison runs over to help; squad mates call out "Medic!".
+   */
+  private updateWounded(dt: number) {
+    const W = BALANCE.wounded;
+    const groups: { list: Soldier[]; group: Hostiles | null }[] = [
+      { list: this.squad.members, group: null },
+      { list: this.allies.all(), group: this.allies },
+      { list: this.hostiles.all(), group: this.hostiles },
+    ];
+    const everyone = groups.flatMap((g) => g.list);
+    this.patchingHud = null;
+    for (const { list, group } of groups) {
+      for (const w of list) {
+        if (w.downed <= 0 || !w.isAlive()) {
+          const m = this.medics.get(w);
+          if (m) {
+            this.medics.delete(w);
+            if (m.isAlive()) (m.team === 0 ? this.allies : this.hostiles).sendBack(m);
+          }
+          continue;
+        }
+        w.onMedicCall ??= (x) => {
+          if (x.team !== 0 || x.position.distanceTo(this.player.position) > 90) return;
+          if (this.squad.isMember(x)) this.callout(x, "Medic! I'm hit — help me!");
+        };
+        // Anyone of his side beside him (not down himself) works on him.
+        const friend = [...everyone, this.player].find((f) => f !== w && f.team === w.team && f.isAlive() && f.downed <= 0 && !f.vehicle && f.position.distanceTo(w.position) < W.patchM);
+        if (friend) {
+          w.patching += dt;
+          if (friend === this.player) this.patchingHud = `Patching up ${w.label}… ${Math.max(0, W.patchSec - w.patching).toFixed(1)} s`;
+          if (w.patching >= W.patchSec) {
+            w.revive();
+            friend.model.gesture("pointDown", 0.8);
+            if (w.team === 0 && (friend === this.player || this.squad.isMember(w))) useGameStore.getState().pushFeed(`${w.label} is patched up and back in the fight`);
+          }
+        } else w.patching = Math.max(0, w.patching - dt * 0.5);
+        // Send the nearest garrison friend over.
+        if (group && !this.medics.has(w)) {
+          let best: Soldier | null = null;
+          let bestD: number = W.medicRangeM;
+          for (const f of list) {
+            if (f === w || !f.isAlive() || f.downed > 0 || f.vehicle || [...this.medics.values()].includes(f)) continue;
+            const d = f.position.distanceTo(w.position);
+            if (d < bestD) {
+              bestD = d;
+              best = f;
+            }
+          }
+          if (best && group.repost(best, w.position.clone().setY(0), "rush")) this.medics.set(w, best);
+        }
+      }
+    }
+  }
+
+  private saluteCool = 0;
+  private hqLife: { team: number; hq: HeadquartersLayout; runner: Soldier; general: Soldier; t: number; out: boolean }[] = [];
+  private updateHqLife(dt: number) {
+    const H = BALANCE.hqLife;
+    this.saluteCool -= dt;
+    for (const l of this.hqLife) {
+      // Report to the general and he returns the salute.
+      if (l.team === 0 && this.saluteCool <= 0 && l.general.isAlive() && !this.player.vehicle && this.player.position.distanceTo(l.general.position) < 5) {
+        this.saluteCool = 30;
+        l.general.model.gesture("salute", 2);
+      }
+      const group = l.team === 0 ? this.allies : this.hostiles;
+      if (l.general.isAlive() && !l.general.aiming && !l.general.model.gesturing() && Math.random() < dt / H.pointEverySec) {
+        l.general.model.gesture("pointDown", 2.2);
+        l.general.model.shout(1.6);
+      }
+      if (!l.runner.isAlive()) continue;
+      l.t -= dt;
+      if (l.t > 0) continue;
+      if (!l.out) {
+        // Off to the nearest point we hold (or are fighting for) with a message.
+        const pts = this.battle.points.filter((p) => p.owner === l.team || p.present[l.team] > 0);
+        const near = pts.sort((a, b) => Math.hypot(a.x - l.hq.tent.x, a.z - l.hq.tent.z) - Math.hypot(b.x - l.hq.tent.x, b.z - l.hq.tent.z))[0];
+        if (!near) {
+          l.t = H.runnerEverySec;
+          continue;
+        }
+        group.repost(l.runner, new THREE.Vector3(near.x, 0, near.z), "rush");
+        l.out = true;
+        l.t = H.runnerAwaySec;
+      } else {
+        group.repost(l.runner, l.hq.runnerPost, "rush");
+        l.out = false;
+        l.t = H.runnerEverySec;
+      }
     }
   }
 
@@ -1482,6 +1641,63 @@ export class Game {
     return list.filter((s) => s.isAlive() && s.team === team);
   }
 
+  /**
+   * J picks the kind of fire support, K calls it on the point under the crosshair (README: fire
+   * support). Not from an aircraft's cockpit: the pilot has his own guns.
+   */
+  private radio(dt: number) {
+    const st = useGameStore.getState();
+    const inp = this.input;
+    const flying = !!this.air.playerPlaneSlot()?.plane.occupant && this.air.playerPlaneSlot()!.plane.occupant === this.player;
+    if (!st.paused && !flying && !this.redeploying) {
+      if (inp.wasPressed("radioSelect")) this.support.cycle();
+      if (inp.wasPressed("radio")) this.callSupport();
+    }
+    // The enemy shells points of ours that their men are fighting for.
+    const enemyGen = this.command.sides[1].commander;
+    this.support.update(
+      dt,
+      enemyGen
+        ? {
+            shooter: enemyGen,
+            hq: enemyGen.isAlive(),
+            targets: this.battle.points.filter((p) => p.owner === 0 && p.present[1] > 0).map((p) => new THREE.Vector3(p.x, 0, p.z)),
+          }
+        : undefined,
+    );
+    const S = this.support;
+    st.setSupport({ selected: SUPPORT_NAMES[S.selected], left: S.left[S.selected], all: { ...S.left } });
+  }
+
+  private callSupport() {
+    const st = useGameStore.getState();
+    const origin = this.camera.position.clone();
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const hit = this.world.raycast(origin, dir, BALANCE.support.maxRangeM + 200, undefined, { owner: this.player, others: this.squad.members });
+    let at: THREE.Vector3;
+    if (hit) at = hit.point;
+    else if (dir.y < -0.01) at = origin.clone().addScaledVector(dir, -origin.y / dir.y);
+    else {
+      st.pushFeed("Radio: no target — look at the ground where you want it");
+      return;
+    }
+    const gen = this.command.sides[0].commander;
+    const friends = [this.player, ...this.squad.members, ...this.allies.all()].filter((s) => s.isAlive()).map((s) => s.position);
+    const kind = this.support.selected;
+    const r = this.support.call(this.player, this.player.position, at, friends, !!gen && gen.isAlive(), kind);
+    this.orders ??= new GeneralOrders(st.selection.nation);
+    const grid = `${Math.round(at.x)}, ${Math.round(-at.z)}`;
+    if (r.ok) {
+      const what = kind === "artillery" ? "Fire mission" : kind === "smoke" ? "Smoke mission" : "Bombers are on their way";
+      st.setGeneralOrder(this.orders.say(`${what} at grid ${grid} — ${kind === "airstrike" ? "keep your heads down" : `shot, ${Math.round(r.eta)} seconds`}!`));
+      st.pushFeed(`Radio: ${SUPPORT_NAMES[kind]} called at ${grid} (${this.support.left[kind]} left)`);
+    } else {
+      const why = { "none-left": `No more ${SUPPORT_NAMES[kind].toLowerCase()} available`, "no-hq": "HQ isn't answering — the general is dead", "too-far": "Out of range — too far from your position", "danger-close": "Negative — danger close, our men are there", unavailable: "Nothing available to send" }[r.reason];
+      if (r.reason !== "no-hq") st.setGeneralOrder(this.orders.say(why + "!"));
+      st.pushFeed(`Radio: ${why}`);
+    }
+  }
+
   /** The general's radio: see systems/generalOrders.ts. */
   private orders: GeneralOrders | null = null;
   private shoutOrders() {
@@ -1503,7 +1719,10 @@ export class Game {
       ourGeneralAlive: this.command.sides[0].stage === 0,
       enemyGeneralAlive: this.command.sides[1].stage === 0,
     });
-    if (o) st.setGeneralOrder(o);
+    if (o) {
+      st.setGeneralOrder(o);
+      this.command.sides[0].commander?.model.shout(3);
+    }
   }
 
   private onCommandEvent(e: CommandEvent) {
@@ -1955,6 +2174,13 @@ export class Game {
     const fb = this.squad.issue(type, point, target, only);
     if (fb.members.length === 0) return;
     this.markers.order(type, target ? undefined : point, target);
+    // The leader signals it: wave them on, point at the target, hand up to halt.
+    if (this.player.isAlive() && !this.player.vehicle) {
+      if (type === "rush" || type === "follow") this.player.model.gesture("wave", 1.6);
+      else if (type === "fire") this.player.model.gesture("point", 1.4);
+      else if (type === "hold") this.player.model.gesture("halt", 1.2);
+      this.player.model.shout(1.2);
+    }
     const who = only ? `${only.slot} · ${only.role.name}` : "Squad";
     useGameStore.getState().pushFeed(`${who}: ${ORDER_LABELS[type]}${target ? ` → ${target.label}` : ""}`);
   }
@@ -2228,6 +2454,7 @@ export class Game {
         useGameStore.getState().pushFeed("Squad redeployed");
       }
     }
+    this.radio(dt);
     this.air.hold = this.walk.active;
     const bailed = this.air.tick(dt, this.player, useGameStore.getState().settings.flightControls);
     if (bailed) {
@@ -2315,6 +2542,8 @@ export class Game {
       else this.chargeTickets();
       this.shoutOrders();
     }
+    this.updateHqLife(dt);
+    this.updateWounded(dt);
     this.updateObjectives(dt);
 
     // Damage feedback for the controlled soldier.
@@ -2434,6 +2663,7 @@ export class Game {
     updateSea(this.world.time);
     for (const m of this.squad.members) if (!m.vehicle) m.model.setVisible(m !== p || !firstPerson || !p.isAlive());
     SoldierModel.tickAll(dt, this.camera);
+    this.atmosphere?.update(dt, this.camera, () => this.battle.points.filter((o) => o.present[0] > 0 || o.present[1] > 0).map((o) => new THREE.Vector3(o.x, this.world.terrainHeight(o.x, o.z), o.z)));
     this.viewModel.setNation(p.nation);
     this.viewModel.root.visible = firstPerson && p.isAlive() && !p.isScoped();
     this.viewModel.setWeaponClass(p.weapon.def.class);
@@ -2488,6 +2718,9 @@ export class Game {
         para: this.playerRun ? this.para.hud(this.playerRun) : null,
         nearPlane: !tank && !plane && !!this.air.nearPlane(p),
         nearEnemyPlane: !tank && !plane && !!this.air.nearPlane(p) && this.air.isEnemyPlane(p, this.air.nearPlane(p)!),
+        nearWeapon: !tank && !plane ? this.bodyWeaponName() : null,
+        patching: this.patchingHud,
+        downed: p.downed > 0 ? Math.ceil(p.downed) : 0,
         chute: p.chute,
       });
       store.setTankHud(

@@ -70,4 +70,11 @@ export class GeneralOrders {
     const g = GENERALS[this.nation];
     return { id: this.next++, rank: g.rank, name: g.name, text };
   }
+
+  /** Something said straight away (answering a radio call), outside the usual cool-downs. */
+  say(text: string): ShoutedOrder {
+    this.quiet = 0;
+    const g = GENERALS[this.nation];
+    return { id: this.next++, rank: g.rank, name: g.name, text };
+  }
 }

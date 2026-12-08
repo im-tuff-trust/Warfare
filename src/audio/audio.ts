@@ -24,7 +24,8 @@ export type SoundKind =
   | "explosion"
   | "rocket"
   | "ricochet"
-  | "penetration";
+  | "penetration"
+  | "whistle";
 
 export type EngineKind = "tank" | "plane" | "heli";
 
@@ -59,6 +60,7 @@ const RECIPES: Record<SoundKind, Recipe> = {
   explosion: { filter: "lowpass", fc: 600, q: 0.4, decay: 1.4, gain: 1.4, thump: [70, 22, 1.4], ref: 45, maxM: 5000 },
   rocket: { filter: "highpass", fc: 900, q: 0.4, decay: 0.7, gain: 0.6, ref: 20, maxM: 1200 },
   ricochet: { filter: "highpass", fc: 2500, q: 0.6, decay: 0.05, gain: 0.35, ping: [3200, 1400], ref: 8, maxM: 300 },
+  whistle: { filter: "highpass", fc: 3200, q: 0.3, decay: 0.3, gain: 0.35, ping: [1500, 650], ref: 30, maxM: 900 },
   penetration: { filter: "bandpass", fc: 900, q: 1.2, decay: 0.25, gain: 0.8, thump: [200, 70, 0.6], ref: 15, maxM: 800 },
 };
 

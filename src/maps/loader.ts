@@ -366,6 +366,7 @@ const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.de
 
 function makeSky(cl: Climate = climateOf(undefined)): Sky {
   const sky = new Sky();
+  sky.name = "sky";
   sky.scale.setScalar(9000);
   const u = sky.material.uniforms;
   u["turbidity"].value = cl.turbidity;
@@ -751,6 +752,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   if (map.town) {
     const town = new TownBuilder(map.town).build();
     town.addTo(world);
+    world.houses = town.destructible;
     cover.push(...town.cover);
     if (map.town.name) {
       const s = labelSprite(map.town.name);

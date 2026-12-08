@@ -1,4 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
+import type { TownHouse } from "../maps/town";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { BALANCE } from "../config/balance";
@@ -137,6 +138,10 @@ export class World {
   time = 0;
   /** Ground height at (x, z): 0 on the flat, more on hills (set by the map loader). */
   terrainHeight: (x: number, z: number) => number = () => 0;
+  /** Houses that can be knocked down (the town's; see systems/buildings.ts). */
+  houses: TownHouse[] = [];
+  /** How far men can see at a point (weather, night, flares): multiplies spotting range. */
+  visibilityAt: (p: THREE.Vector3) => number = () => 1;
   /** A side's morale (1 normal; lower after its general falls). Set by the Game. */
   morale: (team: number) => number = () => 1;
   /** Landing hazards for paratroopers (README §6.1). */
@@ -287,6 +292,36 @@ export class World {
       return;
     }
     this.addTemplate(World.BOX, center, half, rotation);
+  }
+
+  /**
+   * Solid boxes that can be taken away later (a house that can be knocked down): one fixed body
+   * with a single trimesh collider, which steps as cheaply as the baked statics. Returns the body.
+   */
+  addRemovableSolid(boxes: { c: THREE.Vector3Like; h: THREE.Vector3Like; q?: THREE.Quaternion }[]): RAPIER.RigidBody | null {
+    if (!boxes.length) return null;
+    const verts: number[] = [];
+    const idx: number[] = [];
+    const p = World.BOX.attributes.position;
+    const ix = World.BOX.index!;
+    const v = new THREE.Vector3();
+    for (const b of boxes) {
+      const base = verts.length / 3;
+      for (let i = 0; i < p.count; i++) {
+        v.set(p.getX(i) * b.h.x, p.getY(i) * b.h.y, p.getZ(i) * b.h.z);
+        if (b.q) v.applyQuaternion(b.q);
+        verts.push(v.x + b.c.x, v.y + b.c.y, v.z + b.c.z);
+      }
+      for (let i = 0; i < ix.count; i++) idx.push(base + ix.getX(i));
+    }
+    const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(idx)).setCollisionGroups(GROUPS.world), body);
+    return body;
+  }
+
+  /** Take away a removable solid (see addRemovableSolid). */
+  removeSolid(body: RAPIER.RigidBody | null) {
+    if (body) this.physics.removeRigidBody(body);
   }
 
   /** A static upright cylinder (tree trunks, posts): batched until bakeStatics(). */

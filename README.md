@@ -141,6 +141,8 @@ Weapon stats (per entry): damage, rate of fire, magazine size, reload time, effe
 | Aim / fire | Right mouse / left mouse |
 | Reload | `R` |
 | Grenade / smoke | `G` / `T` |
+| Radio: choose / call fire support | `J` / `K` |
+| Take a fallen soldier's weapon | `E` (standing over the body) |
 | Walk around inside your vehicle | `I` |
 | Switch weapon | `Mouse wheel` |
 | Interact / enter vehicle | `E` |
@@ -420,6 +422,16 @@ Every soldier is **one continuous skinned mesh**, not a stack of capsules and sp
 
 Two detail levels share one skeleton: the fine body (about 41k triangles) within `BALANCE.render.soldierDetailM` (25 m, scaled by zoom), a coarse one (about 12k) beyond, and the existing far stand-ins past `soldierLodM`. The shapes are built once on first use and cached per outfit. Boat crews bake the coarse body on the CPU into their single static mesh.
 
+**Faces and hand signals.** Soldiers blink every few seconds. Their mouths open and work when they shout: callouts, the general's orders, sometimes when they open fire. The squad leader (you) signals each order: a wave forward for rush and follow, a point for fire, a raised hand for hold. Your general leans over his map and points at it, and returns your salute when you report to him. During a gesture the weapon hangs in the left hand (`SoldierModel.gesture`: point, pointDown, wave, salute, halt).
+
+**Helmets and weapons.** A killed soldier's helmet comes off about half the time (`BALANCE.soldierLife`) and bounces away across the ground. Stand over a body carrying a different weapon and press `E` ("E — take the …") to swap yours for it. You get its magazine and reserve as they are, and the body keeps yours.
+
+### Wounded and medics
+
+A killing hit that isn't to the head, and isn't a blast big enough to tear him apart, leaves a soldier **down** 40% of the time instead (`BALANCE.wounded`). This applies to both sides, including you. A downed man lies prone and can only crawl. He can't shoot. He calls "Medic!" every few seconds (squad mates call it out on your HUD), and he bleeds out after 45 s.
+
+Any friend who stays within 2 m of him for 4 s patches him up, and he gets back up with 35% health. That includes you: the HUD counts the patching down. The nearest AI soldier of his garrison runs over to help. Shoot a downed man again and he dies. The AI doesn't waste rounds on the helpless while others are fighting.
+
 ---
 
 ## 8. Maps
@@ -495,6 +507,66 @@ Your side's general shouts orders over the radio, in a banner across the top of 
 - otherwise, a standing order every 40 s or so: push on the next objective, or "keep the pressure on" or "hold the line" when the tickets swing.
 
 Each kind of shout has its own cool‑down (`BALANCE.generals`). A dead general says nothing. The generals are fictional.
+
+### Fire support by radio
+
+Call HQ for help (`src/systems/support.ts`, `BALANCE.support`):
+- `J` cycles the kind of support. The HUD chip shows it and the uses left.
+- `K` calls it on the point under your crosshair.
+- The general acknowledges in the banner ("Fire mission at grid …, shot, 6 seconds!").
+
+| Kind | Uses | What arrives |
+|---|---|---|
+| Artillery barrage | 3 | 10 HE rounds scattered 26 m round the point over 7 s, each heralded by a whistle |
+| Smoke screen | 3 | 4 smoke rounds building a screen that blocks sight for 45 s |
+| Air strike | 1 | a bomber formation sent at the point |
+
+HQ refuses:
+- calls more than 1.4 km from you;
+- artillery "danger close" to your own men;
+- any call once the general is dead.
+
+The enemy does the same: every couple of minutes, while their general lives, they shell a point of ours their men are fighting for.
+
+### A living HQ
+
+Each headquarters tent has:
+- a hand-drawn situation map pinned to the table;
+- a field radio on a crate with its whip antenna up;
+- a plain unit pennant on a pole (no national or party emblems);
+- two staff officers at the map table;
+- a radioman crouched at his set;
+- a runner who carries messages to the nearest point his side holds and comes back (`BALANCE.hqLife`).
+
+### Weather and time of day
+
+Pick them on the main menu under "Weather & time of day" (`src/data/weather.ts`, `src/render/weather.ts`, `BALANCE.weather`). They scale the map's own climate lighting, so a snow map at dusk still reads as snow.
+
+| Weather | Effect | Spotting range |
+|---|---|---|
+| Clear | | ×1 |
+| Overcast | weak sun, flat grey sky | ×0.95 |
+| Rain | rain streaks round the camera, fog from 120 m | ×0.75 |
+| Fog | fog closes in from 15 m to 260 m | ×0.45 |
+
+| Time | Effect | Spotting range |
+|---|---|---|
+| Day | | ×1 |
+| Dusk | the sun sits on the horizon, long shadows, orange light | ×0.75 |
+| Night | faint moonlight; illumination flares go up over the fighting | ×0.4 |
+
+At night, a flare goes up over a contested objective every 20 s or so. It bursts 160 m up, drifts down under its little parachute and lights 300 m of ground. Under a flare, men can see each other again.
+
+### Destructible buildings
+
+Every house, shop and block in a town can be knocked down (`src/systems/buildings.ts`, `BALANCE.buildings`). Each has structural strength in proportion to its size. Explosions in or beside it wear it down: shells, bombs, artillery, and (barely) grenades. Rifle and armour-piercing rounds don't count.
+
+As a rough guide:
+- a small house takes about three 75 mm HE shells;
+- a big three-storey block takes about ten, or a few artillery rounds;
+- one bomb flattens either.
+
+When a house gives out, it comes down in a cloud of dust, and anyone inside takes heavy damage. What's left is broken wall stumps round a heap of rubble, solid enough to climb and take cover behind. The church and its tower stand. Each house has its own mesh and its own trimesh collider, so it can be removed cleanly.
 
 ## 11. Audio
 
