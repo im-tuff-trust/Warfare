@@ -280,6 +280,16 @@ Transports are AI-flown in v1 (used for the paratrooper spawn). The player flies
 
 **Crew stations:** in the B-17, `1` is the pilot's seat and `2`–`5` put you on the chin, top, ball or tail guns (`V` steps to the next). On a gun the camera is at the turret (inside the ball, looking out between the barrels) and the mouse aims it, `LMB` fires, and the bomber holds the heading and height it had when you left the controls. That gunner's figure steps aside while you're there.
 
+**Airfields** (user request: lots of aircraft, a real airfield): each runway is dressed for its own side's nation (`src/render/airfield.ts`):
+- **Ground:** a parallel taxiway with link roads and threshold markings.
+- **Flight line:** concrete hardstands in U‑shaped earth revetments, with the side's fighters and attack planes parked nose‑out.
+- **Heavy hardstands:** across the runway, for bombers and transports (B‑17s on the American side).
+- **Hangars:** two arched hangars by the pad, each with an aircraft inside.
+- **Buildings and kit:** a control tower, fuel bowsers, bomb trolleys, fuel drum stacks, sandbagged flak pits and crew tents.
+- **Ground crew:** figures standing about the aircraft.
+
+Parked aircraft are the real plane models, baked into one mesh per material. The rest of the dressing is merged by material, so it costs few draw calls. Counts are in `BALANCE.airfield`.
+
 ### 5.2 Aircraft customization (Hangar)
 
 Planes have **hardpoints** (fighters 2–3, attackers 4–6). Every item adds weight, which lowers speed, climb rate and turn rate.
@@ -458,6 +468,19 @@ Implementation: behavior trees or simple utility-based state machines in `src/ai
 - **Plane:** airspeed, altitude, throttle, fuel, ammo per weapon, bombs/rockets remaining, damage silhouette, direction arrow to home airstrip.
 
 ---
+
+### The general's orders
+
+Your side's general shouts orders over the radio, in a banner across the top of the screen. Where the browser has a voice, he is also spoken aloud in a gruff voice at the game volume (`src/systems/generalOrders.ts`, lines in `src/data/generals.ts`).
+
+**When he shouts:**
+- at the start, naming the objective to take;
+- when an objective is taken, lost or comes under attack;
+- when new enemy armour or aircraft are spotted;
+- when the enemy general falls;
+- otherwise, a standing order every 40 s or so: push on the next objective, or "keep the pressure on" or "hold the line" when the tickets swing.
+
+Each kind of shout has its own cool‑down (`BALANCE.generals`). A dead general says nothing. The generals are fictional.
 
 ## 11. Audio
 

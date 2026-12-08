@@ -39,6 +39,7 @@ import { healFraction } from "../systems/damage";
 import { Squad } from "../systems/squad";
 import { Spotting, type Spotter } from "../systems/spotting";
 import { Plane, emptyPlaneIntent } from "../systems/plane";
+import { GeneralOrders } from "../systems/generalOrders";
 import { attitude } from "../systems/flight";
 import { AirController } from "./AirController";
 import { ParaController, type DropRun } from "./ParaController";
@@ -519,6 +520,7 @@ export class Game {
       else st.pushFeed(ours ? "Our airbase supplies are gone: no more friendly planes" : "Enemy airbase supplies destroyed: their air force is grounded!");
       if (!ours && (by === this.player.id || by === this.playerPlane?.id)) this.stats.kills++;
     };
+    this.air.dressAirfields(sel.nation, enemy.id);
     this.air.addTargets(enemy.id, map.targetPlanes ?? []);
     this.air.addFriendlies(sel.nation, map.friendlyPlanes ?? (map.targetPlanes ?? []).map((o) => ({ centre: [o.centre[0], o.centre[1] - 40, o.centre[2] + 300] as [number, number, number], radius: o.radius })));
     this.air.onEvent = (pl, text) => {
@@ -1471,6 +1473,30 @@ export class Game {
     return list.filter((s) => s.isAlive() && s.team === team);
   }
 
+  /** The general's radio: see systems/generalOrders.ts. */
+  private orders: GeneralOrders | null = null;
+  private shoutOrders() {
+    const st = useGameStore.getState();
+    this.orders ??= new GeneralOrders(st.selection.nation);
+    const B = this.battle;
+    let armour = 0;
+    let air = 0;
+    for (const d of this.spotting.spotted()) {
+      if (d.isAircraft) air++;
+      else if (d.isVehicle) armour++;
+    }
+    const start = BALANCE.battle.startingTickets;
+    const o = this.orders.update(1, {
+      points: B.points.map((p) => ({ name: p.name, owner: p.owner, contested: p.present[0] > 0 && p.present[1] > 0 })),
+      tickets: [B.tickets[0] / start, B.tickets[1] / start],
+      enemyArmour: armour,
+      enemyAir: air,
+      ourGeneralAlive: this.command.sides[0].stage === 0,
+      enemyGeneralAlive: this.command.sides[1].stage === 0,
+    });
+    if (o) st.setGeneralOrder(o);
+  }
+
   private onCommandEvent(e: CommandEvent) {
     const st = useGameStore.getState();
     const ours = e.team === 0;
@@ -2278,6 +2304,7 @@ export class Game {
         this.mp?.end(res.winner === 0 ? 0 : 1, res.reason);
       }
       else this.chargeTickets();
+      this.shoutOrders();
     }
     this.updateObjectives(dt);
 

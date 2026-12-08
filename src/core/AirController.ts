@@ -1,5 +1,6 @@
 import { PlaneBrain } from "../ai/planeAI";
 import * as THREE from "three";
+import { dressAirfield } from "../render/airfield";
 import { BALANCE } from "../config/balance";
 import type { NationId } from "../data/nations";
 import { planesOf, type PlaneDef } from "../data/planes";
@@ -200,7 +201,7 @@ export class AirController {
   addBases(bases: readonly AirbaseData[]) {
     for (const b of bases) {
       this.bases.push(b);
-      if (b.team !== 0 && b.pad) this.drawRunway(b.runway, b.pad);
+      if (b.team !== 0 && b.pad) this.drawRunway(b.runway, b.pad, b.team);
       for (const d of b.dumps) {
         const dump = new SupplyDump(this.world, this.effects, b.team, new THREE.Vector3(d.x, 0, d.z), d.kind);
         dump.onDestroyed = (dd, by) => {
@@ -626,7 +627,19 @@ export class AirController {
     this.drawRunway(a.runway, a.pad);
   }
 
-  private drawRunway(r: AirbaseData["runway"], pad0: { x: number; z: number; radius: number }) {
+  /** Runways drawn so far, with their side (for dressAirfields). */
+  private fields: { r: AirbaseData["runway"]; pad: { x: number; z: number; radius: number }; team: number }[] = [];
+
+  /**
+   * Make each runway a working airfield (taxiways, revetments, parked aircraft of that side's
+   * nation, hangars, tower, vehicles, crews): see render/airfield.ts.
+   */
+  dressAirfields(friendly: NationId, enemy: NationId) {
+    this.fields.forEach((f, i) => dressAirfield(this.world, f.r, f.pad, f.team === 0 ? friendly : enemy, i + 1));
+  }
+
+  private drawRunway(r: AirbaseData["runway"], pad0: { x: number; z: number; radius: number }, team = 0) {
+    this.fields.push({ r, pad: pad0, team });
     const scene = this.world.scene;
     const a = { pad: pad0 };
     const runway = new THREE.Mesh(new THREE.PlaneGeometry(r.width, r.length), new THREE.MeshStandardMaterial({ color: 0x5f5d55, roughness: 1 }));
@@ -651,11 +664,8 @@ export class AirController {
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(a.pad.x, 0.06, a.pad.z);
     scene.add(ring);
-    // Hangars beside the pad.
+    // (Hangars, parked aircraft and the rest: dressAirfields.)
     const hangarMat = new THREE.MeshStandardMaterial({ color: 0x7a7565, roughness: 0.9 });
-    for (const dx of [-75, 75]) {
-      this.world.addStaticBox({ x: a.pad.x + dx, y: 5, z: a.pad.z + 10 }, { x: 30, y: 10, z: 26 }, hangarMat);
-    }
     // Windsock.
     this.world.addStaticBox({ x: a.pad.x + 45, y: 4, z: a.pad.z - 30 }, { x: 0.3, y: 8, z: 0.3 }, hangarMat);
     const sock = new THREE.Mesh(new THREE.ConeGeometry(0.6, 3, 8, 1, true).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe46a2a, side: THREE.DoubleSide }));

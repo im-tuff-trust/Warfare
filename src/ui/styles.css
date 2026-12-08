@@ -472,3 +472,41 @@ label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   letter-spacing: 0.04em;
   pointer-events: none;
 }
+
+/* The general's shouted orders, across the top under the battle bar. */
+.general-shout {
+  position: absolute;
+  top: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(760px, 86vw);
+  padding: 8px 18px 10px;
+  background: linear-gradient(180deg, rgba(40, 30, 12, 0.88), rgba(20, 16, 8, 0.8));
+  border: 1px solid rgba(230, 190, 110, 0.6);
+  border-left: 4px solid #d8a03a;
+  color: #f6e3b8;
+  text-align: center;
+  pointer-events: none;
+  animation: shout-in 0.35s ease-out, shout-shake 0.5s ease-in-out 0.35s 2;
+  z-index: 5;
+}
+.general-shout .who {
+  font: 600 11px/1.3 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #d8b87a;
+}
+.general-shout .what {
+  font: 800 17px/1.3 system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 2px #000;
+}
+@keyframes shout-in {
+  from { opacity: 0; transform: translate(-50%, -12px) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes shout-shake {
+  0%, 100% { transform: translate(-50%, 0); }
+  25% { transform: translate(calc(-50% - 2px), 0); }
+  75% { transform: translate(calc(-50% + 2px), 0); }
+}

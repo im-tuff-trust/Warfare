@@ -1,3 +1,4 @@
+import type { ShoutedOrder } from "../systems/generalOrders";
 import type { BoatKind } from "../data/boats";
 import { DEFAULT_MAP, MAPS, type MapId } from "../data/maps";
 import { create } from "zustand";
@@ -497,6 +498,9 @@ interface GameStore {
   report: AfterAction | null;
   setReport: (r: AfterAction | null) => void;
   setBattleResult: (r: { won: boolean; reason: string } | null) => void;
+  /** The friendly general's latest shouted order (banner at the top of the screen). */
+  generalOrder: ShoutedOrder | null;
+  setGeneralOrder: (o: ShoutedOrder | null) => void;
 }
 
 const VALID_ROLES = ["recon", "heavy", "light", "regular"];
@@ -611,6 +615,8 @@ export const useGameStore = create<GameStore>((set) => ({
   report: null,
   setReport: (report) => set({ report }),
   setBattleResult: (battleResult) => set({ battleResult }),
+  generalOrder: null,
+  setGeneralOrder: (generalOrder) => set({ generalOrder }),
   setPaused: (paused) => set({ paused }),
   hangarOpen: false,
   setHangarOpen: (hangarOpen) => set({ hangarOpen }),

@@ -447,6 +447,20 @@ export const BALANCE = {
   },
 
   /** Aircraft (README §5). */
+  /** The general's shouted orders (HUD banner at the top). */
+  generals: {
+    /** A standing order when nothing has happened for this long. */
+    standingOrderSec: 40,
+    /** Never two shouts closer than this, nor the same kind of shout within repeatSec. */
+    minGapSec: 8,
+    repeatSec: 30,
+    /** Ticket lead (fraction of the start) for "winning" / "losing" shouts. */
+    swing: 0.15,
+    /** Seconds the banner stays up. */
+    showSec: 7,
+  },
+  /** Airfield dressing: parked aircraft on the flight line and the heavy hardstands, ground crew figures. */
+  airfield: { flightLine: 14, heavies: 5, groundCrew: 10 },
   /** Heavy bombers (B-17): the bomb-bay stick and the AI gunners in the turrets. */
   bomber: {
     /** Seconds between bombs in a stick while the release is held. */
