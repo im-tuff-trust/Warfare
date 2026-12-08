@@ -645,7 +645,10 @@ export class Plane implements Damageable {
     this.model.root.position.copy(st.pos);
     this.model.root.quaternion.copy(st.quat);
     this.model.update(dt, st.throttle, st.engineOn && this.alive, st.gearDown && this.health.gear > 0, this.health.wingL > 0, this.health.wingR > 0);
-    this.model.root.updateMatrixWorld(true);
+    // Perf: only this object and its parents, not the whole model (crew, guns, details): the
+    // renderer updates the rest once per frame; in-tick readers (getWorldPosition, localToWorld
+    // on the root) only need this.
+    this.model.root.updateWorldMatrix(true, false);
     this.body.setNextKinematicTranslation(st.pos);
     this.body.setNextKinematicRotation(st.quat);
   }

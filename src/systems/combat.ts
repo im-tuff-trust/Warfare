@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { ShellTrail } from "../render/shellTrail";
 import { BALANCE } from "../config/balance";
 import type { ShellStats } from "../data/tanks";
 import type { WeaponDef } from "../data/weapons";
@@ -56,6 +57,10 @@ interface Projectile {
   markerSec?: number;
   /** Flak: bursts when it passes this close to an enemy aircraft (and when its time fuze runs out). */
   proximityM?: number;
+  /** Shells: the visible trail, the muzzle velocity and time flown (to replay the path on clients). */
+  trail?: ShellTrail;
+  vel0?: THREE.Vector3;
+  flown?: number;
 }
 
 /**
@@ -456,6 +461,9 @@ export class Combat {
       gravityMult: BALANCE.tank.shellGravityMult,
       shooter,
       mesh: new THREE.Mesh(this.shellGeo, this.shellMat),
+      trail: this.effects.shellTrail(muzzle, Math.max(0.5, caliberMm / 75)),
+      vel0: dir.clone().multiplyScalar(shell.muzzleVelocity),
+      flown: 0,
       name: `${gunName} ${shell.kind}`,
       damage: shell.damage,
       penetrationMm: shell.penetrationMm,
@@ -591,20 +599,33 @@ export class Combat {
       if (burst) {
         p.pos.copy(burst);
         this.impact(p, null, dir);
+        this.endTrail(p, p.pos);
         this.world.scene.remove(p.mesh);
         this.projectiles.splice(i, 1);
         continue;
       }
       if (hit || p.life <= 0) {
         this.impact(p, hit, dir);
+        this.endTrail(p, hit ? hit.point : p.pos);
         this.world.scene.remove(p.mesh);
         this.projectiles.splice(i, 1);
         continue;
       }
       p.pos.addScaledVector(p.vel, dt);
+      if (p.trail) {
+        p.trail.moveTo(p.pos);
+        p.flown! += dt;
+      }
       p.mesh.position.copy(p.pos);
       p.mesh.lookAt(this.tmpB.copy(p.pos).add(p.vel));
     }
+  }
+
+  /** The shell's flight is over: its trail fades, and multiplayer clients get the path. */
+  private endTrail(p: Projectile, at: THREE.Vector3) {
+    if (!p.trail) return;
+    p.trail.end(at);
+    this.effects.shellPath(p.start, p.vel0!, p.gravityMult, p.flown! + 1 / 60);
   }
 
   private impact(p: Projectile, hit: RayHit | null, dir: THREE.Vector3) {

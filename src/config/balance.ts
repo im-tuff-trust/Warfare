@@ -93,6 +93,13 @@ export const BALANCE = {
     friendlyFire: true,
   },
 
+  /** Visual effects. */
+  effects: {
+    /** Shell trails: a point every this many metres of flight; the wake fades over this long. */
+    shellTrailStepM: 5,
+    shellTrailFadeSec: 1.8,
+  },
+
   /** AI soldiers far from the player update less often (README §12.5). */
   aiLod: {
     /** Beyond this, every 2nd tick… */
@@ -353,6 +360,11 @@ export const BALANCE = {
     minShadowRadiusM: 0.08,
     /** Dynamic resolution: frame time held around this (ms), scaling the pixel ratio. */
     targetFrameMs: 18,
+    /** Foliage LOD (medium/high): full tree and bush crowns within this of the camera, low-poly beyond; bushes not drawn past bushFarM. */
+    foliageNearM: 200,
+    bushFarM: 650,
+    /** Tree trunks are not drawn past this (thinner than a pixel). */
+    trunkFarM: 900,
     /** Lowest render scale dynamic resolution may use (of the quality's pixel ratio). */
     minRenderScale: 0.6,
     /** Medium/high: how strongly the sky's environment map lights and reflects on materials. */

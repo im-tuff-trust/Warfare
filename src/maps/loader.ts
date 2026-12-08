@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GROUPS, type World } from "../core/World";
+import { BALANCE } from "../config/balance";
 import type { Stance } from "../core/store";
 import type { RoleId } from "../data/roles";
 import type { NationId } from "../data/nations";
@@ -450,11 +451,13 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   // out of view are culled (there are thousands of trees and bushes).
   const trees = map.trees ?? [];
   const TILE = 500;
-  const tiles = <T,>(items: readonly T[], at: (t: T) => [number, number]) => {
+  // Medium/high draw only cheap stand-ins at a distance (see foliage below), in bigger tiles.
+  const FAR_TILE = quality === "low" ? TILE : 1000;
+  const tiles = <T,>(items: readonly T[], at: (t: T) => [number, number], size = FAR_TILE) => {
     const out = new Map<string, T[]>();
     for (const it of items) {
       const [x, z] = at(it);
-      const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+      const k = `${Math.floor(x / size)},${Math.floor(z / size)}`;
       (out.get(k) ?? out.set(k, []).get(k)!).push(it);
     }
     return [...out.values()];
@@ -472,7 +475,53 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
     mesh.computeBoundingSphere();
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
+    // Never moves: skip its matrix work every frame (thousands of these).
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     scene.add(mesh);
+    return mesh;
+  };
+  // Foliage LOD (perf): within foliageNearM of the camera crowns use the full clumped geometry;
+  // beyond, a low-poly crown with the same baked shading and no shadow (bushes vanish past
+  // bushFarM). The vertex shader collapses each instance in the layer it doesn't belong to, so
+  // nothing is drawn twice; a tile's detailed layer is skipped entirely once it is out of range.
+  const R = BALANCE.render;
+  const NEAR_TILE = 125;
+  const near: { mesh: THREE.InstancedMesh; x: number; z: number; r: number }[] = [];
+  const lodUniforms = { uLodCam: { value: new THREE.Vector3(0, 0, 1e9) }, uLodR: { value: R.foliageNearM } };
+  const lodMaterial = (base: THREE.MeshStandardMaterial, far: boolean, farCut = 1e9) => {
+    const m = base.clone();
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, lodUniforms);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform vec3 uLodCam;\nuniform float uLodR;").replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+#ifdef USE_INSTANCING
+{
+  float lodD = distance((modelMatrix * instanceMatrix[3]).xz, uLodCam.xz);
+  if (${far ? `lodD <= uLodR || lodD > ${farCut.toFixed(1)}` : "lodD > uLodR"}) transformed = vec3(0.0);
+}
+#endif`,
+      );
+    };
+    m.customProgramCacheKey = () => `foliage-lod-${far ? "far" : "near"}-${farCut}`;
+    return m;
+  };
+  const foliage = <T,>(richGeo: THREE.BufferGeometry, lowGeo: THREE.BufferGeometry, mats: [THREE.Material, THREE.Material], items: readonly T[], set: (m: THREE.Matrix4, c: THREE.Color, t: T) => void, shadow: boolean) => {
+    // The detailed layer in small tiles, so little beyond the switch-over is sent at all.
+    const m4 = new THREE.Matrix4();
+    const sub = new Map<number, T[]>();
+    for (const it of items) {
+      set(m4.identity(), new THREE.Color(), it);
+      const k = Math.floor(m4.elements[12] / NEAR_TILE) * 4096 + Math.floor(m4.elements[14] / NEAR_TILE);
+      (sub.get(k) ?? sub.set(k, []).get(k)!).push(it);
+    }
+    for (const part of sub.values()) {
+      const mesh = instanced(richGeo, mats[0], part, set, shadow);
+      const s = mesh.boundingSphere!;
+      near.push({ mesh, x: s.center.x, z: s.center.z, r: s.radius });
+    }
+    instanced(lowGeo, mats[1], items, set, false);
   };
   const UPY = new THREE.Vector3(0, 1, 0);
   const qa = new THREE.Quaternion();
@@ -484,21 +533,37 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 1 });
   const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, vertexColors: rich });
   const shadows = quality !== "low";
+  // Low-poly stand-ins for the far layer (shaded like the full ones).
+  const lowConifer = new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0);
+  const lowBroad = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.6, 1).translate(0, 0.6, 0);
+  shadeFoliage(lowConifer, 1.0, new THREE.Vector3(0, 0.5, 0));
+  shadeFoliage(lowBroad, 1.05, new THREE.Vector3(0, 0.5, 0));
+  const crownMats: [THREE.Material, THREE.Material] = [lodMaterial(crownMat, false), lodMaterial(crownMat, true)];
+  /** Medium/high: near and far layers; low: one cheap layer as before. */
+  const crowns = <T,>(geo: THREE.BufferGeometry, low: THREE.BufferGeometry, items: readonly T[], set: (m: THREE.Matrix4, c: THREE.Color, t: T) => void) => {
+    if (rich) foliage(geo, low, crownMats, items, set, shadows);
+    else instanced(geo, crownMat, items, set, shadows);
+  };
+  const lowTrunk = new THREE.CylinderGeometry(0.22, 0.35, 1, 4, 1, true).translate(0, 0.5, 0);
+  const trunkMats: [THREE.Material, THREE.Material] = [lodMaterial(trunkMat, false), lodMaterial(trunkMat, true, R.trunkFarM)];
+  type Tree = (typeof trees)[number];
+  const setTrunk = (m: THREE.Matrix4, _c: THREE.Color, t: Tree) => m.compose(new THREE.Vector3(t.x, 0, t.z), qa.identity(), new THREE.Vector3(1, t.h * (t.k === 1 ? 0.45 : 0.55), 1));
   for (const tile of tiles(trees, (t) => [t.x, t.z])) {
-    instanced(trunkGeo, trunkMat, tile, (m, _c, t) => m.compose(new THREE.Vector3(t.x, 0, t.z), qa.identity(), new THREE.Vector3(1, t.h * (t.k === 1 ? 0.45 : 0.55), 1)), false);
+    if (rich) foliage(trunkGeo, lowTrunk, trunkMats, tile, setTrunk, false);
+    else instanced(trunkGeo, trunkMat, tile, setTrunk, false);
     const con = tile.filter((t) => t.k === 1);
     const brd = tile.filter((t) => t.k !== 1);
     if (con.length)
-      instanced(coniferGeo, crownMat, con, (m, c, t) => {
+      crowns(coniferGeo, lowConifer, con, (m, c, t) => {
         m.compose(new THREE.Vector3(t.x, t.h * 0.3, t.z), qa.identity(), new THREE.Vector3(t.r, t.h * 0.75, t.r));
         c.setHSL(cl.conifer[0] + ((t.x * 7 + t.z) & 7) / 300, cl.conifer[1], cl.conifer[2] + ((t.x + t.z * 3) & 7) / 250);
-      }, shadows);
+      });
     if (brd.length)
-      instanced(broadGeo, crownMat, brd, (m, c, t) => {
+      crowns(broadGeo, lowBroad, brd, (m, c, t) => {
         const r = t.r * 1.1;
         m.compose(new THREE.Vector3(t.x, t.h * 0.45, t.z), qa.setFromAxisAngle(UPY, t.x), new THREE.Vector3(r, t.h * 0.55, r));
         c.setHSL(cl.broad[0] + ((t.x * 3 + t.z) & 7) / 200, cl.broad[1], cl.broad[2] + ((t.x * 5 + t.z) & 7) / 160);
-      }, shadows);
+      });
   }
   for (const t of trees) {
     world.addStaticCylinder({ x: t.x, y: t.h * 0.25, z: t.z }, t.h * 0.25, 0.35);
@@ -509,11 +574,16 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   if (bushes.length) {
     const geo = rich ? foliageGeometry(3, 7).scale(1, 0.8, 1).translate(0, -0.05, 0) : new THREE.IcosahedronGeometry(1, 0).scale(1, 0.7, 1).translate(0, 0.4, 0);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, vertexColors: rich });
+    const lowBush = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.75, 1).translate(0, 0.3, 0);
+    shadeFoliage(lowBush, 1.0, new THREE.Vector3(0, 0.4, 0));
+    const bushMats: [THREE.Material, THREE.Material] = [lodMaterial(mat, false), lodMaterial(mat, true, R.bushFarM)];
+    const setBush = (m: THREE.Matrix4, c: THREE.Color, [x, z, r]: [number, number, number]) => {
+      m.compose(new THREE.Vector3(x, 0, z), qa.setFromAxisAngle(UPY, x * 0.37 + z), new THREE.Vector3(r, r * (0.8 + (Math.abs(x + z) % 5) / 10), r * 0.9));
+      c.setHSL(cl.bush[0] + (Math.abs(x * 3 + z) % 11) / 220, cl.bush[1], cl.bush[2] + (Math.abs(x + z * 7) % 9) / 120);
+    };
     for (const tile of tiles(bushes, (b) => [b[0], b[1]]))
-      instanced(geo, mat, tile, (m, c, [x, z, r]) => {
-        m.compose(new THREE.Vector3(x, 0, z), qa.setFromAxisAngle(UPY, x * 0.37 + z), new THREE.Vector3(r, r * (0.8 + (Math.abs(x + z) % 5) / 10), r * 0.9));
-        c.setHSL(cl.bush[0] + (Math.abs(x * 3 + z) % 11) / 220, cl.bush[1], cl.bush[2] + (Math.abs(x + z * 7) % 9) / 120);
-      }, quality === "high");
+      if (rich) foliage(geo, lowBush, bushMats, tile, setBush, quality === "high");
+      else instanced(geo, mat, tile, setBush, false);
     // Grid of bushes for the hide check.
     // Numeric cell keys: this is asked for every candidate target an AI soldier weighs up.
     const grid = new Map<number, [number, number, number][]>();
@@ -531,6 +601,21 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
           if (cell) for (const [bx, bz, r] of cell) if ((x - bx) ** 2 + (z - bz) ** 2 < r * r) return true;
         }
       return false;
+    };
+  }
+
+  // Foliage LOD: each render, move the switch-over point to the camera and skip detailed tiles
+  // that are wholly out of range.
+  if (near.length) {
+    const prev = scene.onBeforeRender;
+    const cam = new THREE.Vector3();
+    scene.onBeforeRender = (...args) => {
+      prev.apply(scene, args);
+      const camera = args[2];
+      camera.getWorldPosition(cam);
+      lodUniforms.uLodCam.value.copy(cam);
+      const reach = lodUniforms.uLodR.value;
+      for (const t of near) t.mesh.visible = Math.hypot(t.x - cam.x, t.z - cam.z) - t.r < reach;
     };
   }
 

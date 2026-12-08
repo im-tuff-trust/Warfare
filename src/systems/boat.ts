@@ -469,7 +469,10 @@ export class Boat implements Damageable {
     this.model.setPeriscope(this.isSub && this.submerged && !this.deep);
     this.model.setCrewVisible(this.alive && !this.submerged);
     if (this.def.kind === "landing") this.model.setTroops(this.alive ? this.passengers.length : 0);
-    r.updateMatrixWorld();
+    // Perf: only this object and its parents, not the whole model (crew, guns, details): the
+    // renderer updates the rest once per frame; in-tick readers (getWorldPosition, localToWorld
+    // on the root) only need this.
+    this.model.body.updateWorldMatrix(true, false);
     const top = (this.def.maxSpeedKmh * (this.isSub ? BALANCE.naval.subSpeedMult : 1)) / 3.6;
     this.model.animate(dt, this.speed / Math.max(0.1, top), !this.submerged, this.alive);
     this.body.setNextKinematicTranslation({ x: this.pos.x, y, z: this.pos.z });

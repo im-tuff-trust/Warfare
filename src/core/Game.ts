@@ -2401,7 +2401,7 @@ export class Game {
       this.sun.position.copy(p.position).addScaledVector(toSun, 150);
     }
 
-    this.effects.update(dt);
+    this.effects.update(dt, this.camera);
     this.objectiveMarkers?.update(this.battle.points, this.world.time);
     this.aircraftMarkers ??= new AircraftMarkers(this.world.scene);
     this.aircraftMarkers.update(this.flyingAircraft(), this.camera);

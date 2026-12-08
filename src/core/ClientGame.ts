@@ -149,6 +149,7 @@ export class ClientGame {
 
     this.world = new World();
     this.effects = new Effects(this.world.scene);
+    this.effects.replayShellPaths = true;
     this.combat = new Combat(this.world, this.effects);
     this.world.scene.add(this.camera);
     this.camera.add(this.viewModel.root);
@@ -579,7 +580,7 @@ export class ClientGame {
     if (this.battle) this.objectiveMarkers?.update(this.battle.points, this.world.time);
     updateSea(this.world.time);
     this.aircraftMarkers?.update(this.flying(), this.camera);
-    this.effects.update(dt);
+    this.effects.update(dt, this.camera);
     cullDetail(this.world.scene, this.camera, this.renderer.domElement.height, this.world.time);
     this.renderer.render(this.world.scene, this.camera);
 

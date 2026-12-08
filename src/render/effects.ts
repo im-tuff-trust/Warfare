@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { audio } from "../audio/audio";
 import { BALANCE } from "../config/balance";
+import { ShellTrail, ballisticPath } from "./shellTrail";
 
 interface Timed {
   obj: THREE.Object3D;
@@ -17,6 +18,12 @@ interface Timed {
  */
 export class Effects {
   private active: Timed[] = [];
+  private trails: ShellTrail[] = [];
+  /** Multiplayer clients: shells flown on the host, replayed along their path. */
+  private replays: { trail: ShellTrail; path: THREE.Vector3[]; t: number }[] = [];
+  /** Set on multiplayer clients: they don't fly shells themselves, so they replay the host's. */
+  replayShellPaths = false;
+  private camPos = new THREE.Vector3();
   private pools: Record<Timed["kind"], THREE.Object3D[]> = { tracer: [], impact: [], explosion: [], flash: [], smoke: [], fire: [] };
   /** Unit streak along +Y (base at 0) for burning incendiary tracers. */
   private fireGeo = (() => {
@@ -295,7 +302,40 @@ export class Effects {
     this.active.push({ obj: m, life: 0.04, maxLife: 0.04, kind: "flash" });
   }
 
-  update(dt: number) {
+  /** A shell's visible flight: the caller moves it along and ends it (see ShellTrail). */
+  shellTrail(start: THREE.Vector3, size = 1): ShellTrail {
+    const t = new ShellTrail(this.scene, start, size);
+    this.trails.push(t);
+    return t;
+  }
+
+  /**
+   * A finished shell flight (start, muzzle velocity, gravity, seconds): mirrored to multiplayer
+   * clients, which replay it as a trail; the host drew it live already.
+   */
+  shellPath(start: THREE.Vector3, vel: THREE.Vector3, gravityMult: number, seconds: number, size = 1) {
+    if (!this.replayShellPaths) return;
+    const path = ballisticPath(start, vel, gravityMult, Math.min(seconds, 6));
+    this.replays.push({ trail: this.shellTrail(path[0], size), path, t: 0 });
+  }
+
+  update(dt: number, camera?: THREE.Camera) {
+    if (camera) camera.getWorldPosition(this.camPos);
+    for (let i = this.replays.length - 1; i >= 0; i--) {
+      const r = this.replays[i];
+      r.t += dt;
+      const k = Math.min(r.path.length - 1, Math.floor(r.t * 60));
+      r.trail.moveTo(r.path[k]);
+      if (k === r.path.length - 1) {
+        r.trail.end(r.path[k]);
+        this.replays.splice(i, 1);
+      }
+    }
+    for (let i = this.trails.length - 1; i >= 0; i--) {
+      if (this.trails[i].update(dt, this.camPos)) continue;
+      this.trails[i].dispose();
+      this.trails.splice(i, 1);
+    }
     for (let i = this.active.length - 1; i >= 0; i--) {
       const e = this.active[i];
       e.life -= dt;

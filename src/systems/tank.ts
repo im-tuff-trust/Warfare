@@ -1113,7 +1113,10 @@ export class Tank implements Damageable {
     const sy = sway * Math.sin(this.swayT * 1.3);
     const sp = sway * 0.6 * Math.sin(this.swayT * 1.9 + 1);
     this.model.pose(this.turretYaw + sy, this.gunPitch + sp, this.hatchT, !!this.occupant);
-    root.updateMatrixWorld(true);
+    // Perf: only this object and its parents, not the whole model (crew, guns, details): the
+    // renderer updates the rest once per frame; in-tick readers (getWorldPosition, localToWorld
+    // on the root) only need this.
+    root.updateWorldMatrix(true, false);
   }
 
   private syncTurretBody(teleport = false) {
