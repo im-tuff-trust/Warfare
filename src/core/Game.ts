@@ -43,6 +43,10 @@ import { GeneralOrders } from "../systems/generalOrders";
 import { FireSupport, SUPPORT_NAMES } from "../systems/support";
 import { Atmosphere } from "../render/weather";
 import { Buildings } from "../systems/buildings";
+import { AirfieldDefense, EscortMission, type GameMode } from "../systems/missions";
+import { applyBattle, currentStage, loadCampaign, newCampaign, saveCampaign, ticketFraction, type CampaignState } from "../systems/campaign";
+import { CAMPAIGN } from "../data/campaign";
+import { awardMedals } from "../data/medals";
 import { attitude } from "../systems/flight";
 import { AirController } from "./AirController";
 import { ParaController, type DropRun } from "./ParaController";
@@ -218,7 +222,7 @@ export class Game {
   private respawnIn = 0;
   /** True between a squad wipe and the redeploy. */
   private redeploying = false;
-  private stats = { kills: 0, headshots: 0, shotsFired: 0, shotsHit: 0, squadKills: 0 };
+  private stats = { kills: 0, headshots: 0, shotsFired: 0, shotsHit: 0, squadKills: 0, squadLosses: 0, aircraftKills: 0, vehicleKills: 0, buildingsDown: 0, patched: 0, timesWounded: 0, killedGeneral: false };
   private intent: SoldierIntent = emptyIntent();
   private wheel: OpenWheel | null = null;
   private lastHealth = 0;
@@ -276,6 +280,7 @@ export class Game {
     this.world.scene.add(this.camera);
     this.camera.add(this.viewModel.root);
 
+    this.applyMode();
     const map = await fetchMap(useGameStore.getState().selection.map);
     SoldierModel.attachLod(this.world.scene);
     this.mapData = map;
@@ -307,7 +312,7 @@ export class Game {
     this.atmosphere = new Atmosphere(this.world.scene, this.renderer, store.selection.weather ?? "clear", store.selection.timeOfDay ?? "day");
     this.world.visibilityAt = (p) => this.atmosphere!.visibilityAt(p);
 
-    const sel = store.selection;
+    const sel = useGameStore.getState().selection;
     this.spawn.pos.set(...map.spawn.pos);
     // Beach assault (Normandy): the defending nation holds the coast; if that's the player's,
     // an infantry squad starts behind the bunkers.
@@ -318,6 +323,12 @@ export class Game {
       this.spawn.yaw = assault.defendSpawn.yaw;
     }
     this.spawn.yaw = map.spawn.yaw;
+    // Defend the airfield: the squad starts among the planes.
+    const field = this.airfieldCentre(map);
+    if (this.mode === "airfield" && field) {
+      this.spawn.pos.set(field.x + 25, 0.3, field.z + 40);
+      this.spawn.yaw = Math.PI;
+    }
     // Aircraft: the pilot starts on foot at the airstrip, next to the plane (README §5.3).
     const flying = sel.deployAs === "plane" && !!map.airstrip;
     if (flying) {
@@ -358,7 +369,9 @@ export class Game {
         ? [{ role: "crew" as const, fireMode: "semi" as const }]
         : flying
           ? [{ role: "pilot" as const, fireMode: "semi" as const }]
-          : sel.squad;
+          : this.campaign
+            ? sel.squad.slice(0, this.campaign.squad)
+            : sel.squad;
     this.squad = new Squad(this.world, this.combat, sel.nation, loadouts, this.spawn, cover);
     this.hostiles = new Hostiles(this.world, cover);
     this.squad.onCallout = (s, text) => this.callout(s, text);
@@ -442,6 +455,8 @@ export class Game {
     this.spawnHeadquarters();
     this.command.onEvent = (e) => this.onCommandEvent(e);
     this.battle = new Battle(map.objectives ?? []);
+    // Campaign: the side's dead thin out its reinforcements.
+    if (this.campaign) this.battle.tickets[0] = Math.round(this.battle.tickets[0] * ticketFraction(this.campaign));
     this.battle.onEvent = (e) => this.onBattleEvent(e);
     if (this.battle.points.length) this.objectiveMarkers = new ObjectiveMarkers(this.world.scene, this.battle.points, labelSprite, (x, z) => this.world.terrainHeight(x, z));
 
@@ -520,7 +535,12 @@ export class Game {
     this.air = new AirController(this.world, this.combat, this.effects, this.camera, map.airstrip);
     if (map.airstrip) {
       const st = useGameStore.getState();
-      const choice = hangarChoice(st.hangar, sel.nation);
+      let choice = hangarChoice(st.hangar, sel.nation);
+      // Bomber escort: you fly a fighter (the bombers are the AI's).
+      if (this.mode === "escort" && choice.plane.role !== "fighter") {
+        const f = planesOf(sel.nation).find((d) => d.role === "fighter");
+        if (f) choice = { ...choice, plane: f, items: f.defaultItems };
+      }
       this.air.addPlayerPlane(choice.plane, choice.items, st.planePaints[choice.plane.id] ?? null);
     }
     this.air.addBases(map.airbases ?? []);
@@ -534,10 +554,16 @@ export class Game {
     this.air.dressAirfields(sel.nation, enemy.id);
     this.air.startRaids(sel.nation, enemy.id);
     this.air.onRaidNews = (text) => useGameStore.getState().pushFeed(text);
+    if (this.mode === "escort" && this.air.raids) this.air.raids.auto[0] = false;
+    if (this.mode === "airfield") this.airfield = new AirfieldDefense();
+    if (this.mode === "escort") this.escort = new EscortMission();
     this.buildings = new Buildings(this.world, this.effects);
     this.combat.onExplosion = (by, at, r, dmg) => this.buildings.explosion(at, r, dmg, by);
     this.buildings.onCollapse = (h, by) => {
-      if (by && (by === this.player || by.id === this.playerTank?.id || by.id === this.air.playerPlaneSlot()?.plane.id)) useGameStore.getState().pushFeed("You brought a building down");
+      if (by && (by === this.player || by.id === this.playerTank?.id || by.id === this.air.playerPlaneSlot()?.plane.id)) {
+        this.stats.buildingsDown++;
+        useGameStore.getState().pushFeed("You brought a building down");
+      }
       else if (this.player.position.distanceTo(new THREE.Vector3(h.spec.x, 0, h.spec.z)) < 300) useGameStore.getState().pushFeed("A building collapses nearby");
     };
     this.support = new FireSupport(this.world, this.combat, this.effects, (team, at) => !!this.air.raids?.launch(team, at));
@@ -572,6 +598,7 @@ export class Game {
       if (!mine) return;
       this.stats.kills++;
       this.stats.squadKills++;
+      this.stats.aircraftKills++;
       st.pushFeed(`${pl.def.name} ${cause === "rammed" ? "rammed — it's going down" : "shot down"}`);
     };
 
@@ -589,6 +616,7 @@ export class Game {
       const store = useGameStore.getState();
       if (mine || e.attackerId === this.player.id) {
         const r = e.result;
+        if (r.killed) this.stats.vehicleKills++;
         const ko = r.knockedOut ?? [];
         const text = r.killed
           ? "TARGET DESTROYED"
@@ -623,6 +651,7 @@ export class Game {
       this.stats.shotsHit++;
       if (e.result.killed) {
         this.stats.kills++;
+        if (e.target === this.command.sides[1].commander) this.stats.killedGeneral = true;
         if (e.result.headshot) this.stats.headshots++;
         useGameStore.getState().pushFeed(
           `${e.result.headshot ? "HEADSHOT — " : ""}${e.target.label} down · ${e.weaponName} · ${Math.round(e.distance)} m`,
@@ -853,6 +882,8 @@ export class Game {
     audio.stopAll();
     SoldierModel.detachLod();
     this.atmosphere?.dispose();
+    useGameStore.getState().setMission(null);
+    useGameStore.getState().setSupport(null);
     this.glints?.dispose();
     this.aircraftMarkers?.dispose();
     this.mp?.dispose();
@@ -1403,6 +1434,7 @@ export class Game {
           if (friend === this.player) this.patchingHud = `Patching up ${w.label}… ${Math.max(0, W.patchSec - w.patching).toFixed(1)} s`;
           if (w.patching >= W.patchSec) {
             w.revive();
+            if (friend === this.player) this.stats.patched++;
             friend.model.gesture("pointDown", 0.8);
             if (w.team === 0 && (friend === this.player || this.squad.isMember(w))) useGameStore.getState().pushFeed(`${w.label} is patched up and back in the fight`);
           }
@@ -1632,6 +1664,41 @@ export class Game {
       generals: { ours: gen(0), theirs: gen(1) },
       tickets: [Math.ceil(this.battle.tickets[0]), Math.ceil(this.battle.tickets[1])],
       objectives: this.battle.points.map((p) => ({ name: `${p.id} · ${p.name}`, owner: p.owner })),
+      ...this.missionReport(),
+    };
+  }
+
+  /** Mode, the extra stats, the medals and (campaign) what the battle did to the campaign. */
+  private missionReport() {
+    const s = this.stats;
+    const res = this.command.result;
+    const won = !!res && res.winner === 0;
+    let campaignLine: string | undefined;
+    let campaignDone = false;
+    if (this.campaign && res && !this.campaignApplied) {
+      this.campaignApplied = true;
+      const before = this.campaign;
+      campaignDone = won && before.stage === CAMPAIGN.length - 1;
+      const medals = awardMedals({ ...s, won, mode: this.mode, campaignDone });
+      const after = applyBattle(before, { won, kills: s.kills, squadLosses: s.squadLosses, friendlyLosses: this.command.sides[0].deaths, medals });
+      saveCampaign(after);
+      this.campaign = after;
+      campaignLine = after.done
+        ? `Campaign complete — ${after.kills} kills, ${after.losses} men lost along the way`
+        : won
+          ? `On to battle ${after.stage + 1}: ${currentStage(after).name} — your squad goes in ${after.squad} strong`
+          : `Regroup and try again — your squad goes back in ${after.squad} strong`;
+    }
+    const medals = awardMedals({ ...s, won, mode: this.mode, campaignDone });
+    return {
+      mode: this.mode,
+      squadLosses: s.squadLosses,
+      aircraftKills: s.aircraftKills,
+      vehicleKills: s.vehicleKills,
+      buildingsDown: s.buildingsDown,
+      patched: s.patched,
+      medals,
+      campaign: campaignLine,
     };
   }
 
@@ -1882,7 +1949,7 @@ export class Game {
   private onParaJump(run: DropRun, s: Soldier) {
     if (run.team !== 0) {
       // Enemy paratroopers push on toward the friendly start line once down.
-      this.hostiles.add(s, run, new THREE.Vector3(...this.mapData.spawn.pos), "rush");
+      this.hostiles.add(s, run, this.paraGoal(run), "rush");
       return;
     }
     if (s === this.player) {
@@ -1890,6 +1957,147 @@ export class Game {
       this.rig.pitch = -0.4;
       useGameStore.getState().pushFeed("GO! — steer with WASD; the squad follows you out");
     }
+  }
+
+  // ── Game modes (systems/missions.ts, systems/campaign.ts) ─────────────────
+
+  private mode: GameMode = "battle";
+  private campaign: CampaignState | null = null;
+  private airfield: AirfieldDefense | null = null;
+  private escort: EscortMission | null = null;
+  /** Transports the airfield mission sent, and the paratroopers they carried. */
+  private missionRuns = new Set<object>();
+  private missionParas: Soldier[] = [];
+  private deadSquad = new Set<Soldier>();
+  private wasDowned = false;
+  private campaignApplied = false;
+
+  /**
+   * Before the map loads: the mode decides some of the choices. Campaign battles use the stage's
+   * map, weather and hour; the airfield is defended on foot; escorts fly.
+   * (Changes the selection for this battle only: it isn't saved.)
+   */
+  private applyMode() {
+    const st = useGameStore.getState();
+    const sel = st.selection;
+    this.mode = sel.mode ?? "battle";
+    let patch: Partial<typeof sel> = {};
+    if (this.mode === "campaign") {
+      let c = loadCampaign();
+      if (!c || c.nation !== sel.nation || c.done) c = newCampaign(sel.nation);
+      saveCampaign(c);
+      this.campaign = c;
+      const stage = currentStage(c);
+      patch = { map: stage.map, weather: stage.weather, timeOfDay: stage.timeOfDay, deployAs: "infantry" };
+    } else if (this.mode === "airfield") patch = { deployAs: "infantry" };
+    else if (this.mode === "escort") patch = { deployAs: "plane" };
+    useGameStore.setState({ selection: { ...sel, ...patch } });
+  }
+
+  /** The middle of our airbase (its supply dumps), where the airfield is defended. */
+  private airfieldCentre(map: MapData): THREE.Vector3 | null {
+    const b = map.airbases?.find((x) => x.team === 0);
+    if (b?.dumps.length) {
+      const c = new THREE.Vector3();
+      for (const d of b.dumps) c.add(new THREE.Vector3(d.x, 0, d.z));
+      return c.multiplyScalar(1 / b.dumps.length);
+    }
+    if (map.airstrip) return new THREE.Vector3(map.airstrip.pad.x, 0, map.airstrip.pad.z);
+    return null;
+  }
+
+  /** Where enemy paratroopers head once down: the airfield in that mission, else our start line. */
+  private paraGoal(run: object): THREE.Vector3 {
+    if (this.missionRuns.has(run)) return this.airfieldCentre(this.mapData) ?? new THREE.Vector3(...this.mapData.spawn.pos);
+    return new THREE.Vector3(...this.mapData.spawn.pos);
+  }
+
+  private updateMission(dt: number) {
+    const st = useGameStore.getState();
+    // Your squad's dead (for the campaign and the medals).
+    for (const m of this.squad.members) {
+      if (!m.isAlive() && !this.deadSquad.has(m)) {
+        this.deadSquad.add(m);
+        this.stats.squadLosses++;
+      } else if (m.isAlive()) this.deadSquad.delete(m);
+    }
+    const down = this.player.downed > 0;
+    if (down && !this.wasDowned) this.stats.timesWounded++;
+    this.wasDowned = down;
+    if (this.command.result) return;
+
+    let outcome: { won: boolean; reason: string } | null = null;
+    if (this.airfield) {
+      const A = BALANCE.missions.airfield;
+      const centre = this.airfieldCentre(this.mapData)!;
+      const near = (s: Soldier) => s.isAlive() && s.downed <= 0 && Math.hypot(s.position.x - centre.x, s.position.z - centre.z) < A.holdRadiusM;
+      this.missionParas = this.missionParas.filter((s) => s.isAlive());
+      const send = this.airfield.update(dt, {
+        enemiesAtField: this.hostiles.all().filter(near).length,
+        friendsAtField: [...this.squad.members, ...this.allies.all()].filter(near).length,
+        paratroopersLeft: this.missionParas.length + [...this.missionRuns].filter((r) => this.para.runs.includes(r as DropRun)).length,
+      });
+      for (let i = 0; i < send; i++) this.dropOnAirfield(centre, i, send);
+      if (send) st.pushFeed(`Wave ${this.airfield.wave}/${this.airfield.waves}: enemy paratroopers coming in over the airfield!`);
+      const next = this.airfield.nextIn();
+      const danger = this.airfield.danger();
+      st.setMission(`DEFEND THE AIRFIELD · wave ${this.airfield.wave}/${this.airfield.waves}${next !== null ? ` · next in ${Math.ceil(next)} s` : " · last wave in"} · enemy paratroopers left ${this.missionParas.length}${danger > 0 ? ` · OVERRUN ${Math.round(danger * 100)}%` : ""}`);
+      outcome = this.airfield.result;
+    } else if (this.escort) {
+      const R = this.air.raids;
+      const status = R?.status(0) ?? null;
+      const act = this.escort.update(dt, status);
+      if (act.launch && R) {
+        if (R.launch(0)) st.pushFeed("Our bombers are forming up — join them and keep the fighters off!");
+      }
+      if (act.intercept && R) {
+        const n = R.intercept(0, act.intercept);
+        if (n) st.pushFeed(`${n} enemy fighters closing on the bombers!`);
+      }
+      const lead = R?.leader(0);
+      const me = this.air.playerPlaneSlot()?.plane;
+      const dist = lead && me ? Math.round(lead.state.pos.distanceTo(me.state.pos)) : null;
+      st.setMission(
+        !this.escort.launched
+          ? `BOMBER ESCORT · take off — the bombers set off in ${Math.max(0, Math.ceil(BALANCE.missions.escort.raidAtSec - (this.world.time - this.startedAt)))} s`
+          : status
+            ? `BOMBER ESCORT · bombers ${status.alive}/${status.total} · ${status.dropped ? "bombs away — cover them home" : "inbound"}${dist !== null ? ` · ${dist} m from you` : ""}`
+            : "BOMBER ESCORT",
+      );
+      outcome = this.escort.result;
+    } else st.setMission(this.campaign ? `CAMPAIGN · battle ${this.campaign.stage + 1}/${CAMPAIGN.length}: ${currentStage(this.campaign).name}` : null);
+    if (outcome) {
+      this.command.end(outcome.won ? 0 : 1, outcome.reason);
+      st.setBattleResult(outcome);
+      this.mp?.end(outcome.won ? 0 : 1, outcome.reason);
+    }
+  }
+
+  /** One enemy transport's stick of paratroopers over the airfield (k of n in this wave). */
+  private dropOnAirfield(centre: THREE.Vector3, k: number, n: number) {
+    const A = BALANCE.missions.airfield;
+    const a = (k / Math.max(1, n)) * Math.PI * 2 + Math.random() * 1.2;
+    const r = A.dropMinM + Math.random() * (A.dropMaxM - A.dropMinM);
+    const dz = new THREE.Vector3(centre.x + Math.cos(a) * r, 0, centre.z + Math.sin(a) * r);
+    // In from the enemy's side of the map.
+    const from = { x: dz.x + (Math.random() - 0.5) * 400, y: dz.z - 2200 };
+    const roles: RoleId[] = ["regular", "light", "heavy", "regular", "recon", "light"];
+    const riders: Soldier[] = [];
+    for (let i = 0; i < BALANCE.para.enemySquadSize; i++) {
+      riders.push(
+        new Soldier(this.world, this.combat, {
+          nation: this.enemyNation,
+          role: roles[i % roles.length],
+          fireMode: i % 2 === 0 ? "auto" : "semi",
+          team: 1,
+          position: { x: from.x, y: 200, z: from.y },
+          label: `${NATIONS[this.enemyNation].adjective} paratrooper`,
+        }),
+      );
+    }
+    const run = this.para.start(this.transportOf(this.enemyNation), 1, riders, from, dz, false);
+    this.missionRuns.add(run);
+    this.missionParas.push(...riders);
   }
 
   /** AI airborne assaults (README §6.2): an enemy transport drops a squad behind the lines. */
@@ -2469,6 +2677,7 @@ export class Game {
     this.updateGlider(dt);
     Soldier.tickFalling(dt);
     this.updateEnemyDrops(dt);
+    this.updateMission(dt);
     this.hostiles.focus = this.allies.focus = this.player.position;
     this.hostiles.update(dt);
     this.allies.update(dt);

@@ -708,6 +708,13 @@ export class ClientGame {
       generals: { ours: "—", theirs: "—" },
       tickets: B ? [Math.ceil(B.tickets[0]), Math.ceil(B.tickets[1])] : [0, 0],
       objectives: (B?.points ?? []).map((p) => ({ name: `${p.id} · ${p.name}`, owner: p.owner })),
+      mode: "battle",
+      squadLosses: 0,
+      aircraftKills: 0,
+      vehicleKills: 0,
+      buildingsDown: 0,
+      patched: 0,
+      medals: [],
     };
   }
 

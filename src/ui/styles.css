@@ -510,3 +510,32 @@ label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   25% { transform: translate(calc(-50% - 2px), 0); }
   75% { transform: translate(calc(-50% + 2px), 0); }
 }
+
+/* Game modes: the mission's status line, the campaign card, medals on the report. */
+.mission-line {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 14px;
+  background: rgba(10, 14, 10, 0.6);
+  border: 1px solid rgba(200, 190, 140, 0.35);
+  color: #efe6c4;
+  font: 600 12px/1.4 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.campaign-card { margin-top: 10px; padding: 10px 14px; border: 1px solid rgba(220, 200, 140, 0.3); background: rgba(0, 0, 0, 0.25); }
+.campaign-stages { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.campaign-stage { padding: 3px 10px; border: 1px solid rgba(255, 255, 255, 0.15); font-size: 13px; opacity: 0.6; }
+.campaign-stage em { font-style: normal; color: #a89f80; margin-left: 4px; }
+.campaign-stage.done { opacity: 0.9; text-decoration: line-through; }
+.campaign-stage.now { opacity: 1; border-color: var(--accent, #d8a03a); }
+.aar-campaign { text-align: center; color: #e6d18a; margin: 4px 0 10px; }
+.aar-medals { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 6px 0 14px; }
+.medal { display: flex; flex-direction: column; align-items: center; width: 140px; text-align: center; gap: 3px; }
+.medal .ribbon { display: flex; width: 64px; height: 18px; border: 1px solid rgba(0, 0, 0, 0.6); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+.medal .ribbon i { flex: 1; }
+.medal b { font-size: 12px; }
+.medal small { font-size: 10px; color: #a89f80; }

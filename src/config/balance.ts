@@ -488,6 +488,45 @@ export const BALANCE = {
     startBackM: 1800,
   },
   /** The general's shouted orders (HUD banner at the top). */
+  /** Campaign carry-over (systems/campaign.ts). */
+  campaign: {
+    /** Your squad, you included: never more than the full six, never fewer than two. */
+    squadMax: 6,
+    squadMin: 2,
+    replacementsPerWin: 1,
+    /** Each man the side has lost costs this fraction of its starting tickets, down to the floor. */
+    ticketLossPerMan: 0.004,
+    minTicketFraction: 0.5,
+  },
+  /** Game modes other than the plain battle (systems/missions.ts). */
+  missions: {
+    airfield: {
+      waves: 5,
+      firstSec: 25,
+      intervalSec: 70,
+      /** Transports per wave: base + one more every other wave. */
+      transportsBase: 1,
+      /** Drop zones lie this far from the field's centre. */
+      dropMinM: 120,
+      dropMaxM: 260,
+      /** Within this of the centre counts as "at the field". */
+      holdRadiusM: 140,
+      /** Overrun: this many enemies at the field, outnumbering the defenders, for this long. */
+      overrunCount: 6,
+      overrunSec: 25,
+      /** After the last wave, the enemy left has this long to take it before you win. */
+      graceSec: 120,
+    },
+    escort: {
+      /** Our bombers set off this long after the start (time to take off and climb). */
+      raidAtSec: 40,
+      /** Waves of enemy fighters sent at the bombers, how many each, and how far apart. */
+      interceptWaves: 3,
+      interceptors: 3,
+      interceptEverySec: 35,
+      firstInterceptSec: 30,
+    },
+  },
   /** Destructible houses (systems/buildings.ts). */
   buildings: {
     /**

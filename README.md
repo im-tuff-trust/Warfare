@@ -79,6 +79,44 @@ Friendly fire is on (`BALANCE.battle.friendlyFire`): your rounds, shells and tor
 
 ---
 
+### Game modes
+
+Pick one at the top of the main menu's first page (`src/systems/missions.ts`, `BALANCE.missions`).
+
+| Mode | What you do |
+|---|---|
+| **Battle** | The standard battle: objectives and tickets |
+| **Defend the airfield** | Your squad starts among the planes at our airbase. Five waves of enemy paratroopers drop around it, about 70 s apart, with more transports each wave. You lose if 6 or more enemies at the field outnumber its defenders for 25 s. You win when the last wave is beaten, or still holding 2 minutes after it lands. |
+| **Bomber escort** | You fly a fighter: the hangar's choice, or the nation's first fighter if that's a bomber. Our bombers set off 40 s in and head for the enemy supply dumps, and three waves of enemy fighters come for them. You win when the bombs are away and at least one bomber turns for home. You lose if they're all shot down. |
+| **Campaign** | Three battles in order: Normandy (over the beaches, overcast), France (the breakout, at dusk) and the Ardennes (the winter forest, in fog). |
+
+A status line under the battle bar shows the mission's state: the wave and countdown, enemy paratroopers left and how close the field is to being overrun, or the bombers alive and their distance from you.
+
+**Campaign rules** (`src/systems/campaign.ts`, `src/data/campaign.ts`, `BALANCE.campaign`):
+- Win a battle to move on. Lose and you fight the same battle again, weaker.
+- Losses carry over. Every man of your squad killed costs a slot in the next battle, down to 2. Each victory brings one replacement.
+- Every man your side has lost trims its starting tickets by 0.4%, down to half.
+- Progress, kills and medals are kept in the browser. The campaign card on the menu shows where you are, and you can start it over.
+
+### Medals
+
+The After-Action Report awards medals for what you did, each drawn as a ribbon bar (`src/data/medals.ts`). They are invented, generic awards: no real decorations and no emblems. The report also lists your squad's losses and any aircraft shot down, vehicles destroyed, buildings brought down and wounded patched up. In the campaign, it says where the campaign stands next.
+
+| Medal | For |
+|---|---|
+| Cross of Valour | 15 kills in a victory |
+| Marksman's Badge | 5 headshots at 40% accuracy or better |
+| Wound Stripe | wounded and patched up |
+| Lifesaver's Clasp | patching up 2 wounded |
+| Air Ace Wings | 5 aircraft shot down |
+| Armour Breaker | 3 vehicles destroyed |
+| Sapper's Bar | 2 buildings brought down |
+| Order of the Broken Staff | killing the enemy general yourself |
+| Unbroken Squad | a victory without losing a man |
+| Airfield Defence Clasp | winning Defend the airfield |
+| Escort Wings | winning Bomber escort |
+| Campaign Star | finishing the campaign |
+
 ## 3. Infantry
 
 ### 3.1 The squad

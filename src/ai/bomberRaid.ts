@@ -28,6 +28,10 @@ interface Raid {
   home: THREE.Vector3;
   phase: Phase;
   bailed: Set<Plane>;
+  /** Enemy fighters sent after this formation (bomber escort mission). */
+  interceptors: { plane: Plane; brain: PlaneBrain; patrol: { centre: THREE.Vector3; radius: number } }[];
+  /** Bombs each bomber set off with. */
+  startBombs: Map<Plane, number>;
 }
 
 /** The plane a nation sends on a raid: a real bomber, else a twin-engined bomb carrier. */
@@ -56,9 +60,55 @@ export class BomberRaids {
     this.next = [R.firstSec, R.firstSec + R.intervalSec / 2];
   }
 
+  /** Which sides launch raids on their own timer (missions take over a side's raids). */
+  readonly auto: [boolean, boolean] = [true, true];
+
   /** All planes flying in raids (for the HUD markers and multiplayer). */
   planes(): Plane[] {
-    return this.raids.flatMap((r) => [...r.bombers, ...r.escorts.map((e) => e.plane)]);
+    return this.raids.flatMap((r) => [...r.bombers, ...r.escorts.map((e) => e.plane), ...r.interceptors.map((e) => e.plane)]);
+  }
+
+  /** A side's formation in the air: bombers alive of how many, bombs gone, turned for home. */
+  status(team: number): { alive: number; total: number; dropped: boolean; home: boolean } | null {
+    const r = this.raids.find((x) => x.team === team);
+    if (!r) return null;
+    return {
+      alive: r.bombers.filter((b) => b.alive && !b.lost).length,
+      total: r.bombers.length,
+      dropped: r.bombers.some((b) => b.bombs.length < (r.startBombs.get(b) ?? 0)),
+      home: r.phase === "home",
+    };
+  }
+
+  /** The lead bomber of a side's formation (markers, the escort's HUD). */
+  leader(team: number): Plane | null {
+    return this.raids.find((x) => x.team === team)?.bombers.find((b) => b.alive && !b.lost) ?? null;
+  }
+
+  /** Send `count` of the other side's fighters at a side's formation, from ahead of it. */
+  intercept(team: number, count: number): number {
+    const r = this.raids.find((x) => x.team === team);
+    const leader = r?.bombers.find((b) => b.alive && !b.lost);
+    if (!r || !leader) return 0;
+    const enemy = 1 - team;
+    const fighters = planesOf(this.nations[enemy], true).filter((d) => d.role === "fighter" && !d.rammer);
+    if (!fighters.length) return 0;
+    const lp = leader.state.pos;
+    const ahead = r.target.clone().sub(lp).setY(0).normalize();
+    for (let k = 0; k < count; k++) {
+      const fd = fighters[k % fighters.length];
+      const pos = lp.clone().addScaledVector(ahead, 1500).add(new THREE.Vector3((k - count / 2) * 90, 150 + k * 20, 0));
+      const heading = Math.atan2(ahead.x, ahead.z);
+      const p = new Plane(this.world, this.combat, this.effects, fd, enemy, pos, heading, fd.defaultItems, true);
+      p.aiPilot = true;
+      p.state.throttle = 1;
+      p.onDestroyed = (pl, by, cause) => this.hooks.onShotDown?.(pl, by, cause);
+      const patrol = { centre: lp.clone(), radius: 220 };
+      const brain = new PlaneBrain(p, this.world, patrol);
+      brain.escort = true;
+      r.interceptors.push({ plane: p, brain, patrol });
+    }
+    return count;
   }
 
   update(dt: number) {
@@ -67,13 +117,13 @@ export class BomberRaids {
       this.next[team] -= dt;
       if (this.next[team] <= 0) {
         this.next[team] = R.intervalSec;
-        if (!this.raids.some((r) => r.team === team)) this.launch(team);
+        if (this.auto[team] && !this.raids.some((r) => r.team === team)) this.launch(team);
       }
     }
     for (let i = this.raids.length - 1; i >= 0; i--) {
       const r = this.raids[i];
       this.fly(r, dt);
-      const all = [...r.bombers, ...r.escorts.map((e) => e.plane)];
+      const all = [...r.bombers, ...r.escorts.map((e) => e.plane), ...r.interceptors.map((e) => e.plane)];
       const leader = r.bombers.find((b) => b.alive && !b.lost);
       // Home (or nobody left flying): the survivors land out of sight.
       if (!leader || (r.phase === "home" && leader.state.pos.distanceTo(r.home) < 400)) {
@@ -109,7 +159,7 @@ export class BomberRaids {
     const heading = Math.atan2(-(t.x - start.x), -(t.z - start.z));
     const fwd = new THREE.Vector3(-Math.sin(heading), 0, -Math.cos(heading));
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
-    const raid: Raid = { team, bombers: [], escorts: [], target: t.clone().setY(0), home, phase: "inbound", bailed: new Set() };
+    const raid: Raid = { team, bombers: [], escorts: [], target: t.clone().setY(0), home, phase: "inbound", bailed: new Set(), interceptors: [], startBombs: new Map() };
     for (let k = 0; k < R.bombers; k++) {
       const side = k === 0 ? 0 : k % 2 === 1 ? 1 : -1;
       const rank = Math.ceil(k / 2);
@@ -119,6 +169,7 @@ export class BomberRaids {
       p.state.throttle = 0.8;
       p.onDestroyed = (pl, by, cause) => this.hooks.onShotDown?.(pl, by, cause);
       raid.bombers.push(p);
+      raid.startBombs.set(p, p.bombs.length);
     }
     const fighters = planesOf(nation, true).filter((d) => d.role === "fighter" && !d.rammer);
     for (let k = 0; k < R.escorts && fighters.length; k++) {
@@ -149,7 +200,7 @@ export class BomberRaids {
     }
     if (!leader) {
       for (const b of r.bombers) b.update(dt, emptyPlaneIntent());
-      for (const e of r.escorts) e.plane.update(dt, e.plane.alive ? e.brain.update(dt) : emptyPlaneIntent());
+      for (const e of [...r.escorts, ...r.interceptors]) e.plane.update(dt, e.plane.alive ? e.brain.update(dt) : emptyPlaneIntent());
       return;
     }
     const lp = leader.state.pos;
@@ -158,7 +209,7 @@ export class BomberRaids {
     if (r.phase === "inbound") {
       const flat = new THREE.Vector3(r.target.x - lp.x, 0, r.target.z - lp.z);
       const fwd = new THREE.Vector3(leader.velocity.x, 0, leader.velocity.z).normalize();
-      const dropped = r.bombers.some((b) => b.bombs.length < (b.def.bombBay?.count ?? Infinity));
+      const dropped = r.bombers.some((b) => b.bombs.length < (r.startBombs.get(b) ?? Infinity));
       // Over and past it once the bombs have gone (no circling back over the flak).
       if ((flat.dot(fwd) < -250 && flat.length() > 250) || (dropped && flat.dot(fwd) < 0) || r.bombers.every((b) => !b.alive || b.bombs.length === 0)) r.phase = "home";
     }
@@ -205,6 +256,11 @@ export class BomberRaids {
     // Escorts circle the formation and peel off after fighters that come close.
     for (const e of r.escorts) {
       e.patrol.centre.copy(lp).add(new THREE.Vector3(0, 70, 0)).addScaledVector(lfwd, 150);
+      e.plane.update(dt, e.plane.alive && !e.plane.lost ? e.brain.update(dt) : emptyPlaneIntent());
+    }
+    // Interceptors close on the bombers and stay on them.
+    for (const e of r.interceptors) {
+      e.patrol.centre.copy(lp);
       e.plane.update(dt, e.plane.alive && !e.plane.lost ? e.brain.update(dt) : emptyPlaneIntent());
     }
   }

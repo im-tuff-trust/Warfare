@@ -15,6 +15,67 @@ import { KeyBindings } from "./KeyBindings";
 import { BOAT_KIND_NAMES, boatOf, boatsOf } from "../../data/boats";
 import { heliOf, helisOf } from "../../data/helicopters";
 import { TIMES, TIMES_OF_DAY, WEATHER, WEATHER_IDS } from "../../data/weather";
+import { MODES, MODE_BRIEFS, MODE_NAMES, type GameMode } from "../../systems/missions";
+import { currentStage, loadCampaign, newCampaign, saveCampaign, ticketFraction } from "../../systems/campaign";
+import { CAMPAIGN } from "../../data/campaign";
+import { MEDALS } from "../../data/medals";
+import { MAPS } from "../../data/maps";
+
+/** Battle, the two missions, or the campaign; with the campaign's progress when it's picked. */
+function ModePicker() {
+  const selection = useGameStore((s) => s.selection);
+  const updateSelection = useGameStore((s) => s.updateSelection);
+  const [, refresh] = useState(0);
+  const mode: GameMode = selection.mode ?? "battle";
+  const saved = loadCampaign();
+  const c = saved && saved.nation === selection.nation && !saved.done ? saved : null;
+  const stage = currentStage(c ?? newCampaign(selection.nation));
+  return (
+    <section>
+      <h2>Game mode</h2>
+      <div className="segmented">
+        {MODES.map((m) => (
+          <button key={m} className={mode === m ? "selected" : ""} onClick={() => updateSelection({ mode: m })}>
+            {MODE_NAMES[m]}
+          </button>
+        ))}
+      </div>
+      <p className="hint">{MODE_BRIEFS[mode]}</p>
+      {mode === "escort" && <p className="hint">You fly a fighter (the hangar's choice, or the nation's first fighter if that's a bomber).</p>}
+      {mode === "campaign" && (
+        <div className="campaign-card">
+          <div className="campaign-stages">
+            {CAMPAIGN.map((st, i) => (
+              <span key={st.map} className={`campaign-stage ${c && i < c.stage ? "done" : ""} ${(c?.stage ?? 0) === i ? "now" : ""}`}>
+                {i + 1}. {st.name} <em>{MAPS.find((m) => m.id === st.map)?.name}</em>
+              </span>
+            ))}
+          </div>
+          <p>
+            <b>{stage.name}.</b> {stage.brief}
+          </p>
+          <p className="hint">
+            {c
+              ? `Squad ${c.squad}/${6} · ${c.losses} men lost so far · reinforcements ${Math.round(ticketFraction(c) * 100)}% · ${c.kills} kills`
+              : "A fresh campaign: full squad, full reinforcements. Your nation's choice above fights it."}
+            {c && c.medals.length > 0 && ` · medals: ${c.medals.map((id) => MEDALS.find((m) => m.id === id)?.name).join(", ")}`}
+          </p>
+          {c && (
+            <button
+              className="secondary"
+              onClick={() => {
+                saveCampaign(null);
+                refresh((n) => n + 1);
+              }}
+            >
+              Start the campaign over
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 
 const DEPLOY_OPTIONS = [
   {
@@ -279,6 +340,7 @@ export function MainMenu({
 
       {page === "side" && (
         <>
+          <ModePicker />
           <section>
             <h2>Nation</h2>
             <div className="cards">

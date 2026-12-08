@@ -232,7 +232,9 @@ export function App() {
           onDeploy={() => {
             // Inside the click: browsers only let audio start from a user gesture.
             audio.unlock();
-            useGameStore.getState().setScreen("maps");
+            // The campaign picks its own battlefield: straight in.
+            if (useGameStore.getState().selection.mode === "campaign") void deploy();
+            else useGameStore.getState().setScreen("maps");
           }}
         />
         {error && <div className="error">Failed to start: {error}</div>}

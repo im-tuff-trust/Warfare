@@ -1,5 +1,6 @@
 import type { ShoutedOrder } from "../systems/generalOrders";
 import { TIMES, WEATHER_IDS, type TimeOfDay, type WeatherId } from "../data/weather";
+import { MODES, type GameMode } from "../systems/missions";
 
 export interface SupportHud {
   selected: string;
@@ -51,6 +52,17 @@ export interface AfterAction {
   /** Tickets left at the end, and the points each side held. */
   tickets: [number, number];
   objectives: { name: string; owner: -1 | 0 | 1 }[];
+  mode: GameMode;
+  /** Your own squad's dead, kills of aircraft and vehicles, houses brought down, men patched up. */
+  squadLosses: number;
+  aircraftKills: number;
+  vehicleKills: number;
+  buildingsDown: number;
+  patched: number;
+  /** Medal ids won (data/medals.ts). */
+  medals: string[];
+  /** Campaign: where it stands after this battle (a line for the report). */
+  campaign?: string;
 }
 export type Stance = "stand" | "crouch" | "prone";
 
@@ -101,6 +113,8 @@ export interface Selection {
   /** Weather and hour of the battle (data/weather.ts). */
   weather: WeatherId;
   timeOfDay: TimeOfDay;
+  /** Plain battle, or one of the missions / the campaign (systems/missions.ts). */
+  mode: GameMode;
 }
 
 export interface HeliHud {
@@ -418,7 +432,7 @@ export const DEFAULT_SQUAD: SquadSlotSelection[] = [
   { role: "heavy", fireMode: "semi" },
 ];
 
-const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true, boat: "patrol", enemy: "auto", difficulty: "normal", map: DEFAULT_MAP, weather: "clear", timeOfDay: "day" };
+const defaultSelection: Selection = { nation: "usa", deployAs: "infantry", squad: DEFAULT_SQUAD, dropZone: DEFAULT_DROP_ZONE, sniperTeam: 2, sniperNest: 0, camo: { face: 0, leaves: 0, net: 0 }, heliParas: true, boat: "patrol", enemy: "auto", difficulty: "normal", map: DEFAULT_MAP, weather: "clear", timeOfDay: "day", mode: "battle" };
 
 const defaultHud: HudState = {
   health: 100,
@@ -521,6 +535,9 @@ interface GameStore {
   setBattleResult: (r: { won: boolean; reason: string } | null) => void;
   /** The friendly general's latest shouted order (banner at the top of the screen). */
   generalOrder: ShoutedOrder | null;
+  /** A mission's status line (airfield waves, the escort's bombers). */
+  mission: string | null;
+  setMission: (m: string | null) => void;
   /** Fire support by radio: the selected kind and uses left. */
   support: SupportHud | null;
   setSupport: (s: SupportHud | null) => void;
@@ -547,7 +564,7 @@ function sanitizeSelection(s: Selection): Selection {
   const difficulty: Difficulty = s.difficulty === "easy" || s.difficulty === "hard" ? s.difficulty : "normal";
   const map: MapId = MAPS.some((m) => m.id === s.map) ? s.map : DEFAULT_MAP;
   const boat: BoatKind = s.boat === "landing" || s.boat === "submarine" || s.boat === "destroyer" ? s.boat : "patrol";
-  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, boat, boatModel: typeof s.boatModel === "string" ? s.boatModel : undefined, heli: typeof s.heli === "string" ? s.heli : undefined, enemy, difficulty, map, weather: WEATHER_IDS.includes(s.weather as WeatherId) ? (s.weather as WeatherId) : "clear", timeOfDay: TIMES.includes(s.timeOfDay as TimeOfDay) ? (s.timeOfDay as TimeOfDay) : "day" };
+  return { nation, deployAs, squad, dropZone: [dz[0], dz[1]], sniperTeam: s.sniperTeam === 1 ? 1 : 2, sniperNest, camo, heliParas: s.heliParas !== false, boat, boatModel: typeof s.boatModel === "string" ? s.boatModel : undefined, heli: typeof s.heli === "string" ? s.heli : undefined, enemy, difficulty, map, weather: WEATHER_IDS.includes(s.weather as WeatherId) ? (s.weather as WeatherId) : "clear", timeOfDay: TIMES.includes(s.timeOfDay as TimeOfDay) ? (s.timeOfDay as TimeOfDay) : "day", mode: MODES.includes(s.mode as GameMode) ? (s.mode as GameMode) : "battle" };
 }
 
 let nextId = 1;
@@ -641,6 +658,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setBattleResult: (battleResult) => set({ battleResult }),
   generalOrder: null,
   support: null,
+  mission: null,
+  setMission: (mission) => {
+    if (get().mission !== mission) set({ mission });
+  },
   setSupport: (support) => {
     const p = get().support;
     if (p && support && p.selected === support.selected && p.left === support.left) return;

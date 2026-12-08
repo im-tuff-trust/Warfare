@@ -122,6 +122,7 @@ function Bar({ value, max, color, label }: { value: number; max: number; color: 
 export function Hud() {
   const hud = useGameStore((s) => s.hud);
   const support = useGameStore((s) => s.support);
+  const mission = useGameStore((s) => s.mission);
   const acc = hud.shotsFired > 0 ? Math.round((100 * hud.shotsHit) / hud.shotsFired) : 0;
   const lowHealth = hud.health / hud.maxHealth < 0.35;
 
@@ -233,6 +234,7 @@ export function Hud() {
       <HitMarkers />
       <Minimap />
       <BattleBar />
+      {mission && <div className="mission-line">{mission}</div>}
       <Feed />
       <SquadPanel />
       <Callouts />
