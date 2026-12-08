@@ -352,6 +352,8 @@ export const BALANCE = {
   render: {
     /** Soldiers beyond this (at normal zoom) are drawn as instanced stand-ins. */
     soldierLodM: 110,
+    /** Within this a soldier's body is the fine mesh (face, fingers); beyond it the coarse one. */
+    soldierDetailM: 25,
     /** Model parts covering fewer pixels than this (bounding radius on screen) are not drawn. */
     detailHidePx: 1.2,
     /** …and parts under this many pixels stop casting shadows. */

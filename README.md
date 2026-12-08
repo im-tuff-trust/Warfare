@@ -383,6 +383,12 @@ Paratroopers work in two ways:
 
 Each nation has: voice callout set (text is fine for v1), weapon list, tank list, plane list, uniforms, and menu theme color.
 
+### Soldier bodies
+
+Every soldier is **one continuous skinned mesh**, not a stack of capsules and spheres (`src/render/sdfBody.ts`). The body is modelled as a smooth signed-distance sculpture (hips, jacket skirt, chest, shoulders, sleeves, hands with fingers and thumb, thighs, calves, boots) with a separately finer head (skull, jaw, cheekbones, brow ridge, nose, lips, ears, eye sockets with eyeballs that have iris and pupil). It is polygonised once with marching cubes and skinned to the existing rig, so walking, sprinting, aiming, crouching, crawling, throwing and dying all bend the one surface at the joints. Colours are painted per vertex (uniform or camouflage smock, trousers, puttees/gaiters/jackboots, skin tone, hair, eyebrows, lips, eye colour; face paint repaints the skin) with baked cavity shading. Helmets, webbing, packs and weapons stay separate pieces on the rig.
+
+Two detail levels share one skeleton: the fine body (about 41k triangles) within `BALANCE.render.soldierDetailM` (25 m, scaled by zoom), a coarse one (about 12k) beyond, and the existing far stand-ins past `soldierLodM`. The shapes are built once on first use and cached per outfit. Boat crews bake the coarse body on the CPU into their single static mesh.
+
 ---
 
 ## 8. Maps

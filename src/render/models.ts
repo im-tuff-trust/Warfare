@@ -1,5 +1,6 @@
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
+import { bodyShape, LEG_TOP, paintedBody, REST, type BodyPalette } from "./sdfBody";
 import { BALANCE } from "../config/balance";
 import type { Stance } from "../core/store";
 import type { NationDef, NationId } from "../data/nations";
@@ -12,9 +13,6 @@ import {
   headgearGeometry,
   kitGeometry,
   roleOutfit,
-  headGeometry,
-
-  limbGeometry,
   clothTextures,
   mat,
   nationLook,
@@ -59,7 +57,11 @@ export class SoldierModel {
   private spine = new THREE.Group();
   private neck = new THREE.Group();
   private head!: THREE.Group;
-  private skinMesh!: THREE.Mesh;
+  /** The one skinned body mesh, its material, and the colours it's painted in. */
+  private skinned!: THREE.SkinnedMesh;
+  private bodyMat!: THREE.MeshStandardMaterial;
+  private palette!: BodyPalette;
+  private detail: 0 | 1 = 0;
   private camoGroup: THREE.Group | null = null;
   private thigh: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
   private knee: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
@@ -167,13 +169,7 @@ export class SoldierModel {
     const helmetMat = fit.headColor !== null ? mat(fit.headColor, 0.7) : mat(nation.gearColor, 0.7, 0.15);
     this.lodBody.set(fit.top ?? nation.uniformColor);
     this.lodHead.copy((helmetMat as THREE.MeshStandardMaterial).color);
-    const skin = mat(skinTone(seed), 0.75);
-    const dark = mat(0x1a1512, 0.6);
-    const legWear = mat(look.legColor, 0.85);
-    const boot = mat(look.bootColor, 0.55);
-    const L = limbGeometry();
     const T = torsoGeometry();
-    const H = headGeometry();
     const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D) => {
       const x = new THREE.Mesh(geo, m);
       x.castShadow = true;
@@ -185,7 +181,6 @@ export class SoldierModel {
     // Hips are the body group's origin; the spine sits just above.
     this.body.add(this.spine);
     this.spine.position.y = 0.04;
-    mesh(T.cloth, smock, this.spine);
     if (fit.web) mesh(T.web, web, this.spine);
     if (fit.pack) mesh(T.pack, web, this.spine);
     for (const k of fit.kit) mesh(kitGeometry(k.piece), mat(k.color, 0.75), this.spine);
@@ -194,9 +189,6 @@ export class SoldierModel {
     const head = new THREE.Group();
     head.position.y = 0.12;
     this.neck.add(head);
-    this.skinMesh = mesh(H.skin, skin, head);
-    mesh(H.dark, dark, head);
-    mesh(H.white, mat(0xe8e2d6, 0.4), head).castShadow = false;
     mesh(headgearGeometry(fit.headgear), fit.headgear === "netted" ? mat(0x4a5233, 0.95) : helmetMat, head);
     this.head = head;
 
@@ -206,27 +198,56 @@ export class SoldierModel {
       const th = this.thigh[i];
       th.position.set(side * RIG.hipWidth, 0, 0);
       this.body.add(th);
-      mesh(L.thigh, trousers, th);
       const kn = this.knee[i];
       kn.position.y = -RIG.thigh;
       th.add(kn);
-      mesh(L.shin, trousers, kn);
-      mesh(L.lowerLeg[look.legs], legWear, kn);
       const an = this.ankle[i];
       an.position.y = -RIG.shin;
       kn.add(an);
-      mesh(L.boot, boot, an);
       // Arms
       const sh = this.shoulder[i];
       sh.position.set(side * RIG.shoulderX, RIG.shoulderY, 0);
       this.spine.add(sh);
-      mesh(L.upperArm, fit.camo ? smock : uniform, sh);
       const el = this.elbow[i];
       el.position.y = -RIG.upperArm;
       sh.add(el);
-      mesh(L.foreArm, fit.camo ? smock : uniform, el);
-      mesh(L.hand, skin, el);
     }
+    // The body: one continuous skinned surface over the rig (see sdfBody.ts), bound in the rest
+    // pose, so every animation bends it at the joints instead of moving separate parts.
+    void uniform;
+    void trousers;
+    void smock;
+    this.palette = {
+      jacket: fit.top ?? nation.uniformColor,
+      trousers: fit.legs ?? nation.uniformColor,
+      legWear: look.legColor,
+      legTop: LEG_TOP[look.legs],
+      boot: look.bootColor,
+      skin: skinTone(seed),
+      hair: HAIR[Math.abs(seed * 7) % HAIR.length],
+      iris: IRIS[Math.abs(seed * 3) % IRIS.length],
+      camo: fit.camo ? camoPixels(nation.id) : null,
+    };
+    this.body.position.y = REST.hipY;
+    const joints = [this.body, this.spine, this.neck, head, this.thigh[0], this.knee[0], this.ankle[0], this.thigh[1], this.knee[1], this.ankle[1], this.shoulder[0], this.elbow[0], this.shoulder[1], this.elbow[1]];
+    const bones = joints.map((j) => {
+      const b = new THREE.Bone();
+      j.add(b);
+      return b;
+    });
+    this.bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+    if (opts.highlight !== undefined) this.bodyMat.emissive = new THREE.Color(opts.highlight).multiplyScalar(0.2);
+    this.materials.push(this.bodyMat);
+    const skinned = new THREE.SkinnedMesh(bodyGeometry(this.palette, 0), this.bodyMat);
+    skinned.castShadow = true;
+    skinned.receiveShadow = true;
+    this.root.add(skinned);
+    this.root.updateMatrixWorld(true);
+    skinned.bind(new THREE.Skeleton(bones));
+    // Wide enough for any pose (prone, dead, arms up) around the hips.
+    skinned.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.7, 0), 1.9);
+    skinned.boundingSphere = skinned.geometry.boundingSphere.clone();
+    this.skinned = skinned;
     this.root.add(this.weaponHolder);
     SoldierModel.all.add(this);
     this.pose(0);
@@ -286,6 +307,8 @@ export class SoldierModel {
         continue;
       }
       const d2 = m.root.position.distanceToSquared(camera);
+      const detailM = BALANCE.render.soldierDetailM * (lodM / BALANCE.render.soldierLodM);
+      m.setDetail(d2 > detailM * detailM ? 1 : 0);
       const far = !!bodies && !!heads && d2 > lodM * lodM && n < SoldierModel.LOD_MAX;
       m.setLod(far);
       if (far) {
@@ -346,6 +369,36 @@ export class SoldierModel {
     }
   }
 
+  /**
+   * The body as it stands now, skinned on the CPU into a plain geometry (coarse level, in the
+   * skinned mesh's own space): for figures baked into a single static mesh.
+   */
+  bakeBody(): THREE.BufferGeometry {
+    const sk = this.skinned;
+    const was = sk.geometry;
+    sk.geometry = bodyGeometry(this.palette, 1);
+    const g = sk.geometry.clone();
+    const pos = g.getAttribute("position") as THREE.BufferAttribute;
+    const v = new THREE.Vector3();
+    sk.skeleton.update();
+    for (let i = 0; i < pos.count; i++) {
+      sk.applyBoneTransform(i, v.fromBufferAttribute(pos, i));
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    sk.geometry = was;
+    g.deleteAttribute("skinIndex");
+    g.deleteAttribute("skinWeight");
+    g.computeVertexNormals();
+    return g;
+  }
+
+  /** Close up the fine body (face, fingers), further off the coarse one: same skeleton, same colours. */
+  private setDetail(level: 0 | 1) {
+    if (level === this.detail) return;
+    this.detail = level;
+    this.skinned.geometry = bodyGeometry(this.palette, level);
+  }
+
   setStance(stance: Stance) {
     this.stance = stance;
   }
@@ -356,9 +409,10 @@ export class SoldierModel {
    */
   setCamo(c: { face: number; leaves: number; net: number }, nation: string) {
     void nation;
-    const skin = this.skinMesh.material as THREE.MeshStandardMaterial;
-    const painted = mat(new THREE.Color(skin.color).lerp(new THREE.Color(0x343a22), Math.min(0.8, c.face * 0.8)).getHex(), 0.9);
-    if (c.face > 0) this.skinMesh.material = painted;
+    if (c.face > 0) {
+      this.palette = { ...this.palette, facePaint: { color: 0x343a22, amount: Math.round(Math.min(0.8, c.face * 0.8) * 10) / 10 } };
+      this.skinned.geometry = bodyGeometry(this.palette, this.detail);
+    }
     if (this.camoGroup) {
       this.camoGroup.parent?.remove(this.camoGroup);
       this.camoGroup = null;
@@ -952,7 +1006,7 @@ export function bakedFigure(nation: NationDef, kind: "sailor" | "troop", seed = 
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || !mesh.visible) return;
     const mat = mesh.material as THREE.MeshStandardMaterial;
-    let g = mesh.geometry.clone();
+    let g = (mesh as unknown as THREE.SkinnedMesh).isSkinnedMesh ? m.bakeBody() : mesh.geometry.clone();
     if (g.index) g = g.toNonIndexed();
     for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal" && name !== "color") g.deleteAttribute(name);
     const n = g.getAttribute("position").count;
@@ -974,4 +1028,33 @@ export function bakedFigure(nation: NationDef, kind: "sailor" | "troop", seed = 
   out.computeBoundingSphere();
   bakedCache.set(key, out);
   return out;
+}
+
+const HAIR = [0x2a1d14, 0x3b2a1a, 0x5a4028, 0x8a6a3a, 0x1a1612, 0x6b4a2a];
+const IRIS = [0x4a3220, 0x3a5a78, 0x5a6a5a, 0x2a1d14, 0x456080];
+
+/** Painted body geometries, per outfit and detail level (they share the shape's buffers). */
+const bodyCache = new Map<string, THREE.BufferGeometry>();
+function bodyGeometry(p: BodyPalette, level: 0 | 1): THREE.BufferGeometry {
+  const key = [level, p.jacket, p.trousers, p.legWear, p.legTop, p.boot, p.skin, p.hair, p.iris, p.camo ? "camo" + p.camo.size : "", p.facePaint?.amount ?? 0].join("|");
+  let g = bodyCache.get(key);
+  if (!g) {
+    g = paintedBody(bodyShape(level), p);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.7, 0), 1.9);
+    bodyCache.set(key, g);
+  }
+  return g;
+}
+
+/** A nation's camouflage pattern as pixels, for painting smocks. */
+const camoPix = new Map<string, { data: Uint8ClampedArray; size: number }>();
+function camoPixels(nation: NationId) {
+  let c = camoPix.get(nation);
+  if (!c) {
+    const img = camoTexture(nation).image as HTMLCanvasElement;
+    const ctx = img.getContext("2d")!;
+    c = { data: ctx.getImageData(0, 0, img.width, img.height).data, size: Math.min(img.width, img.height) };
+    camoPix.set(nation, c);
+  }
+  return c;
 }
