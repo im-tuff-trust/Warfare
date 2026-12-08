@@ -42,6 +42,7 @@ import { Plane, emptyPlaneIntent } from "../systems/plane";
 import { GeneralOrders } from "../systems/generalOrders";
 import { FireSupport, SUPPORT_NAMES } from "../systems/support";
 import { Atmosphere } from "../render/weather";
+import { ShiftLock } from "./shiftLock";
 import { Buildings } from "../systems/buildings";
 import { EnemyRadio } from "../systems/chatter";
 import type { ChatterKind } from "../data/radioVoices";
@@ -233,7 +234,7 @@ export class Game {
   /** Glider landing in progress (README §6): the player flies, the rest of the squad ride. */
   private glider: { plane: Plane; riders: Soldier[]; landedFor: number; unloaded: boolean } | null = null;
   /** Body facing while the camera is unlocked (third person, shift lock off). */
-  private freeYaw = 0;
+  private shiftLock = new ShiftLock();
 
   constructor(private container: HTMLElement) {}
 
@@ -259,6 +260,7 @@ export class Game {
   }
 
   async start() {
+    this.rig.shiftLock = useGameStore.getState().settings.shiftLock ?? true;
     const store = useGameStore.getState();
     await initRapier();
 
@@ -1164,12 +1166,11 @@ export class Game {
       return;
     }
     if (!tank && inp.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
-    // Tap Shift (standing still) to toggle shift lock; holding it still sprints.
-    if (!tank) {
-      if (inp.tappedThisFrame("sprint", BALANCE.camera.shiftLockTapSec) && !this.movingKeys() && this.rig.thirdPerson) {
-        this.rig.shiftLock = !this.rig.shiftLock;
-        useGameStore.getState().pushFeed(this.rig.shiftLock ? "Shift lock ON — over the shoulder, you face where you look" : "Shift lock OFF — free camera, you face where you run");
-      }
+    // Shift lock: L, or a clean tap of Shift (see core/shiftLock.ts); holding Shift sprints.
+    const lock = this.shiftLock.input(inp, this.rig, !tank && !this.player.vehicle);
+    if (lock !== null) {
+      useGameStore.getState().updateSettings({ shiftLock: lock });
+      useGameStore.getState().pushFeed(lock ? "Shift lock ON — over the shoulder, you face where you look" : "Shift lock OFF — free camera, you face where you run");
     }
     // Boats: E aboard / ashore, G drops the landing craft's ramp; 1–6 still switch soldiers.
     const myBoat = this.navy?.boatOf(this.player) ?? null;
@@ -2543,10 +2544,6 @@ export class Game {
 
   // ── Simulation ─────────────────────────────────────────────────────────
 
-  private movingKeys(): boolean {
-    const inp = this.input;
-    return inp.isDown("moveForward") || inp.isDown("moveBack") || inp.isDown("moveLeft") || inp.isDown("moveRight");
-  }
 
   /**
    * At the helm: hold W to go ahead, S to go astern (let go and she slows to a stop), A/D steer, C dive /
@@ -2656,26 +2653,7 @@ export class Game {
     i.aimDir = this.rig.forward(new THREE.Vector3());
     // Shift lock off: the soldier turns to run where you steer and the camera orbits freely;
     // aiming or shooting turns him back to face where you look.
-    const free = this.rig.thirdPerson && !this.rig.shiftLock && !i.aim && !i.trigger && !i.binoculars && this.player.chute === "none";
-    if (free) {
-      if (i.moveX !== 0 || i.moveZ !== 0) {
-        const cy = this.rig.yaw;
-        const dx = -Math.sin(cy) * i.moveZ + Math.cos(cy) * i.moveX;
-        const dz = -Math.cos(cy) * i.moveZ - Math.sin(cy) * i.moveX;
-        const want = Math.atan2(-dx, -dz);
-        let d = want - this.freeYaw;
-        d = Math.atan2(Math.sin(d), Math.cos(d));
-        const step = BALANCE.camera.freeTurnRadPerSec / BALANCE.physics.fixedStepHz;
-        this.freeYaw += Math.max(-step, Math.min(step, d));
-        // Run forward once roughly facing the way; slow while turning hard.
-        i.moveZ = Math.abs(d) < 1.2 ? 1 : 0.3;
-        i.moveX = 0;
-      }
-      i.yaw = this.freeYaw;
-      i.pitch = 0;
-    } else {
-      this.freeYaw = this.player.yaw;
-    }
+    this.shiftLock.apply(i, this.rig, this.player.yaw, this.player.chute === "none");
     return i;
   }
 

@@ -1032,8 +1032,10 @@ export const BALANCE = {
     thirdPersonAim: { right: 0.9, up: 0.2, back: 1.7, zoomFraction: 0.3 },
     /** Unlocked camera: how fast the soldier turns to face where he runs (rad/s). */
     freeTurnRadPerSec: 10,
-    /** Tap Shift shorter than this (while standing still) to toggle shift lock. */
-    shiftLockTapSec: 0.3,
+    /** Tap Shift shorter than this (no movement key held during the press) to toggle shift lock. */
+    shiftLockTapSec: 0.25,
+    /** Turning shift lock back on, the soldier swings to the aim this many times his running turn rate. */
+    lockSwingMult: 1.5,
     aimFovLerpPerSec: 14,
     pitchLimitDeg: 85,
   },

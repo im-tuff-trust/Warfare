@@ -26,7 +26,7 @@ const CONTROL_GROUPS: { id: string; name: string; keys: [string, string][] }[] =
       ["RMB · LMB", "Aim · fire"],
       ["R · wheel", "Reload · weapon (zoom when scoped, also + −)"],
       ["H · B", "Medkit · binoculars"],
-      ["V · tap Shift", "1st/3rd person · shift lock"],
+      ["V · L (or tap Shift)", "1st/3rd person · shift lock"],
       ["E · Y", "Enter vehicle · call rescue heli"],
     ],
   },

@@ -74,6 +74,8 @@ export interface Settings {
   graphics: "low" | "medium" | "high";
   volume: number;
   flightControls: "mouse" | "direct";
+  /** Third person: over-the-shoulder shift lock (on) or the free camera (off). */
+  shiftLock: boolean;
 }
 
 export interface SquadSlotSelection {
@@ -423,6 +425,7 @@ const defaultSettings: Settings = {
   graphics: "medium",
   volume: 0.8,
   flightControls: "mouse",
+  shiftLock: true,
 };
 
 export const DEFAULT_SQUAD: SquadSlotSelection[] = [

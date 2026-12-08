@@ -190,6 +190,7 @@ Weapon stats (per entry): damage, rate of fire, magazine size, reload time, effe
 | Squad order wheel | Hold `Q` |
 | Switch soldier | `1`–`6`, `Tab` for wheel |
 | Third-person ↔ first-person | `V` |
+| Shift lock on / off (third person) | `L`, or a quick tap of `Shift` with no movement key held |
 
 **Grenades** (added on request): `G` throws a frag grenade (an anti-tank grenade if that's all you carry), `T` a smoke grenade, along your aim and a little up (prone: only a short lob). How many you carry comes from your role (Regular 2 frag + 1 smoke, Light 4, Heavy AT grenades, …). Frags bounce and roll and go off after 4 s: deadly within a few metres, but a wall, bank or hull between you and the blast takes most of it. Smoke grenades make a screen that blocks sight. AT grenades go off on impact and punch armour (each nation its own: Stielhandgranate, Mills bomb, Mk 2, F-1, RPG-43, Gammon bomb…). AI soldiers lob frags at enemies 10–30 m away, never near their own men. Data in `src/data/grenades.ts`, tunables in `BALANCE.grenades`. *Single-player and host only for now: clients in a multiplayer game see the blasts but can't throw.*
 
@@ -582,6 +583,19 @@ Each headquarters tent has:
 ### Rescuing downed aircrew
 
 Our own bomber crews who bail out wait where they land for 4 minutes (the enemy's slip away after a few seconds). The feed says where they came down. Set a helicopter down within 30 m of them and they climb in (`BALANCE.bailout`). The After-Action Report counts the airmen rescued, and three earn the Search and Rescue Wings.
+
+### Shift lock
+
+The third-person camera has two modes (`src/core/shiftLock.ts`):
+
+| Mode | Camera | Soldier |
+|---|---|---|
+| **Shift lock on** (default) | over the shoulder | faces where you look and strafes |
+| **Shift lock off** | free, straight behind | turns to run the way you steer |
+
+With shift lock off, aiming or firing snaps the soldier to your aim so the shot goes where you're looking. When you turn shift lock back on, he swings round to the aim quickly instead of snapping.
+
+`L` toggles it. So does a quick tap of `Shift` with no movement key held at any point during the press, so letting go of Shift as you stop sprinting never flips it. The HUD chip shows the mode. Your choice is saved with the settings and works in multiplayer too.
 
 ### Radio voices and enemy chatter
 

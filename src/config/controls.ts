@@ -38,6 +38,7 @@ export type Action =
   | "radioSelect"
   | "radio"
   | "photo"
+  | "shiftLock"
   | "photoShot";
 
 /** Default key bindings, as KeyboardEvent.code values. */
@@ -80,6 +81,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   radioSelect: ["KeyJ"],
   radio: ["KeyK"],
   photo: ["KeyO"],
+  shiftLock: ["KeyL"],
   photoShot: ["Enter"],
 };
 
@@ -123,6 +125,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   radioSelect: "Radio: choose fire support",
   radio: "Radio: call fire support at crosshair",
   photo: "Photo mode (free camera, battle frozen)",
+  shiftLock: "Shift lock on / off (or tap Shift standing still)",
   photoShot: "Photo mode: save picture",
 };
 

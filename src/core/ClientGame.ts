@@ -30,6 +30,7 @@ import { Input } from "./Input";
 import { World } from "./World";
 import { initRapier } from "./Game";
 import { useGameStore, type AfterAction, type MinimapItem } from "./store";
+import { ShiftLock } from "./shiftLock";
 
 interface SoldierPuppet {
   kind: "s";
@@ -121,7 +122,7 @@ export class ClientGame {
   private startedAt = performance.now();
   private shotsFired = 0;
   private result: { winner: number; reason: string } | null = null;
-  private freeYaw = 0;
+  private shiftLock = new ShiftLock();
   private unsubNet: (() => void) | null = null;
 
   constructor(
@@ -134,6 +135,7 @@ export class ClientGame {
   }
 
   async start() {
+    this.rig.shiftLock = useGameStore.getState().settings.shiftLock ?? true;
     const store = useGameStore.getState();
     await initRapier();
     const quality = store.settings.graphics;
@@ -215,7 +217,7 @@ export class ClientGame {
       this.viewModel.fired(0.5);
       this.shotsFired++;
     };
-    this.rig.yaw = this.freeYaw = yaw;
+    this.rig.yaw = yaw;
   }
 
   // ── Messages from the host ───────────────────────────────────────────
@@ -435,6 +437,12 @@ export class ClientGame {
     const { dx, dy } = this.input.consumeMouseDelta();
     if (!st.paused && this.alive) this.rig.look(dx, dy, st.settings.mouseSensitivity, st.settings.invertY, this.me.zoom());
     if (!st.paused && this.input.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;
+    // Shift lock: L, or a clean tap of Shift (core/shiftLock.ts).
+    const lock = st.paused ? null : this.shiftLock.input(this.input, this.rig, this.alive);
+    if (lock !== null) {
+      st.updateSettings({ shiftLock: lock });
+      st.pushFeed(lock ? "Shift lock ON — over the shoulder, you face where you look" : "Shift lock OFF — free camera, you face where you run");
+    }
 
     // The battle runs on whether or not this player has the menu open.
     const step = 1 / BALANCE.physics.fixedStepHz;
@@ -504,22 +512,7 @@ export class ClientGame {
     i.pitch = this.rig.aimPitch();
     i.aimOrigin = this.camera.position.clone();
     i.aimDir = this.rig.forward(new THREE.Vector3());
-    const free = this.rig.thirdPerson && !this.rig.shiftLock && !i.aim && !i.trigger && !i.binoculars;
-    if (free) {
-      if (i.moveX !== 0 || i.moveZ !== 0) {
-        const cy = this.rig.yaw;
-        const dx = -Math.sin(cy) * i.moveZ + Math.cos(cy) * i.moveX;
-        const dz = -Math.cos(cy) * i.moveZ - Math.sin(cy) * i.moveX;
-        let d = Math.atan2(-dx, -dz) - this.freeYaw;
-        d = Math.atan2(Math.sin(d), Math.cos(d));
-        const stepR = BALANCE.camera.freeTurnRadPerSec / BALANCE.physics.fixedStepHz;
-        this.freeYaw += Math.max(-stepR, Math.min(stepR, d));
-        i.moveZ = Math.abs(d) < 1.2 ? 1 : 0.3;
-        i.moveX = 0;
-      }
-      i.yaw = this.freeYaw;
-      i.pitch = 0;
-    } else this.freeYaw = this.me.yaw;
+    this.shiftLock.apply(i, this.rig, this.me.yaw, true);
     return i;
   }
 
