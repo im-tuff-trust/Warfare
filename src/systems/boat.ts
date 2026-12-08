@@ -294,8 +294,8 @@ export class Boat implements Damageable {
     // Helm.
     const engineOk = this.health.engine > 0;
     this.throttle = THREE.MathUtils.clamp(i.throttle, -1, 1);
-    // User request: submarines go many times faster than the real thing (BALANCE.naval.subSpeedMult).
-    const speedMult = this.isSub ? N.subSpeedMult : 1;
+    // User requests: boats go faster than the real thing (BALANCE.naval.speedMult, by kind).
+    const speedMult = N.speedMult[this.def.kind];
     const top = ((this.submerged ? (this.def.submergedKmh ?? this.def.maxSpeedKmh) : this.def.maxSpeedKmh) / 3.6) * speedMult * (engineOk ? 1 : 0);
     const want = this.throttle >= 0 ? this.throttle * top : this.throttle * top * N.reverseShare;
     const acc = N.accelShare * ((this.def.maxSpeedKmh * speedMult) / 3.6) * dt;
@@ -473,7 +473,7 @@ export class Boat implements Damageable {
     // renderer updates the rest once per frame; in-tick readers (getWorldPosition, localToWorld
     // on the root) only need this.
     this.model.body.updateWorldMatrix(true, false);
-    const top = (this.def.maxSpeedKmh * (this.isSub ? BALANCE.naval.subSpeedMult : 1)) / 3.6;
+    const top = (this.def.maxSpeedKmh * BALANCE.naval.speedMult[this.def.kind]) / 3.6;
     this.model.animate(dt, this.speed / Math.max(0.1, top), !this.submerged, this.alive);
     this.body.setNextKinematicTranslation({ x: this.pos.x, y, z: this.pos.z });
     this.body.setNextKinematicRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, this.yaw, roll, "YXZ")));

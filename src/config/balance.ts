@@ -908,8 +908,13 @@ export const BALANCE = {
     accelShare: 0.18,
     /** Turning still works at this share of the turn rate when stopped (thrusters/rudder wash). */
     minTurnShare: 0.45,
-    /** Submarines' speed (surfaced and submerged) × this (user request: "like 10 times faster"). */
-    subSpeedMult: 10,
+    /**
+     * Top speed × this, by kind (user requests: submarines "like 10 times faster", then "make all
+     * boats faster", then "make landing craft 10 times faster").
+     * DESIGN-NOTE: "all boats faster" read as ×1.6 on every kind; landing craft are ×10 on their
+     * real speed (an LCVP does ~220 km/h), so the 1.6 isn't stacked on top of that.
+     */
+    speedMult: { patrol: 1.6, destroyer: 1.6, landing: 10, submarine: 16 } as Record<"patrol" | "destroyer" | "landing" | "submarine", number>,
     /** Reverse top speed as a share of forward. */
     reverseShare: 0.3,
     /** Waves: bob height (m) and roll/pitch (rad) at rest; small boats bob more. */
