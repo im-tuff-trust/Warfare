@@ -2083,6 +2083,7 @@ export class Game {
   /** Transports the airfield mission sent, and the paratroopers they carried. */
   private missionRuns = new Set<object>();
   private missionParas: Soldier[] = [];
+  /** Squad members killed at least once this battle. */
   private deadSquad = new Set<Soldier>();
   private wasDowned = false;
   private campaignApplied = false;
@@ -2141,10 +2142,10 @@ export class Game {
     }
     // Your squad's dead (for the campaign and the medals).
     for (const m of this.squad.members) {
-      if (!m.isAlive() && !this.deadSquad.has(m)) {
-        this.deadSquad.add(m);
-        this.stats.squadLosses++;
-      } else if (m.isAlive()) this.deadSquad.delete(m);
+      // Each man counts once, however often he's replaced and falls again: a campaign slot is
+      // lost per man, not per death.
+      if (!m.isAlive()) this.deadSquad.add(m);
+      this.stats.squadLosses = this.deadSquad.size;
     }
     const down = this.player.downed > 0;
     if (down && !this.wasDowned) this.stats.timesWounded++;
