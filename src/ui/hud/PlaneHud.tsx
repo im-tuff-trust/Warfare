@@ -33,6 +33,8 @@ export function PlaneHud() {
       {p.aimScreen && <div className="air-aim" style={{ left: `${p.aimScreen.x * 100}%`, top: `${p.aimScreen.y * 100}%` }} />}
       {p.leadScreen && <div className="air-lead" style={{ left: `${p.leadScreen.x * 100}%`, top: `${p.leadScreen.y * 100}%` }} />}
       {p.noseScreen && <div className="air-nose" style={{ left: `${p.noseScreen.x * 100}%`, top: `${p.noseScreen.y * 100}%` }}>+</div>}
+      {p.station && <div className="turret-cross">+</div>}
+      {p.station && <div className="air-station">{p.station.toUpperCase()} · LMB fire · mouse aim · autopilot holding course</div>}
       {p.stall && <div className="air-warn">STALL</div>}
       {p.lost && <div className="air-warn lost">PLANE LOST — HOLD B TO BAIL OUT</div>}
       {p.bail > 0 && (
@@ -77,7 +79,7 @@ export function PlaneHud() {
             ))}
             <div className="dim">
               {p.rockets > 0 && `RMB rockets ×${p.rockets} · `}
-              {p.bombs.length > 0 ? `Space bombs ${p.bombs.map((b) => `${b}kg`).join(" ")}` : p.rockets === 0 ? "No payload" : ""}
+              {p.bombs.length > 0 ? (p.bombs.length > 6 ? `Hold Space: bomb stick · ${p.bombs.length} bombs` : `Space bombs ${p.bombs.map((b) => `${b}kg`).join(" ")}`) : p.rockets === 0 ? "No payload" : ""}
               {p.markers > 0 && ` · X smoke ×${p.markers}`}
             </div>
           </div>
@@ -88,6 +90,11 @@ export function PlaneHud() {
           {!p.engineOn && <span className="chip bad">ENGINE OUT</span>}
           {p.onFire && <span className="chip bad">FIRE</span>}
           <span className="chip">{p.scheme === "mouse" ? "MOUSE AIM" : "DIRECT"} · hold C free-look</span>
+          {p.stations.length > 0 && (
+            <span className="chip">
+              {p.stations.map((n, i) => `${i + 1} ${n}`).join(" · ")} · V next
+            </span>
+          )}
         </div>
       </div>
     </>

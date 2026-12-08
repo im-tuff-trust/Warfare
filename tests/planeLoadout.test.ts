@@ -31,7 +31,8 @@ describe("aircraft roster & hangar data", () => {
   });
 
   it("gives fighters and rammers 2–3 hardpoints and attackers 4–6 (README §5.2)", () => {
-    for (const p of PLANES.filter((x) => x.playable)) {
+    // Heavy bombers carry their bombs inside (a bomb bay), not on hardpoints.
+    for (const p of PLANES.filter((x) => x.playable && !x.bombBay)) {
       const [lo, hi] = p.role === "fighter" || p.role === "rammer" ? [2, 3] : [4, 6];
       expect(p.hardpoints, p.id).toBeGreaterThanOrEqual(lo);
       expect(p.hardpoints, p.id).toBeLessThanOrEqual(hi);

@@ -2,7 +2,7 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { BALANCE } from "../config/balance";
 import { NATIONS, type NationDef } from "../data/nations";
-import { bombStats, payloadWeightKg, type GunGroup, type PlaneDef, type RocketDef } from "../data/planes";
+import { bombStats, payloadWeightKg, type GunGroup, type PlaneDef, type RocketDef, type TurretDef } from "../data/planes";
 import type { WeaponDef } from "../data/weapons";
 import { GROUPS, newEntityId, type Damageable, type World } from "../core/World";
 import type { Effects } from "../render/effects";
@@ -86,6 +86,61 @@ export interface PlaneHudState {
 
 const DEG = Math.PI / 180;
 
+/** A manned turret in flight: where it points (local yaw/pitch, radians), its target and ammo. */
+interface TurretState {
+  def: TurretDef;
+  weapon: WeaponDef;
+  ammo: number;
+  yaw: number;
+  pitch: number;
+  target: Damageable | null;
+  rescanIn: number;
+  cooldown: number;
+  /** Bursts: firing while > 0, pausing while < 0 (seconds). */
+  burst: number;
+}
+
+/** The weapon a gun group fires as (one hitscan salvo per cycle carrying the group's damage). */
+function airGunWeapon(nation: PlaneDef["nation"], group: GunGroup): WeaponDef {
+  return {
+    id: `air_${group.gun.name}`,
+    nation,
+    name: group.gun.name,
+    caliberMm: group.gun.caliberMm,
+    class: "lmg",
+    fireMode: "auto",
+    projectile: "bullet",
+    // DESIGN-NOTE: each gun group fires as one hitscan salvo per cycle carrying the whole
+    // group's damage, so eight .50s cost one ray, not eight.
+    damage: group.gun.damage * group.count,
+    rpm: group.gun.rpm,
+    magazine: 1,
+    reserveMags: 0,
+    reloadSec: 0,
+    effectiveRangeM: 450,
+    spreadHipDeg: 0,
+    spreadAimDeg: 0,
+    recoilDeg: 0,
+    suppression: 0.6,
+    muzzleVelocity: group.gun.muzzleVelocity,
+    aimZoom: 1,
+    penetrationMm: group.gun.penetrationMm,
+    tracer: group.incendiary ? "fire" : undefined,
+    incendiary: group.incendiary,
+  };
+}
+
+/** Wraps an angle (radians) into [-π, π). */
+const wrap = (a: number) => ((((a + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
+
+/** Whether a local yaw/pitch (radians) is inside a turret's arc (degrees, yaw may run past ±180). */
+function inArc(t: TurretDef, yaw: number, pitch: number): boolean {
+  const p = pitch / DEG;
+  if (p < t.pitch[0] || p > t.pitch[1]) return false;
+  const y = yaw / DEG;
+  return [y, y + 360, y - 360].some((v) => v >= t.yaw[0] && v <= t.yaw[1]);
+}
+
 /**
  * An aircraft (README §5): flight model, forward guns, rockets and bombs, component damage,
  * landing / crash handling. The occupant soldier rides along with no body of their own.
@@ -110,6 +165,10 @@ export class Plane implements Damageable {
   guns: GunState[] = [];
   rockets: RocketDef[] = [];
   bombs: number[] = [];
+  /** Defensive turrets and their gunners (heavy bombers). */
+  turrets: TurretState[] = [];
+  /** The player manning a turret: it follows his aim (world direction) and fires on his trigger. */
+  manned: { id: string; dir: THREE.Vector3; fire: boolean } | null = null;
   markers = 0;
   /** Effective plane: the base airframe with its Hangar items fitted. */
   readonly def: PlaneDef;
@@ -124,6 +183,9 @@ export class Plane implements Damageable {
   private payloadWeight = 0;
   private fireLeft = 0;
   private rocketCooldown = 0;
+  private bombCooldown = 0;
+  /** Seconds the bomb-bay doors stay open after the last release. */
+  private bayOpen = 0;
   private lastAttacker = -1;
   /** Brought down by a collision (the crash is reported as a ramming). */
   private rammed = false;
@@ -201,37 +263,17 @@ export class Plane implements Damageable {
 
   /** Reload guns, rockets and bombs from the payload. */
   rearm() {
-    this.guns = this.def.guns.map((group) => ({
-      group,
-      weapon: {
-        id: `air_${group.gun.name}`,
-        nation: this.def.nation,
-        name: group.gun.name,
-        caliberMm: group.gun.caliberMm,
-        class: "lmg",
-        fireMode: "auto",
-        projectile: "bullet",
-        // DESIGN-NOTE: each gun group fires as one hitscan salvo per cycle carrying the whole
-        // group's damage, so eight .50s cost one ray, not eight.
-        damage: group.gun.damage * group.count,
-        rpm: group.gun.rpm,
-        magazine: 1,
-        reserveMags: 0,
-        reloadSec: 0,
-        effectiveRangeM: 450,
-        spreadHipDeg: 0,
-        spreadAimDeg: 0,
-        recoilDeg: 0,
-        suppression: 0.6,
-        muzzleVelocity: group.gun.muzzleVelocity,
-        aimZoom: 1,
-        penetrationMm: group.gun.penetrationMm,
-        tracer: group.incendiary ? "fire" : undefined,
-        incendiary: group.incendiary,
-      },
-      ammo: group.ammo,
+    this.guns = this.def.guns.map((group) => ({ group, weapon: airGunWeapon(this.def.nation, group), ammo: group.ammo, cooldown: 0, next: 0 }));
+    this.turrets = (this.def.turrets ?? []).map((def) => ({
+      def,
+      weapon: airGunWeapon(this.def.nation, { gun: def.gun, count: def.count, ammo: def.ammo }),
+      ammo: def.ammo,
+      yaw: ((def.yaw[0] + def.yaw[1]) / 2) * DEG,
+      pitch: ((def.pitch[0] + def.pitch[1]) / 2) * DEG,
+      target: null,
+      rescanIn: Math.random() * 0.3,
       cooldown: 0,
-      next: 0,
+      burst: 0,
     }));
     this.rockets = [];
     this.bombs = [];
@@ -240,6 +282,7 @@ export class Plane implements Damageable {
       if (it.kind === "rocket") for (let i = 0; i < it.count; i++) this.rockets.push(it.rocket);
       else for (let i = 0; i < it.count; i++) this.bombs.push(it.kg);
     }
+    if (this.def.bombBay) for (let i = 0; i < this.def.bombBay.count; i++) this.bombs.push(this.def.bombBay.kg);
     this.bombs.sort((a, b) => b - a);
     this.updatePayloadWeight();
   }
@@ -461,6 +504,7 @@ export class Plane implements Damageable {
     if (ev.liftoff) this.onEvent?.(this, "Airborne — G: gear up");
 
     if (piloted && !this.lost) this.updateWeapons(dt, intent);
+    if (this.turrets.length) this.updateTurrets(dt);
     this.updateFire(dt);
     if (this.occupant) this.occupant.carryTo(st.pos, attitude(st.quat).heading);
     this.syncModel(dt);
@@ -568,14 +612,133 @@ export class Plane implements Damageable {
       const origin = this.model.root.localToWorld(new THREE.Vector3(0, -1.6, 0));
       this.combat.dropMarker(this, origin, this.velocity, BALANCE.planeItems.smokeMarkerSec);
     }
-    if (intent.dropBomb && this.bombs.length > 0 && !st.onGround) {
+    // A bomb bay drops a stick while the release is held, the doors swinging open first.
+    const bay = this.def.bombBay;
+    this.bombCooldown = Math.max(0, this.bombCooldown - dt);
+    if (bay && intent.dropBomb && this.bombs.length > 0 && !st.onGround) this.bayOpen = BALANCE.bomber.bayDoorHoldSec;
+    else this.bayOpen = Math.max(0, this.bayOpen - dt);
+    this.model.setBayOpen(this.bayOpen > 0);
+    const bayReady = !bay || this.model.bayDoors() > 0.9;
+    if (intent.dropBomb && this.bombs.length > 0 && !st.onGround && this.bombCooldown <= 0 && bayReady) {
+      if (bay) this.bombCooldown = BALANCE.bomber.stickIntervalSec;
       const kg = this.bombs.shift()!;
-      const origin = this.model.root.localToWorld(new THREE.Vector3(0, -1.6, -this.def.lengthM * 0.1));
+      const origin = bay
+        ? this.model.root.localToWorld(this.model.bayPoint(this.bombs.length))
+        : this.model.root.localToWorld(new THREE.Vector3(0, -1.6, -this.def.lengthM * 0.1));
       this.combat.dropBomb(this, bombStats(kg), origin, this.velocity);
       this.updatePayloadWeight();
       this.syncPayloadModel();
       this.mods = this.computeMods();
     }
+  }
+
+  /**
+   * The gunners: each picks the nearest enemy aircraft inside its arc, swings onto it and fires
+   * in bursts. They fight whoever is flying (or nobody).
+   */
+  private updateTurrets(dt: number) {
+    const G = BALANCE.bomber;
+    const inv = this.state.quat.clone().invert();
+    const mount = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const local = new THREE.Vector3();
+    for (const t of this.turrets) {
+      this.model.turretMount(t.def.id, mount);
+      const origin = this.model.root.localToWorld(mount.clone());
+      if (this.manned?.id === t.def.id) {
+        this.mannedTurret(t, dt, origin, inv);
+        continue;
+      }
+      t.rescanIn -= dt;
+      if (t.rescanIn <= 0 || (t.target && !t.target.isAlive())) {
+        t.rescanIn = G.gunnerRescanSec;
+        t.target = null;
+        let best: number = G.gunnerRangeM;
+        for (const d of this.world.allDamageables()) {
+          if (!d.isAircraft || d.team === this.team || !d.isAlive()) continue;
+          const p = d as Plane;
+          if (p.state?.onGround) continue;
+          d.centre(c);
+          const dist = c.distanceTo(origin);
+          if (dist >= best) continue;
+          local.copy(c).sub(origin).applyQuaternion(inv).normalize();
+          if (!inArc(t.def, Math.atan2(local.x, -local.z), Math.asin(local.y))) continue;
+          best = dist;
+          t.target = d;
+        }
+      }
+      // Swing towards the lead point (or back to the stowed middle of the arc).
+      let wantYaw = ((t.def.yaw[0] + t.def.yaw[1]) / 2) * DEG;
+      let wantPitch = ((t.def.pitch[0] + t.def.pitch[1]) / 2) * DEG;
+      let dist = Infinity;
+      if (t.target) {
+        t.target.centre(c);
+        dist = c.distanceTo(origin);
+        // Rounds are hitscan, so they aim straight at it (no lead).
+        local.copy(c).sub(origin).applyQuaternion(inv).normalize();
+        const y = Math.atan2(local.x, -local.z);
+        const p = Math.asin(Math.max(-1, Math.min(1, local.y)));
+        if (inArc(t.def, y, p)) {
+          wantYaw = y;
+          wantPitch = p;
+        } else t.target = null;
+      }
+      const step = G.turretSlewDeg * DEG * dt;
+      const dy = wrap(wantYaw - t.yaw);
+      t.yaw = wrap(t.yaw + Math.max(-step, Math.min(step, dy)));
+      t.pitch += Math.max(-step, Math.min(step, wantPitch - t.pitch));
+      this.model.setTurret(t.def.id, t.yaw, t.pitch);
+
+      t.cooldown = Math.max(-0.05, t.cooldown - dt);
+      t.burst -= dt;
+      if (t.burst < -G.burstPauseSec) t.burst = G.burstSec * (0.6 + Math.random() * 0.8);
+      const onTarget = t.target && Math.abs(wrap(wantYaw - t.yaw)) < G.fireErrorDeg * DEG && Math.abs(wantPitch - t.pitch) < G.fireErrorDeg * DEG;
+      if (!onTarget || dist > G.gunnerRangeM || t.burst <= 0 || t.ammo <= 0) continue;
+      const interval = 60 / t.def.gun.rpm;
+      while (t.cooldown <= 0 && t.ammo > 0) {
+        t.cooldown += interval;
+        t.ammo--;
+        const aim = new THREE.Vector3(Math.sin(t.yaw) * Math.cos(t.pitch), Math.sin(t.pitch), -Math.cos(t.yaw) * Math.cos(t.pitch)).applyQuaternion(this.state.quat);
+        const d = randomInCone(aim, G.gunnerSpreadDeg);
+        const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
+        const muzzle = origin.clone().addScaledVector(dir, 1.4);
+        this.combat.fire(this, t.weapon, muzzle.clone().addScaledVector(dir, 0.5), dir, muzzle);
+      }
+    }
+  }
+
+  /** The player's turret: swing after his aim (held inside the arc), fire while he holds it. */
+  private mannedTurret(t: TurretState, dt: number, origin: THREE.Vector3, inv: THREE.Quaternion) {
+    const G = BALANCE.bomber;
+    const m = this.manned!;
+    const local = m.dir.clone().applyQuaternion(inv).normalize();
+    let wantYaw = Math.atan2(local.x, -local.z);
+    const wantPitch = THREE.MathUtils.clamp(Math.asin(Math.max(-1, Math.min(1, local.y))), t.def.pitch[0] * DEG, t.def.pitch[1] * DEG);
+    if (!inArc(t.def, wantYaw, wantPitch)) {
+      // Past the stops: hold at the nearer one.
+      const [a, b] = t.def.yaw.map((v) => v * DEG);
+      wantYaw = Math.abs(wrap(wantYaw - a)) < Math.abs(wrap(wantYaw - b)) ? a : b;
+    }
+    const step = G.mannedSlewDeg * DEG * dt;
+    t.yaw = wrap(t.yaw + Math.max(-step, Math.min(step, wrap(wantYaw - t.yaw))));
+    t.pitch += Math.max(-step, Math.min(step, wantPitch - t.pitch));
+    this.model.setTurret(t.def.id, t.yaw, t.pitch);
+    t.cooldown = Math.max(-0.05, t.cooldown - dt);
+    if (!m.fire || t.ammo <= 0) return;
+    const interval = 60 / t.def.gun.rpm;
+    while (t.cooldown <= 0 && t.ammo > 0) {
+      t.cooldown += interval;
+      t.ammo--;
+      const d = randomInCone(this.turretDir(t, new THREE.Vector3()), G.mannedSpreadDeg);
+      const dir = new THREE.Vector3(d.x, d.y, d.z).normalize();
+      const muzzle = origin.clone().addScaledVector(dir, 1.6);
+      this.combat.fire(this, t.weapon, muzzle.clone().addScaledVector(dir, 0.5), dir, muzzle);
+    }
+  }
+
+  /** Where a turret's guns point now (world). */
+  turretDir(t: TurretState, out: THREE.Vector3): THREE.Vector3 {
+    return out.set(Math.sin(t.yaw) * Math.cos(t.pitch), Math.sin(t.pitch), -Math.cos(t.yaw) * Math.cos(t.pitch)).applyQuaternion(this.state.quat);
   }
 
   destroy(attackerId: number, cause: string) {
@@ -622,6 +785,7 @@ export class Plane implements Damageable {
   /** Back to the spawn as new (respawn / redeploy). */
   reset(pos: THREE.Vector3Like, yaw: number, airborne = false) {
     if (this.occupant) this.dismount();
+    this.manned = null;
     this.alive = true;
     this.lost = false;
     this.rammed = false;
@@ -669,7 +833,10 @@ export class Plane implements Damageable {
       engineOn: st.engineOn,
       onFire: this.onFire,
       lost: this.lost,
-      guns: this.guns.map((g) => ({ name: `${g.group.count}× ${g.group.gun.name}`, ammo: g.ammo })),
+      guns: [
+        ...this.guns.map((g) => ({ name: `${g.group.count}× ${g.group.gun.name}`, ammo: g.ammo })),
+        ...this.turrets.map((t) => ({ name: `${t.def.name} · ${t.def.crew}`, ammo: t.ammo })),
+      ],
       rockets: this.rockets.length,
       bombs: [...this.bombs],
       markers: this.markers,

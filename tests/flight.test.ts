@@ -23,7 +23,8 @@ describe("plane data", () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const p of PLANES) {
       expect(p.stallKmh).toBeLessThan(p.topSpeedKmh);
-      if (p.playable) expect(p.guns.length).toBeGreaterThan(0);
+      // Bombers have no forward guns; their gunners man turrets instead.
+      if (p.playable) expect(p.guns.length + (p.turrets?.length ?? 0)).toBeGreaterThan(0);
     }
   });
 

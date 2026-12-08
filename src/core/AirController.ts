@@ -52,6 +52,10 @@ interface PlaneSlot {
 }
 
 export interface PlaneHud extends PlaneHudState {
+  /** Crew station the player is on (a turret's name), null at the controls. */
+  station: string | null;
+  /** Bombers: the stations he can move between (key 1 is the pilot). */
+  stations: string[];
   /** Normalised screen positions of the aim point and where the guns point. */
   aimScreen: { x: number; y: number } | null;
   noseScreen: { x: number; y: number } | null;
@@ -148,7 +152,7 @@ export class AirController {
 
   /** Enemy target planes circling over the range. */
   addTargets(nation: NationId, orbits: readonly TargetOrbit[]) {
-    const roster = planesOf(nation, true).filter((d) => !d.rammer);
+    const roster = planesOf(nation, true).filter((d) => !d.rammer && d.role !== "bomber");
     const rammer = planesOf(nation, true).find((d) => d.rammer);
     const list = orbits.map((o, i) => ({ o, def: roster[i % roster.length] }));
     if (rammer && orbits.length) for (let k = 0; k < BALANCE.ramming.enemyRammers; k++) list.push({ o: orbits[k % orbits.length], def: rammer });
@@ -173,7 +177,7 @@ export class AirController {
    * lines when one is lost.
    */
   addFriendlies(nation: NationId, orbits: readonly TargetOrbit[]) {
-    const roster = planesOf(nation, true).filter((d) => !d.rammer);
+    const roster = planesOf(nation, true).filter((d) => !d.rammer && d.role !== "bomber");
     const rammer = planesOf(nation, true).find((d) => d.rammer);
     const n = BALANCE.planeAI.friendlyCount;
     const rams = rammer ? BALANCE.ramming.friendlyRammers : 0;
@@ -273,7 +277,51 @@ export class AirController {
     return this.slots.map((x) => x.plane).find((p) => p.canEnter(s)) ?? null;
   }
 
+  /**
+   * Crew station in a bomber (user request: man the ball guns): null at the controls, or the id of
+   * the turret the player is on. Off the controls the bomber flies on by itself, holding the
+   * heading and height it had when he left the seat.
+   */
+  station: string | null = null;
+  /**
+   * View zoom (user request): the mouse wheel or +/− pulls the chase camera in or pushes it out
+   * (a distance multiplier), and on a gun magnifies the sight.
+   */
+  camZoom = 1;
+  gunZoom = 1;
+  private auto = { heading: 0, alt: 0 };
+
+  /** Move to a crew station (null: back to the pilot's seat). */
+  setStation(p: Plane, id: string | null) {
+    if (id !== null && !p.turrets.some((t) => t.def.id === id)) return;
+    if (this.station) p.model.setGunnerVisible(this.station, true);
+    this.station = id;
+    this.camInit = false;
+    if (id === null) {
+      p.manned = null;
+      const { heading, pitch } = attitude(p.state.quat);
+      this.aimYaw = this.lookYaw = heading;
+      this.aimPitch = this.lookPitch = pitch;
+      return;
+    }
+    p.model.setGunnerVisible(id, false);
+    const { heading } = attitude(p.state.quat);
+    if (!p.manned) this.auto = { heading, alt: p.state.pos.y };
+    const t = p.turrets.find((x) => x.def.id === id)!;
+    const d = p.turretDir(t, new THREE.Vector3());
+    this.aimYaw = Math.atan2(-d.x, -d.z);
+    this.aimPitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
+    p.manned = { id, dir: d, fire: false };
+  }
+
+  /** The stations in order: pilot, then each turret. */
+  stations(p: Plane): (string | null)[] {
+    return [null, ...p.turrets.map((t) => t.def.id)];
+  }
+
   enter(s: Soldier, p: Plane) {
+    this.station = null;
+    p.manned = null;
     p.mount(s);
     const { heading, pitch } = attitude(p.state.quat);
     this.aimYaw = this.lookYaw = heading;
@@ -286,7 +334,13 @@ export class AirController {
   look(dx: number, dy: number, sensitivity: number, invertY: boolean, scheme: "mouse" | "direct") {
     const k = 0.0022 * sensitivity;
     const sy = invertY ? -1 : 1;
-    this.freeLook = this.input.isDown("crouch");
+    this.freeLook = this.input.isDown("crouch") && !this.station;
+    if (this.station) {
+      // On a gun the mouse aims it, whatever the flight scheme.
+      this.aimYaw -= dx * k;
+      this.aimPitch = Math.max(-1.55, Math.min(1.55, this.aimPitch - dy * k * sy));
+      return;
+    }
     if (this.freeLook) {
       this.lookYaw -= dx * k;
       this.lookPitch = Math.max(-1.4, Math.min(1.4, this.lookPitch - dy * k * sy));
@@ -310,6 +364,17 @@ export class AirController {
   private buildIntent(p: Plane, scheme: "mouse" | "direct"): PlaneIntent {
     const inp = this.input;
     const i = this.intent;
+    if (this.station && p.manned) {
+      // Autopilot: hold the heading and height, throttle as set; the trigger works the turret.
+      const a = this.auto;
+      const target = new THREE.Vector3(-Math.sin(a.heading), 0, -Math.cos(a.heading)).multiplyScalar(BALANCE.bomber.autopilotLeadM).add(p.state.pos);
+      target.y = a.alt;
+      const c = mouseAimControls(p.state.quat, target.sub(p.state.pos));
+      Object.assign(i, emptyPlaneIntent(), { pitch: c.pitch, roll: c.roll, yaw: c.yaw });
+      p.manned.dir.copy(this.aimDir());
+      p.manned.fire = inp.mouseDown(0) || inp.mousePressed(0);
+      return i;
+    }
     const yawKeys = (inp.isDown("moveRight") ? 1 : 0) - (inp.isDown("moveLeft") ? 1 : 0);
     if (scheme === "mouse") {
       const c = mouseAimControls(p.state.quat, this.aimDir());
@@ -324,7 +389,8 @@ export class AirController {
     i.throttle = (inp.isDown("moveForward") ? 1 : 0) - (inp.isDown("moveBack") ? 1 : 0);
     i.fireGuns = inp.mouseDown(0) || inp.mousePressed(0);
     i.fireRockets = inp.mouseDown(2);
-    i.dropBomb = inp.wasPressed("jump");
+    // A bomb bay drops a stick while the key is held; hardpoints drop one bomb per press.
+    i.dropBomb = p.def.bombBay ? inp.isDown("jump") : inp.wasPressed("jump");
     i.dropMarker = inp.wasPressed("hatch");
     i.toggleGear = inp.wasPressed("grenade");
     i.toggleFlaps = inp.wasPressed("repair");
@@ -341,7 +407,20 @@ export class AirController {
   tick(dt: number, player: Soldier, scheme: "mouse" | "direct"): Soldier | null {
     let bailed: Soldier | null = null;
     const mine = player.vehicle instanceof Plane && player.vehicle.occupant === player ? player.vehicle : null;
+    if (this.station && (!mine || !mine.alive)) {
+      for (const s of this.slots) {
+        if (s.plane.manned) s.plane.manned = null;
+        s.plane.model.setGunnerVisible(this.station, true);
+      }
+      this.station = null;
+    }
     if (mine) {
+      const steps = this.input.wheelSteps() + (this.input.wasPressed("zoomIn") ? -1 : 0) + (this.input.wasPressed("zoomOut") ? 1 : 0);
+      if (steps !== 0) {
+        const Z = BALANCE.air.zoom;
+        if (this.station) this.gunZoom = THREE.MathUtils.clamp(this.gunZoom * Z.step ** -steps, 1, Z.gunMax);
+        else this.camZoom = THREE.MathUtils.clamp(this.camZoom * Z.step ** steps, Z.chaseMin, Z.chaseMax);
+      }
       // Walking around inside (Game.walk): hands off the controls, she flies on as trimmed.
       mine.update(dt, this.hold ? emptyPlaneIntent() : this.buildIntent(mine, scheme));
       if (scheme === "direct") {
@@ -427,6 +506,24 @@ export class AirController {
   updateCamera(dt: number, p: Plane, scheme: "mouse" | "direct") {
     const A = BALANCE.air;
     const st = p.state;
+    if (this.station) {
+      // At the gun: the eye just behind the guns, looking where they point, rolling with the plane.
+      const t = p.turrets.find((x) => x.def.id === this.station);
+      if (t) {
+        const mount = p.model.root.localToWorld(p.model.turretMount(t.def.id, new THREE.Vector3()));
+        const gun = p.turretDir(t, new THREE.Vector3());
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(st.quat);
+        // In the ball the eye is at its window; elsewhere just behind and above the breeches.
+        const ball = t.def.id === "ball";
+        this.camera.position.copy(mount).addScaledVector(gun, ball ? 0.75 : -0.45).addScaledVector(up, ball ? 0.05 : 0.38);
+        this.camera.up.copy(up);
+        this.camera.lookAt(this.camera.position.clone().addScaledVector(this.aimDir(), 100));
+        this.camera.fov += (BALANCE.camera.fovDeg / this.gunZoom - this.camera.fov) * Math.min(1, dt * 8);
+        this.camera.updateProjectionMatrix();
+        this.camPos.copy(this.camera.position);
+        return;
+      }
+    }
     let dir: THREE.Vector3;
     if (this.freeLook || scheme === "mouse") {
       const yaw = this.freeLook ? this.lookYaw : this.aimYaw;
@@ -441,7 +538,9 @@ export class AirController {
       this.lookYaw = this.aimYaw;
       this.lookPitch = this.aimPitch;
     }
-    const want = st.pos.clone().addScaledVector(dir, -A.camDist).add(new THREE.Vector3(0, A.camHeight, 0));
+    // Big aircraft: the chase camera stands off in proportion.
+    const big = Math.max(1, p.def.wingspanM / 14) * this.camZoom;
+    const want = st.pos.clone().addScaledVector(dir, -A.camDist * big).add(new THREE.Vector3(0, A.camHeight * big, 0));
     if (want.y < 0.8) want.y = 0.8;
     if (!this.camInit) {
       this.camPos.copy(want);
@@ -501,8 +600,10 @@ export class AirController {
     }
     return {
       ...p.hud(),
-      aimScreen: scheme === "mouse" ? this.project(aim) : null,
-      noseScreen: this.project(nose),
+      aimScreen: scheme === "mouse" && !this.station ? this.project(aim) : null,
+      noseScreen: this.station ? null : this.project(nose),
+      station: this.station ? (p.turrets.find((t) => t.def.id === this.station)?.def.name ?? null) : null,
+      stations: p.turrets.length ? ["Pilot", ...p.turrets.map((t) => t.def.name)] : [],
       leadScreen: p.spec.gunsight ? this.leadPoint(p) : null,
       homeBearingDeg: -bearing,
       homeDistM: dist,

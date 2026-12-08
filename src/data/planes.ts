@@ -1,7 +1,7 @@
 import type { NationId } from "./nations";
 
 /** "rammer": ramming planes (user request) — an armoured nose that destroys any aircraft it flies into. */
-export type PlaneRole = "fighter" | "attacker" | "rammer" | "transport" | "glider";
+export type PlaneRole = "fighter" | "attacker" | "rammer" | "transport" | "glider" | "bomber";
 
 /** A forward-firing gun type. Damage is per hit on an aircraft component / soldier. */
 export interface AirGunDef {
@@ -29,6 +29,24 @@ export interface RocketDef {
   damage: number;
   splashRadiusM: number;
   speed: number;
+}
+
+/**
+ * A defensive gun position manned by an AI crewman (heavy bombers): it tracks and fires at enemy
+ * aircraft inside its arc on its own while the player flies.
+ */
+export interface TurretDef {
+  id: "chin" | "top" | "ball" | "tail";
+  /** Shown on the HUD. */
+  name: string;
+  /** The crewman's job. */
+  crew: string;
+  gun: AirGunDef;
+  count: number;
+  ammo: number;
+  /** Arc, degrees: yaw measured from straight ahead (positive = right), pitch from level. */
+  yaw: [number, number];
+  pitch: [number, number];
 }
 
 /** Expendable ordnance on the hardpoints (built from Hangar items — see planeItems.ts). */
@@ -65,6 +83,14 @@ export interface PlaneDef {
    * collision even when a little slower and shrugs off most of the damage (see BALANCE.ramming).
    */
   rammer?: boolean;
+  /** Four engines on the wings (heavy bombers). */
+  fourEngine?: boolean;
+  /** Internal bomb bay: dropped as a stick while the release is held (no hardpoints used). */
+  bombBay?: { kg: number; count: number };
+  /** Gun turrets with their own gunners. */
+  turrets?: TurretDef[];
+  /** Crew aboard, the pilot included. */
+  crew?: number;
 }
 
 // ── Guns ──────────────────────────────────────────────────────────────────
@@ -91,6 +117,14 @@ const MG = {
   m2: g(".50 M2 Browning", 12.7, 800, 16, 22, 870),
   m4: g("M4 37 mm", 37, 150, 85, 45, 610),
 };
+
+// ── B-17 defensive turrets (the pilot flies; four gunners fight) ─────────────
+const B17_TURRETS: TurretDef[] = [
+  { id: "chin", name: "Chin turret", crew: "Bombardier", gun: MG.m2, count: 2, ammo: 365, yaw: [-86, 86], pitch: [-46, 26] },
+  { id: "top", name: "Top turret", crew: "Flight engineer", gun: MG.m2, count: 2, ammo: 375, yaw: [-180, 180], pitch: [2, 85] },
+  { id: "ball", name: "Ball turret", crew: "Ball turret gunner", gun: MG.m2, count: 2, ammo: 500, yaw: [-180, 180], pitch: [-90, -2] },
+  { id: "tail", name: "Tail guns", crew: "Tail gunner", gun: MG.m2, count: 2, ammo: 565, yaw: [150, 210], pitch: [-40, 40] },
+];
 
 // ── Rockets ───────────────────────────────────────────────────────────────
 export const AIR_ROCKETS = {
@@ -167,6 +201,11 @@ export const PLANES: PlaneDef[] = [
   p({ id: "us_p39q", nation: "usa", name: "P-39Q Airacobra (ram)", ...rammer, topSpeedKmh: 600, stallKmh: 165, massKg: 3800, guns: [{ gun: MG.m4, count: 1, ammo: 30 }, { gun: MG.m2, count: 2, ammo: 200 }], wingspanM: 10.4, lengthM: 9.2 }),
   p({ id: "us_f4u1d", nation: "usa", name: "F4U-1D Corsair", role: "attacker", ...attacker, topSpeedKmh: 670, stallKmh: 140, massKg: 6000, rollRateDeg: 115, pitchRateDeg: 50, climbMps: 16, armorMm: 12, guns: [{ gun: MG.m2, count: 6, ammo: 375 }], defaultItems: ["rockets_4", "rockets_4", "bomb_500"], hardpoints: 5, wingspanM: 12.5, lengthM: 10.2 }),
   p({ id: "us_p40n", nation: "usa", name: "P-40N Warhawk", role: "fighter", ...fighter, topSpeedKmh: 560, stallKmh: 150, massKg: 3900, rollRateDeg: 135, guns: [{ gun: MG.m2, count: 6, ammo: 235 }], defaultItems: ["bomb_250"], hardpoints: 3, wingspanM: 11.4, lengthM: 10.2 }),
+  // DESIGN-NOTE: crew trimmed to five (user request): pilot, bombardier on the chin guns, flight
+  // engineer in the top turret, the ball turret gunner and the tail gunner. 50 bombs of 50 kg
+  // (100 lb) in the bay; the real aircraft could carry about 40 of those. Built about 1.2x real
+  // size (user request: "it should be big") so it towers over the fighters.
+  p({ id: "us_b17g", nation: "usa", name: "B-17G Flying Fortress", role: "bomber", topSpeedKmh: 460, stallKmh: 150, pitchRateDeg: 15, rollRateDeg: 32, climbMps: 5, massKg: 25000, guns: [], hardpoints: 0, fuelMinutes: 40, armorMm: 10, wingspanM: 38, lengthM: 27.5, fourEngine: true, bombBay: { kg: 50, count: 50 }, turrets: B17_TURRETS, crew: 5 }),
   p({ id: "us_c47", nation: "usa", name: "C-47 Skytrain", role: "transport", ...transport, topSpeedKmh: 360, stallKmh: 110, massKg: 11800 }),
   // Gliders. DESIGN-NOTE: France had no assault glider in service; the Free French get the Waco.
   p({ id: "us_cg4a", nation: "usa", name: "Waco CG-4A", ...glider, topSpeedKmh: 220, stallKmh: 80, massKg: 3400, wingspanM: 25.5, lengthM: 14.7 }),

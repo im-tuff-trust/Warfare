@@ -27,7 +27,7 @@ const ROLE_NAMES = {
   attacker: "Ground attack",
   rammer: "Ramming",
   transport: "Transport",
-  glider: "Glider",
+  glider: "Glider", bomber: "Heavy bomber",
 } as const;
 const CATEGORIES: PlaneItemCategory[] = [
   "bombs",
@@ -307,8 +307,10 @@ export function Hangar({ compact = false }: { compact?: boolean }) {
           >
             <b>{p.name}</b>
             <small>
-              {ROLE_NAMES[p.role]} · {p.topSpeedKmh} km/h · {p.hardpoints}{" "}
-              hardpoints
+              {ROLE_NAMES[p.role]} · {p.topSpeedKmh} km/h ·{" "}
+              {p.bombBay
+                ? `${p.bombBay.count} bombs · crew ${p.crew ?? 1}`
+                : `${p.hardpoints} hardpoints`}
             </small>
           </button>
         ))}

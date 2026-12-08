@@ -985,17 +985,19 @@ export function bakedFigureMaterial(): THREE.MeshStandardMaterial {
  *  - sailor: navy blue, steel helmet at action stations, no webbing, arms at his sides.
  *  - troop: the nation's infantryman in full kit, rifle held at the ready.
  */
-export function bakedFigure(nation: NationDef, kind: "sailor" | "troop", seed = 0): THREE.BufferGeometry {
+export function bakedFigure(nation: NationDef, kind: "sailor" | "troop" | "airman", seed = 0): THREE.BufferGeometry {
   const key = `${nation.id}.${kind}.${seed % 4}`;
   const hit = bakedCache.get(key);
   if (hit) return hit;
   const navy = 0x262f45;
   const m = new SoldierModel(nation, {
     seed,
-    role: "regular",
+    role: kind === "airman" ? "pilot" : "regular",
     outfit: kind === "sailor" ? { top: navy, legs: navy, web: false, pack: false, kit: [], headColor: 0x4a4f52 } : undefined,
   });
   if (kind === "troop") m.setWeaponClass("rifle");
+  // Aircrew: crouched at the gun, hands up on the grips.
+  if (kind === "airman") m.setStance("crouch");
   m.anim.grounded = true;
   for (let i = 0; i < 30; i++) m.pose(0.1);
   m.root.updateMatrixWorld(true);

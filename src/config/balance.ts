@@ -447,7 +447,32 @@ export const BALANCE = {
   },
 
   /** Aircraft (README §5). */
+  /** Heavy bombers (B-17): the bomb-bay stick and the AI gunners in the turrets. */
+  bomber: {
+    /** Seconds between bombs in a stick while the release is held. */
+    stickIntervalSec: 0.14,
+    /** The bay doors stay open this long after the release is let go. */
+    bayDoorHoldSec: 2.5,
+    /** Seconds for the doors to swing fully open. */
+    bayDoorSec: 0.8,
+    gunnerRangeM: 650,
+    gunnerRescanSec: 0.35,
+    /** How fast a turret swings, degrees per second. */
+    turretSlewDeg: 110,
+    /** Fire once the guns are this close to the lead point (degrees). */
+    fireErrorDeg: 4,
+    gunnerSpreadDeg: 1.3,
+    burstSec: 1.1,
+    burstPauseSec: 0.7,
+    /** The player on a turret: how fast it follows his aim and how tight it shoots. */
+    mannedSlewDeg: 160,
+    mannedSpreadDeg: 0.7,
+    /** While he is on a gun the bomber flies on, holding this heading and height. */
+    autopilotLeadM: 900,
+  },
   air: {
+    /** Plane view zoom: each wheel step / +− press scales the chase distance (or the gun sight's magnification). */
+    zoom: { step: 1.18, chaseMin: 0.35, chaseMax: 4, gunMax: 4 },
     gearHeightM: 1.9,
     yawRateDeg: 25,
     componentHealth: 100,

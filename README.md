@@ -270,11 +270,15 @@ Penetration math: compare shell penetration (adjusted for distance) vs. effectiv
 | USSR | Yak-9, La-5, Yak-3 | Il-2 Sturmovik, Pe-2 | I-16 (taran) | Li-2 |
 | UK | Spitfire Mk IX, Hurricane Mk II, Tempest V | Hawker Typhoon, Mosquito FB.VI | Hurricane Mk I (reinforced) | C-47 Dakota |
 | France | Dewoitine D.520, Morane-Saulnier MS.406, Curtiss H-75A | Bloch MB.152, Breguet 693, Loire-Nieuport LN.411 | Arsenal VG.33 (renforcé) | Bloch MB.220 *(stand-in)* |
-| USA | P-51D Mustang, F6F Hellcat, P-40N Warhawk | P-47D Thunderbolt, P-38 Lightning, F4U-1D Corsair | P-39Q Airacobra (ram) | C-47 Skytrain |
+| USA | P-51D Mustang, F6F Hellcat, P-40N Warhawk | P-47D Thunderbolt, P-38 Lightning, F4U-1D Corsair, **B-17G Flying Fortress** (heavy bomber) | P-39Q Airacobra (ram) | C-47 Skytrain |
 
 **Ramming planes** (their own role, user request): an armoured nose that **destroys any aircraft it flies into** outright, plane or helicopter, whatever the speeds; it flies on with light damage. Two rammers meeting: the slower one goes down. Other collisions: the slower aircraft loses.
 
-Transports are AI-flown in v1 (used for the paratrooper spawn). The player flies fighters and ground-attack planes.
+Transports are AI-flown in v1 (used for the paratrooper spawn). The player flies fighters, ground-attack planes and the B-17.
+
+**B-17G Flying Fortress** (user request): a four-engined heavy bomber, built about 1.2× real size so it dwarfs the fighters (38 m span). It has a **five-man crew**: the pilot (you), the bombardier on the chin turret, the flight engineer in the top turret, the **ball turret gunner** slung under the belly, and the tail gunner. Each gunner is a figure at his gun and turns with his turret. The gunners fight on their own: each picks the nearest enemy aircraft inside his arc, swings onto it and fires twin .50s in bursts (`BALANCE.bomber`). The **bomb bay holds 50 bombs** (100 lb). Hold `Space` and the doors swing open and the bombs go down in a stick, one every 0.14 s, until you let go. The doors close a moment later. It has no forward guns and no hardpoints, and the AI does not fly it.
+
+**Crew stations:** in the B-17, `1` is the pilot's seat and `2`–`5` put you on the chin, top, ball or tail guns (`V` steps to the next). On a gun the camera is at the turret (inside the ball, looking out between the barrels) and the mouse aims it, `LMB` fires, and the bomber holds the heading and height it had when you left the controls. That gunner's figure steps aside while you're there.
 
 ### 5.2 Aircraft customization (Hangar)
 
@@ -345,6 +349,9 @@ Component damage, like tanks:
 | Flaps | `F` |
 | Free-look | Hold `C` |
 | Bail out | Hold `B` |
+| Zoom the view out / in | Mouse wheel or `-` / `=` (chase distance ×0.35–×4; on a turret, sight magnification up to ×4) |
+| B-17: bomb stick | Hold `Space` |
+| B-17: crew station | `1` pilot · `2`–`5` chin / top / ball / tail guns · `V` next |
 
 ---
 

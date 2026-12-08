@@ -994,6 +994,21 @@ export class Game {
         useGameStore.getState().setHangarOpen(true);
         document.exitPointerLock();
       }
+      // Bomber crew stations: 1 pilot, 2–5 the turrets; V steps to the next one.
+      const bomber = plane;
+      if (bomber.turrets.length) {
+        const list = this.air.stations(bomber);
+        let next: number | null = null;
+        SOLDIER_KEYS.forEach((key, i) => {
+          if (inp.pressedThisFrame(key) && i < list.length) next = i;
+        });
+        if (inp.pressedThisFrame("toggleView")) next = (list.indexOf(this.air.station) + 1) % list.length;
+        if (next !== null && list[next] !== this.air.station) {
+          this.air.setStation(bomber, list[next]);
+          const t = bomber.turrets.find((x) => x.def.id === list[next!]);
+          useGameStore.getState().pushFeed(t ? `${t.def.name}: mouse aims, LMB fires — the bomber holds course. 1 back to the controls` : "Back at the controls");
+        }
+      }
       return;
     }
     if (!tank && inp.pressedThisFrame("toggleView")) this.rig.thirdPerson = !this.rig.thirdPerson;

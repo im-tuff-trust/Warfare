@@ -4,6 +4,8 @@ import type { PlaneDef } from "../data/planes";
 import { planeLook, type PlaneLook } from "../data/planeLooks";
 import { paintedLook, type PlaneCustom } from "../data/planePaint";
 import type { PlaneLoadoutSpec } from "../systems/planeLoadout";
+import { BALANCE } from "../config/balance";
+import { bakedFigure, bakedFigureMaterial } from "./models";
 
 /** Canvas roundel / cross / star for wings and fuselage (military markings only, README §7). */
 function markTexture(nation: NationDef): THREE.Texture {
@@ -162,6 +164,14 @@ export class PlaneModel {
   private surfaces: { pivot: THREE.Object3D; kind: "aileron" | "elevator" | "rudder" | "flap"; k: number }[] = [];
   private ctl = { pitch: 0, roll: 0, yaw: 0, flaps: 0 };
   private gearT = 1;
+  /** Bomber turrets: a yaw ring, the guns' pitch cradle in it, and the mount point (local). */
+  private turrets = new Map<string, { yaw: THREE.Object3D; pitch: THREE.Object3D; mount: THREE.Vector3; back: boolean }>();
+  /** The crewman at each gun (hidden while the player sits there). */
+  private gunners = new Map<string, THREE.Object3D>();
+  /** Bomb bay: the two door panels' hinges, how open they are (0..1), the bombs in the rack. */
+  private bay: { doors: THREE.Object3D[]; z: number; len: number; y: number; rack: THREE.InstancedMesh } | null = null;
+  private bayT = 0;
+  private bayWant = false;
 
   constructor(
     readonly def: PlaneDef,
@@ -188,9 +198,11 @@ export class PlaneModel {
     const PROFILE: Record<string, [number, number][]> = {
       inline: [[0, 0.38], [0.05, 0.62], [0.15, 0.86], [0.3, 1], [0.46, 1], [0.7, 0.62], [0.92, 0.3], [1, 0.1]],
       radial: [[0, 0.88], [0.03, 0.97], [0.1, 1], [0.42, 1], [0.7, 0.6], [0.92, 0.3], [1, 0.1]],
+      // Heavy bomber: blunt glazed nose, long parallel body, tapering to the tail stinger.
+      bomber: [[0, 0.5], [0.04, 0.78], [0.12, 0.94], [0.2, 1], [0.5, 0.97], [0.82, 0.55], [1, 0.22]],
       round: [[0, 0.02], [0.02, 0.5], [0.06, 0.78], [0.14, 0.97], [0.22, 1], [0.6, 0.95], [0.86, 0.5], [1, 0.12]],
     };
-    const noseKind = look.engine === "inline" ? "inline" : look.engine === "radial" || look.engine === "tri_radial" ? "radial" : "round";
+    const noseKind = look.engine === "inline" ? "inline" : look.engine === "radial" || look.engine === "tri_radial" ? "radial" : look.engine === "quad_radial" ? "bomber" : "round";
     const lathe = (prof: [number, number][], len: number, rad: number, z0: number) => {
       const pts: THREE.Vector2[] = [];
       for (let i = 0; i <= 40; i++) {
@@ -428,7 +440,7 @@ export class PlaneModel {
       wingZ,
       chordMid: c0 * 0.22,
       semi: s,
-      nacelle: look.engine === "twin_radial" || look.engine === "tri_radial" || look.engine === "twin_inline",
+      nacelle: look.engine === "twin_radial" || look.engine === "tri_radial" || look.engine === "twin_inline" || look.engine === "quad_radial",
     };
     for (const [side, group] of [[-1, this.wingL], [1, this.wingR]] as const) {
       this.root.add(group);
@@ -462,6 +474,18 @@ export class PlaneModel {
         add(group, new THREE.BoxGeometry(0.36, 0.14, 0.03), dark, side * x, wingYAt(x) - th / 2 - 0.1, wingZ + c0 * 0.1 - c0 * 0.225);
       }
       // Engine nacelles on the wings (twins, tri-motor).
+      if (look.engine === "quad_radial") {
+        // Four engines: two nacelles a side, the inner ones carrying the main gear.
+        for (const f of [0.15, 0.3]) {
+          const nx = S * f;
+          const ny = wingYAt(nx);
+          const rn = R * 0.62;
+          const nl = L * 0.22;
+          const nz = wingZ - c0 * 0.25 - nl * 0.25;
+          add(group, lathe(PROFILE.radial, nl, rn, nz).scale(0.95, 1, 1), body, side * nx, ny, 0);
+          engineNose("radial", side * nx, ny, nz, rn, group, propD);
+        }
+      }
       if (look.engine === "twin_radial" || look.engine === "tri_radial" || (look.engine === "twin_inline" && !look.twinBoom)) {
         const nx = S * 0.17;
         const ny = wingYAt(nx);
@@ -499,7 +523,7 @@ export class PlaneModel {
       add(this.root, panel(side, tailPf, 0, st, tailDih, tailY, 0.08, !look.twinBoom).geo, wingMat);
       flapSurface(this.root, side, tailPf, 0.36, look.twinBoom ? 0 : R * 0.4, st * 0.93, tailDih, tailY, 0.08, 0, "elevator", -0.4);
     }
-    const fh = R * (transport ? 2.1 : look.fin === "twin" ? 1.5 : 2.0);
+    const fh = R * (transport ? 2.1 : look.engine === "quad_radial" ? 3.1 : look.fin === "twin" ? 1.5 : 2.0);
     const fc = ct * (transport ? 1.2 : 1.05);
     const finShape = (h: number) => {
       const f0 = L / 2 - fc;
@@ -564,6 +588,9 @@ export class PlaneModel {
       add(this.root, new THREE.BoxGeometry(R * 0.66, R * 0.4, 0.03), dark, 0, -R * 0.78, z0 + L * 0.06);
     }
 
+    // ---- Heavy bomber: gun turrets with their gunners, waist windows, bomb bay ---------------
+    if (def.turrets?.length) this.buildBomber(def, nation, { L, R, z0, rAt, wingZ, c0, glass, steel, dark, add });
+
     // ---- Landing gear ------------------------------------------------------------------------
     const ground = -1.9; // BALANCE.air.gearHeightM
     const wheel = (parent: THREE.Object3D, x: number, z: number, r: number) =>
@@ -574,9 +601,10 @@ export class PlaneModel {
       wheel(parent, x, z, r);
     };
     const mainZ = wingZ - c0 * 0.05;
-    const wr = transport ? 0.55 : 0.33;
+    const heavy = transport || look.engine === "quad_radial";
+    const wr = heavy ? 0.55 : 0.33;
     if (look.gear === "retract") {
-      const gx = transport ? S * 0.17 : s * (look.wing === "elliptic" ? 0.2 : 0.28);
+      const gx = look.engine === "quad_radial" ? S * 0.15 : transport ? S * 0.17 : s * (look.wing === "elliptic" ? 0.2 : 0.28);
       for (const sx of [-1, 1]) {
         leg(this.gear, sx * gx, wingYAt(gx), mainZ, wr);
         add(this.gear, new THREE.BoxGeometry(0.04, Math.max(0.3, wingYAt(gx) - ground - wr * 2) * 0.8, c0 * 0.22), underMat, sx * (gx + 0.15), (wingYAt(gx) + ground + wr * 2) / 2, mainZ);
@@ -621,6 +649,187 @@ export class PlaneModel {
     if (visuals.dropTank) add(this.root, new THREE.CapsuleGeometry(0.32, L * 0.22, 4, 10).rotateX(Math.PI / 2), metal ? body : underMat, 0, -R * 1.05 - 0.35, -L * 0.02);
   }
 
+  /**
+   * B-17 fittings (user request: a five-man crew with a ball gunner): chin, top, ball and tail
+   * turrets with twin .50s that the gunners swing about, the crewmen themselves (baked figures in
+   * flying kit, one per gun position), waist windows and a bomb bay with doors and a full rack.
+   */
+  private buildBomber(
+    def: PlaneDef,
+    nation: NationDef,
+    k: {
+      L: number;
+      R: number;
+      z0: number;
+      rAt: (z: number) => number;
+      wingZ: number;
+      c0: number;
+      glass: THREE.Material;
+      steel: THREE.Material;
+      dark: THREE.Material;
+      add: (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x?: number, y?: number, z?: number) => THREE.Mesh;
+    },
+  ) {
+    const { L, R, z0, rAt, wingZ, c0, glass, steel, dark, add } = k;
+    const turretMetal = new THREE.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.35, metalness: 0.6 });
+    const figMat = bakedFigureMaterial();
+    /** A gunner (crouched at his gun), scaled to fit the position, his head near `head`. */
+    const gunner = (parent: THREE.Object3D, seed: number, scale: number, head: THREE.Vector3, facing = 0) => {
+      const g = bakedFigure(nation, "airman", seed);
+      g.computeBoundingBox();
+      const top = g.boundingBox!.max.y;
+      const m = new THREE.Mesh(g, figMat);
+      m.scale.setScalar(scale);
+      m.rotation.y = facing;
+      m.position.set(head.x, head.y - (top - 0.12) * scale, head.z);
+      m.castShadow = false;
+      parent.add(m);
+      return m;
+    };
+    /** Twin .50 barrels with their cooling jackets, pointing down -Z from the cradle. */
+    const twin = (parent: THREE.Object3D, spread: number, len = 1.3) => {
+      for (const sx of [-1, 1]) {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, len, 6).rotateX(Math.PI / 2).translate(sx * spread, 0, -len / 2), dark);
+        const j = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, len * 0.45, 8).rotateX(Math.PI / 2).translate(sx * spread, 0, -len * 0.22), steel);
+        parent.add(b, j);
+      }
+    };
+    const turret = (id: string, mount: THREE.Vector3, back = false) => {
+      const yaw = new THREE.Group();
+      yaw.position.copy(mount);
+      const pitch = new THREE.Group();
+      yaw.add(pitch);
+      this.root.add(yaw);
+      this.turrets.set(id, { yaw, pitch, mount: mount.clone(), back });
+      return { yaw, pitch };
+    };
+    const ids = new Set((def.turrets ?? []).map((t) => t.id));
+
+    // Chin turret under the glazed nose; the bombardier sits behind the nose glass above it.
+    if (ids.has("chin")) {
+      const z = z0 + L * 0.07;
+      const t = turret("chin", new THREE.Vector3(0, -rAt(z) * 0.82, z));
+      add(t.yaw, new THREE.SphereGeometry(0.42, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), turretMetal);
+      twin(t.pitch, 0.14, 1.1);
+      this.gunners.set("chin", gunner(this.root, 11, 0.85, new THREE.Vector3(0, R * 0.05, z0 + L * 0.06), 0));
+    }
+    // Top turret behind the cockpit: a Plexiglas dome on a ring.
+    if (ids.has("top")) {
+      const z = -L * 0.11;
+      const y = rAt(z) * 0.92;
+      const t = turret("top", new THREE.Vector3(0, y + 0.32, z));
+      add(this.root, new THREE.CylinderGeometry(0.62, 0.66, 0.16, 18), turretMetal, 0, y + 0.06, z);
+      add(t.yaw, new THREE.SphereGeometry(0.58, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass, 0, -0.18, 0);
+      twin(t.pitch, 0.16, 1.4);
+      this.gunners.set("top", gunner(t.yaw, 12, 0.95, new THREE.Vector3(0, 0.05, 0.12), 0));
+    }
+    // Ball turret under the belly, aft of the wing: the gunner curled up inside the sphere.
+    if (ids.has("ball")) {
+      const z = wingZ + c0 * 1.75;
+      // Half sunk into the belly, as on the real aircraft (it clears the ground on its wheels).
+      const t = turret("ball", new THREE.Vector3(0, -rAt(z) * 0.8, z));
+      // A big ball (user request), open-faced behind a wide window so the gunner shows, curled
+      // up between his guns with his eye at the sight.
+      const rb = 0.76;
+      add(t.pitch, new THREE.SphereGeometry(rb, 24, 16, Math.PI * 0.32, Math.PI * 1.36), turretMetal);
+      add(t.pitch, new THREE.SphereGeometry(rb, 20, 14, -Math.PI * 0.68, Math.PI * 0.36).scale(0.99, 0.99, 0.99), glass);
+      add(t.pitch, new THREE.TorusGeometry(rb * 0.72, 0.035, 6, 20), turretMetal, 0, 0, -rb * 0.7);
+      twin(t.pitch, 0.34, 1.7);
+      this.gunners.set("ball", gunner(t.pitch, 13, 0.56, new THREE.Vector3(0, 0.16, -0.34), 0));
+    }
+    // Tail guns in a glazed stinger at the very end.
+    if (ids.has("tail")) {
+      const z = L * 0.5;
+      const y = Math.max(0.15, rAt(z - 0.5) * 0.3);
+      add(this.root, new THREE.BoxGeometry(0.62, 0.66, 1.2), glass, 0, y + 0.12, z - 0.1);
+      const t = turret("tail", new THREE.Vector3(0, y, z + 0.55), true);
+      twin(t.pitch, 0.14, 1.0);
+      this.gunners.set("tail", gunner(this.root, 14, 0.5, new THREE.Vector3(0, y + 0.32, z - 0.15), Math.PI));
+    }
+    // Waist gun windows down each side.
+    const wz = L * 0.31;
+    for (const sx of [-1, 1]) add(this.root, new THREE.BoxGeometry(0.06, 0.55, 0.9), dark, sx * rAt(wz) * 0.95, rAt(wz) * 0.2, wz);
+
+    // Bomb bay between the wing spars: doors hinged on the belly, a rack of bombs inside.
+    // DESIGN-NOTE: the bay sits just aft of the wing (the low wing's centre section fills the belly
+    // under it here), between the wing and the ball turret.
+    const len = c0 * 0.62;
+    const bz = wingZ + c0 * 1.08;
+    const by = -rAt(bz) * 0.92;
+    add(this.root, new THREE.BoxGeometry(R * 1.1, 0.05, len), dark, 0, by + 0.02, bz);
+    const doors: THREE.Object3D[] = [];
+    for (const sx of [-1, 1]) {
+      const hinge = new THREE.Group();
+      hinge.position.set(sx * R * 0.55, by, bz);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(R * 0.55, 0.04, len).translate(-sx * R * 0.275, 0, 0), turretMetal);
+      hinge.add(panel);
+      this.root.add(hinge);
+      doors.push(hinge);
+    }
+    const n = def.bombBay?.count ?? 0;
+    const bombGeo = new THREE.CapsuleGeometry(0.09, 0.42, 3, 8).rotateX(Math.PI / 2);
+    const rack = new THREE.InstancedMesh(bombGeo, PlaneModel.storeMat, Math.max(1, n));
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) {
+      m.makeTranslation(this.bayLocal(i, bz, len, by, R, new THREE.Vector3()));
+      rack.setMatrixAt(i, m);
+    }
+    rack.count = n;
+    this.root.add(rack);
+    this.bay = { doors, z: bz, len, y: by, rack };
+    // Rack layout depends on R; remember it for bayPoint().
+    this.bayR = R;
+  }
+
+  private bayR = 1;
+
+  /** Where bomb `i` sits in the rack (local): five stacks a side, five deep. */
+  private bayLocal(i: number, z: number, len: number, y: number, R: number, out: THREE.Vector3) {
+    const col = i % 2 === 0 ? -1 : 1;
+    const row = Math.floor(i / 2) % 5;
+    const tier = Math.floor(i / 10);
+    return out.set(col * R * 0.26, y + 0.22 + tier * 0.2, z - len * 0.36 + row * len * 0.18);
+  }
+
+  /** The release point of the bomb leaving the rack now (local), `left` bombs still aboard. */
+  bayPoint(left: number): THREE.Vector3 {
+    const b = this.bay;
+    if (!b) return new THREE.Vector3(0, -1.6, 0);
+    const p = this.bayLocal(left, b.z, b.len, b.y, this.bayR, new THREE.Vector3());
+    p.y = b.y - 0.35;
+    return p;
+  }
+
+  /** Bomb-bay doors: open or shut (they swing over BALANCE.bomber.bayDoorSec). */
+  setBayOpen(open: boolean) {
+    this.bayWant = open;
+  }
+
+  /** How far open the bay doors are (0..1; 1 with no bay). */
+  bayDoors(): number {
+    return this.bay ? this.bayT : 1;
+  }
+
+  /** Show or hide the crewman at a gun (the player takes his place). */
+  setGunnerVisible(id: string, on: boolean) {
+    const g = this.gunners.get(id);
+    if (g) g.visible = on;
+  }
+
+  /** A turret's mount point (local). */
+  turretMount(id: string, out: THREE.Vector3): THREE.Vector3 {
+    const t = this.turrets.get(id);
+    return t ? out.copy(t.mount) : out.set(0, 0, 0);
+  }
+
+  /** Point a turret: yaw from straight ahead (radians, + right), pitch from level (+ up). */
+  setTurret(id: string, yaw: number, pitch: number) {
+    const t = this.turrets.get(id);
+    if (!t) return;
+    t.yaw.rotation.y = -yaw;
+    t.pitch.rotation.x = pitch;
+  }
+
   private makeProp(mat: THREE.Material, d: number, blades: number, spinner: number, spinR: number, tips: boolean): THREE.Object3D {
     const g = new THREE.Group();
     const tipMat = new THREE.MeshStandardMaterial({ color: 0xd8b22a, roughness: 0.6 });
@@ -658,6 +867,11 @@ export class PlaneModel {
    */
   setPayload(bombs: number[], rockets: number) {
     for (const g of [this.payload, this.payloadL, this.payloadR]) g.clear();
+    // A bomb bay shows its load in the rack; nothing hangs outside.
+    if (this.def.bombBay) {
+      if (this.bay) this.bay.rack.count = bombs.length;
+      return;
+    }
     const M = this.mounts;
     const mat = PlaneModel.storeMat;
     const pylonMat = PlaneModel.pylonMat;
@@ -734,6 +948,11 @@ export class PlaneModel {
     }
     this.wingL.visible = wingL;
     this.wingR.visible = wingR;
+    if (this.bay) {
+      this.bayT = THREE.MathUtils.clamp(this.bayT + (this.bayWant ? dt : -dt) / BALANCE.bomber.bayDoorSec, 0, 1);
+      const o = this.bayT * this.bayT * (3 - 2 * this.bayT);
+      this.bay.doors.forEach((d, i) => (d.rotation.z = (i === 0 ? 1 : -1) * o * 1.45));
+    }
   }
 
   /** Stick, rudder and flaps for the control surfaces (-1…1; flaps 0/1). */

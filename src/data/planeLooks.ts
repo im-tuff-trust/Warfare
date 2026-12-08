@@ -3,7 +3,7 @@
  * distinct silhouette (engine, wing planform, canopy, fin, gear) and paint scheme per type.
  * Colours are period camouflage approximations; markings are national insignia only (README §7).
  */
-export type PlaneEngine = "inline" | "radial" | "twin_inline" | "twin_radial" | "tri_radial" | "none";
+export type PlaneEngine = "inline" | "radial" | "twin_inline" | "twin_radial" | "tri_radial" | "quad_radial" | "none";
 export type PlaneWing = "elliptic" | "taper" | "rect" | "invgull";
 export type PlaneCamo = "plain" | "splinter" | "mottle" | "wave" | "blotch" | "metal";
 
@@ -103,6 +103,8 @@ export const PLANE_LOOKS: Record<string, PlaneLook> = {
   us_p39q: { ...fighterIn, wing: "taper", taper: 0.55, dihedral: 4, canopy: "framed", fin: "round", gear: "tricycle", radiator: "wing", camo: "plain", top: [US.od], under: US.grey, spinner: US.od, noseBand: 0xb2342a, propTips: true, fat: 1.05 },
   us_f4u1d: { ...fighterRad, wing: "invgull", taper: 0.55, canopy: "bubble", fin: "round", blades: 3, camo: "plain", top: [0x1d2840], under: 0x1d2840, spinner: 0x1d2840, gloss: true, fat: 1.25 },
   us_p40n: { ...fighterIn, wing: "taper", taper: 0.5, dihedral: 6, canopy: "framed", radiator: "chin", camo: "plain", top: [US.od], under: US.grey, spinner: 0xe6e3d8, noseBand: 0xe6e3d8, propTips: true, fat: 1.05 },
+  // Natural-metal B-17G with an olive-drab anti-glare panel ahead of the cockpit.
+  us_b17g: { engine: "quad_radial", wing: "taper", taper: 0.42, dihedral: 4.5, wingPos: "low", canopy: "glazed_nose", fin: "square", gear: "retract", blades: 3, camo: "metal", top: [US.metal], under: US.metal, spinner: 0x2a2a2a, noseBand: 0x4a4c34, gloss: true, fat: 1.2 },
   us_c47: { ...transport, camo: "plain", top: [US.od], under: US.grey, spinner: 0x222222, stripes: true, propTips: true },
   // Gliders.
   us_cg4a: { ...glider, camo: "plain", top: [US.od], under: US.grey, spinner: 0, stripes: true },
