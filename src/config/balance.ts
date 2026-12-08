@@ -467,7 +467,7 @@ export const BALANCE = {
     toughKg: 9000,
   },
   /** Bomber crews bailing out. */
-  bailout: { gapSec: 0.9, freefallSec: 2.2, sinkMps: 5.5, windX: 2.5, windZ: 1, lingerSec: 14 },
+  bailout: { gapSec: 0.9, freefallSec: 2.2, sinkMps: 5.5, windX: 2.5, windZ: 1, lingerSec: 14, rescueWaitSec: 240, rescueRadiusM: 30 },
   /**
    * Bomber raids: every so often each side sends a formation of bombers with a fighter escort to
    * bomb the other side's supply dumps, then fly home.

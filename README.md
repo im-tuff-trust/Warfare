@@ -88,6 +88,7 @@ Pick one at the top of the main menu's first page (`src/systems/missions.ts`, `B
 | **Battle** | The standard battle: objectives and tickets |
 | **Defend the airfield** | Your squad starts among the planes at our airbase. Five waves of enemy paratroopers drop around it, about 70 s apart, with more transports each wave. You lose if 6 or more enemies at the field outnumber its defenders for 25 s. You win when the last wave is beaten, or still holding 2 minutes after it lands. |
 | **Bomber escort** | You fly a fighter: the hangar's choice, or the nation's first fighter if that's a bomber. Our bombers set off 40 s in and head for the enemy supply dumps, and three waves of enemy fighters come for them. You win when the bombs are away and at least one bomber turns for home. You lose if they're all shot down. |
+| **Bomber escort, in a bomber** | Pick the B-17 in the hangar and you ride in the formation instead of escorting it. When the raid sets off, your bomber joins the next slot in the V and keeps station on autopilot, with you on the top turret. `1`–`6` / `V` change station; the bombsight station drops your stick. |
 | **Campaign** | Three battles in order: Normandy (over the beaches, overcast), France (the breakout, at dusk) and the Ardennes (the winter forest, in fog). |
 
 A status line under the battle bar shows the mission's state: the wave and countdown, enemy paratroopers left and how close the field is to being overrun, or the bombers alive and their distance from you.
@@ -115,6 +116,7 @@ The After-Action Report awards medals for what you did, each drawn as a ribbon b
 | Unbroken Squad | a victory without losing a man |
 | Airfield Defence Clasp | winning Defend the airfield |
 | Escort Wings | winning Bomber escort |
+| Search and Rescue Wings | picking up 3 downed airmen by helicopter |
 | Campaign Star | finishing the campaign |
 
 ## 3. Infantry
@@ -576,6 +578,10 @@ Each headquarters tent has:
 - two staff officers at the map table;
 - a radioman crouched at his set;
 - a runner who carries messages to the nearest point his side holds and comes back (`BALANCE.hqLife`).
+
+### Rescuing downed aircrew
+
+Our own bomber crews who bail out wait where they land for 4 minutes (the enemy's slip away after a few seconds). The feed says where they came down. Set a helicopter down within 30 m of them and they climb in (`BALANCE.bailout`). The After-Action Report counts the airmen rescued, and three earn the Search and Rescue Wings.
 
 ### Radio voices and enemy chatter
 

@@ -20,6 +20,7 @@ export const MEDALS: readonly MedalDef[] = [
   { id: "demolition", name: "Sapper's Bar", why: "Brought down 2 or more buildings", ribbon: ["#6a5a3a", "#a89a70", "#6a5a3a", "#a89a70"] },
   { id: "headhunter", name: "Order of the Broken Staff", why: "Killed the enemy general yourself", ribbon: ["#1a1a1a", "#c8a040", "#1a1a1a"] },
   { id: "unbroken", name: "Unbroken Squad", why: "Won without losing a man of your squad", ribbon: ["#2a5a2a", "#e8e0c0", "#2a5a2a"] },
+  { id: "rescue", name: "Search and Rescue Wings", why: "Picked up 3 or more downed airmen by helicopter", ribbon: ["#c8a040", "#2a4a7a", "#c8a040"] },
   { id: "airfield", name: "Airfield Defence Clasp", why: "Held the airfield against every wave", ribbon: ["#4a6a8a", "#8a9a5a", "#4a6a8a"] },
   { id: "escort", name: "Escort Wings", why: "Brought the bombers through to the target", ribbon: ["#6a8ab0", "#ffffff", "#6a8ab0"] },
   { id: "campaign", name: "Campaign Star", why: "Fought the campaign through to the end", ribbon: ["#2a3a6a", "#c8a040", "#8a1c1c", "#c8a040", "#2a3a6a"] },
@@ -40,6 +41,8 @@ export interface MedalStats {
   killedGeneral: boolean;
   squadLosses: number;
   campaignDone: boolean;
+  /** Downed airmen picked up by helicopter. */
+  rescued?: number;
 }
 
 /** Which medals a battle earned (ids, in MEDALS order). */
@@ -55,6 +58,7 @@ export function awardMedals(s: MedalStats): string[] {
     demolition: s.buildingsDown >= 2,
     headhunter: s.killedGeneral,
     unbroken: s.won && s.squadLosses === 0 && s.mode !== "escort",
+    rescue: (s.rescued ?? 0) >= 3,
     airfield: s.won && s.mode === "airfield",
     escort: s.won && s.mode === "escort",
     campaign: s.campaignDone,

@@ -15,6 +15,8 @@ interface Chute {
   t: number;
   openAt: number;
   landed: number;
+  /** Their side; friendly aircrew wait on the ground to be picked up by helicopter. */
+  team: number;
 }
 
 let canopyGeo: THREE.BufferGeometry | null = null;
@@ -23,15 +25,17 @@ const lines = new THREE.LineBasicMaterial({ color: 0x8a8678 });
 
 export class Bailouts {
   private chutes: Chute[] = [];
-  private pending: { at: number; pos: THREE.Vector3; vel: THREE.Vector3; nation: NationDef; seed: number }[] = [];
+  private pending: { at: number; pos: THREE.Vector3; vel: THREE.Vector3; nation: NationDef; seed: number; team: number }[] = [];
+  /** A friendly airman has landed (the feed tells the helicopter pilot where). */
+  onLanded?: (pos: THREE.Vector3, team: number) => void;
   private time = 0;
 
   constructor(private scene: THREE.Scene) {}
 
   /** `crew` men jump from around `pos`, a second or so apart, carrying some of `vel`. */
-  bail(nation: NationDef, crew: number, pos: THREE.Vector3, vel: THREE.Vector3) {
+  bail(nation: NationDef, crew: number, pos: THREE.Vector3, vel: THREE.Vector3, team = 1) {
     for (let i = 0; i < crew; i++) {
-      this.pending.push({ at: this.time + 0.4 + i * BALANCE.bailout.gapSec, pos: pos.clone(), vel: vel.clone().multiplyScalar(0.5), nation, seed: i + Math.floor(Math.random() * 50) });
+      this.pending.push({ at: this.time + 0.4 + i * BALANCE.bailout.gapSec, pos: pos.clone(), vel: vel.clone().multiplyScalar(0.5), nation, seed: i + Math.floor(Math.random() * 50), team });
     }
   }
 
@@ -57,7 +61,25 @@ export class Bailouts {
     g.add(canopy);
     g.position.copy(p.pos).add(new THREE.Vector3((Math.random() - 0.5) * 6, -2, (Math.random() - 0.5) * 6));
     this.scene.add(g);
-    this.chutes.push({ g, canopy, vel: p.vel, t: 0, openAt: BALANCE.bailout.freefallSec * (0.7 + Math.random() * 0.6), landed: 0 });
+    this.chutes.push({ g, canopy, vel: p.vel, t: 0, openAt: BALANCE.bailout.freefallSec * (0.7 + Math.random() * 0.6), landed: 0, team: p.team });
+  }
+
+  /** Friendly airmen down on the ground, waiting (for the minimap and the rescue). */
+  waiting(team: number): THREE.Vector3[] {
+    return this.chutes.filter((c) => c.landed > 0 && c.team === team).map((c) => c.g.position);
+  }
+
+  /** Take aboard every airman of `team` on the ground within `r` of `at`; returns how many. */
+  pickUp(at: THREE.Vector3, r: number, team: number): number {
+    let n = 0;
+    for (let i = this.chutes.length - 1; i >= 0; i--) {
+      const c = this.chutes[i];
+      if (c.team !== team || c.landed <= 0 || Math.hypot(c.g.position.x - at.x, c.g.position.z - at.z) > r) continue;
+      c.g.removeFromParent();
+      this.chutes.splice(i, 1);
+      n++;
+    }
+    return n;
   }
 
   update(dt: number) {
@@ -75,7 +97,8 @@ export class Bailouts {
       if (c.landed > 0) {
         c.landed += dt;
         c.canopy.scale.y = Math.max(0.05, 1 - c.landed / 2);
-        if (c.landed > B.lingerSec) {
+        // Our own crews wait to be picked up; the enemy's slip away.
+        if (c.landed > (c.team === 0 ? B.rescueWaitSec : B.lingerSec)) {
           c.g.removeFromParent();
           this.chutes.splice(i, 1);
         }
@@ -101,6 +124,7 @@ export class Bailouts {
         c.g.position.y = 0;
         c.landed = 0.001;
         c.g.rotation.set(0, c.g.rotation.y, 0);
+        this.onLanded?.(c.g.position, c.team);
       }
     }
   }

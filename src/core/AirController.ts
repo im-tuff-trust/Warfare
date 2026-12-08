@@ -134,7 +134,7 @@ export class AirController {
     if (this.bailedOut.has(p) || (p.def.crew ?? 1) < 2) return;
     this.bailedOut.add(p);
     const n = (p.def.crew ?? 1) - (p.occupant ? 1 : 0);
-    this.bailouts.bail(p.nation, n, p.state.pos.clone(), p.velocity.clone());
+    this.bailouts.bail(p.nation, n, p.state.pos.clone(), p.velocity.clone(), p.team);
   }
 
   /** Start the bomber raids (both sides), once the nations are known. */
@@ -354,6 +354,8 @@ export class AirController {
   camZoom = 1;
   gunZoom = 1;
   private auto = { heading: 0, alt: 0 };
+  /** Keeping station in a bomber formation while the player mans a gun (bomber escort). */
+  formation: ((p: Plane) => { aim: THREE.Vector3; throttle: number } | null) | null = null;
 
   /** Move to a crew station (null: back to the pilot's seat). */
   setStation(p: Plane, id: string | null) {
@@ -464,12 +466,18 @@ export class AirController {
       return i;
     }
     if (this.station && p.manned) {
-      // Autopilot: hold the heading and height, throttle as set; the trigger works the turret.
+      // Autopilot: hold the heading and height (or station in the formation), throttle as set;
+      // the trigger works the turret.
       const a = this.auto;
-      const target = new THREE.Vector3(-Math.sin(a.heading), 0, -Math.cos(a.heading)).multiplyScalar(BALANCE.bomber.autopilotLeadM).add(p.state.pos);
-      target.y = a.alt;
+      const f = this.formation?.(p);
+      const target = f ? f.aim.clone() : new THREE.Vector3(-Math.sin(a.heading), 0, -Math.cos(a.heading)).multiplyScalar(BALANCE.bomber.autopilotLeadM).add(p.state.pos);
+      if (!f) target.y = a.alt;
+      else {
+        a.heading = attitude(p.state.quat).heading;
+        a.alt = p.state.pos.y;
+      }
       const c = mouseAimControls(p.state.quat, target.sub(p.state.pos));
-      Object.assign(i, emptyPlaneIntent(), { pitch: c.pitch, roll: c.roll, yaw: c.yaw });
+      Object.assign(i, emptyPlaneIntent(), { pitch: c.pitch, roll: c.roll, yaw: c.yaw, throttle: f?.throttle ?? 0 });
       p.manned.dir.copy(this.aimDir());
       p.manned.fire = inp.mouseDown(0) || inp.mousePressed(0);
       return i;

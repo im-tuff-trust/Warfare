@@ -59,6 +59,8 @@ export interface AfterAction {
   vehicleKills: number;
   buildingsDown: number;
   patched: number;
+  /** Downed airmen picked up by helicopter. */
+  rescued?: number;
   /** Medal ids won (data/medals.ts). */
   medals: string[];
   /** Campaign: where it stands after this battle (a line for the report). */

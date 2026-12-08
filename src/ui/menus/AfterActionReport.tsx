@@ -28,6 +28,7 @@ export function AfterActionReport({ report, onClose }: { report: AfterAction; on
     ...((report.aircraftKills ?? 0) > 0 ? [["Aircraft shot down", report.aircraftKills] as [string, number]] : []),
     ...((report.vehicleKills ?? 0) > 0 ? [["Vehicles destroyed", report.vehicleKills] as [string, number]] : []),
     ...((report.buildingsDown ?? 0) > 0 ? [["Buildings brought down", report.buildingsDown] as [string, number]] : []),
+    ...((report.rescued ?? 0) > 0 ? [["Airmen rescued", report.rescued] as [string, number]] : []),
     ...((report.patched ?? 0) > 0 ? [["Wounded patched up", report.patched] as [string, number]] : []),
     ["Tickets left", report.tickets ? `${report.tickets[0]} – ${report.tickets[1]}` : "—"],
     ...(report.objectives ?? []).map((o): [string, string] => [o.name, o.owner === 0 ? "held by us" : o.owner === 1 ? "held by the enemy" : "neutral"]),

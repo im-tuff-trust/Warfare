@@ -224,7 +224,7 @@ export class Game {
   private respawnIn = 0;
   /** True between a squad wipe and the redeploy. */
   private redeploying = false;
-  private stats = { kills: 0, headshots: 0, shotsFired: 0, shotsHit: 0, squadKills: 0, squadLosses: 0, aircraftKills: 0, vehicleKills: 0, buildingsDown: 0, patched: 0, timesWounded: 0, killedGeneral: false };
+  private stats = { kills: 0, headshots: 0, shotsFired: 0, shotsHit: 0, squadKills: 0, squadLosses: 0, aircraftKills: 0, vehicleKills: 0, buildingsDown: 0, patched: 0, timesWounded: 0, killedGeneral: false, rescued: 0 };
   private intent: SoldierIntent = emptyIntent();
   private wheel: OpenWheel | null = null;
   private lastHealth = 0;
@@ -538,8 +538,9 @@ export class Game {
     if (map.airstrip) {
       const st = useGameStore.getState();
       let choice = hangarChoice(st.hangar, sel.nation);
-      // Bomber escort: you fly a fighter (the bombers are the AI's).
-      if (this.mode === "escort" && choice.plane.role !== "fighter") {
+      // Bomber escort: you fly a fighter, or ride in the formation if you picked a heavy bomber.
+      this.joinFormation = this.mode === "escort" && choice.plane.role === "bomber";
+      if (this.mode === "escort" && choice.plane.role !== "fighter" && !this.joinFormation) {
         const f = planesOf(sel.nation).find((d) => d.role === "fighter");
         if (f) choice = { ...choice, plane: f, items: f.defaultItems };
       }
@@ -557,6 +558,12 @@ export class Game {
     this.air.startRaids(sel.nation, enemy.id);
     this.air.onRaidNews = (text) => useGameStore.getState().pushFeed(text);
     if (this.mode === "escort" && this.air.raids) this.air.raids.auto[0] = false;
+    // Our aircrew down behind the lines: a helicopter can fetch them.
+    this.air.bailouts.onLanded = (pos, team) => {
+      if (team !== 0 || this.world.time - this.lastCrewNews < 15) return;
+      this.lastCrewNews = this.world.time;
+      useGameStore.getState().pushFeed(`Friendly aircrew down ${Math.round(pos.distanceTo(this.player.position))} m to the ${compassDirection(this.player.position.x, this.player.position.z, pos.x, pos.z)} — land a helicopter beside them to pick them up`);
+    };
     if (this.mode === "airfield") this.airfield = new AirfieldDefense();
     if (this.mode === "escort") this.escort = new EscortMission();
     this.buildings = new Buildings(this.world, this.effects);
@@ -1782,6 +1789,7 @@ export class Game {
       vehicleKills: s.vehicleKills,
       buildingsDown: s.buildingsDown,
       patched: s.patched,
+      rescued: s.rescued,
       medals,
       campaign: campaignLine,
     };
@@ -2119,8 +2127,18 @@ export class Game {
     return new THREE.Vector3(...this.mapData.spawn.pos);
   }
 
+  private lastCrewNews = -1e9;
   private updateMission(dt: number) {
     const st = useGameStore.getState();
+    // Helicopter rescue: set down near downed friendly airmen and they climb in.
+    const heli = this.heliOps.heliOf(this.player);
+    if (heli && heli.agl() < 2.5 && heli.vel.length() < 3) {
+      const n = this.air.bailouts.pickUp(heli.pos, BALANCE.bailout.rescueRadiusM, 0);
+      if (n) {
+        this.stats.rescued += n;
+        st.pushFeed(`${n} airm${n === 1 ? "a" : "e"}n picked up — ${this.stats.rescued} rescued so far`);
+      }
+    }
     // Your squad's dead (for the campaign and the medals).
     for (const m of this.squad.members) {
       if (!m.isAlive() && !this.deadSquad.has(m)) {
@@ -2155,7 +2173,10 @@ export class Game {
       const status = R?.status(0) ?? null;
       const act = this.escort.update(dt, status);
       if (act.launch && R) {
-        if (R.launch(0)) st.pushFeed("Our bombers are forming up — join them and keep the fighters off!");
+        if (R.launch(0)) {
+          if (this.joinFormation) this.boardFormation();
+          else st.pushFeed("Our bombers are forming up — join them and keep the fighters off!");
+        }
       }
       if (act.intercept && R) {
         const n = R.intercept(0, act.intercept);
@@ -2166,7 +2187,7 @@ export class Game {
       const dist = lead && me ? Math.round(lead.state.pos.distanceTo(me.state.pos)) : null;
       st.setMission(
         !this.escort.launched
-          ? `BOMBER ESCORT · take off — the bombers set off in ${Math.max(0, Math.ceil(BALANCE.missions.escort.raidAtSec - (this.world.time - this.startedAt)))} s`
+          ? `BOMBER ESCORT · ${this.joinFormation ? "your crew joins the formation" : "take off — the bombers set off"} in ${Math.max(0, Math.ceil(BALANCE.missions.escort.raidAtSec - (this.world.time - this.startedAt)))} s`
           : status
             ? `BOMBER ESCORT · bombers ${status.alive}/${status.total} · ${status.dropped ? "bombs away — cover them home" : "inbound"}${dist !== null ? ` · ${dist} m from you` : ""}`
             : "BOMBER ESCORT",
@@ -2178,6 +2199,25 @@ export class Game {
       st.setBattleResult(outcome);
       this.mp?.end(outcome.won ? 0 : 1, outcome.reason);
     }
+  }
+
+  /** Bomber escort in your own heavy bomber: you fly in the formation as one of its gunners. */
+  private joinFormation = false;
+  private boardFormation() {
+    const R = this.air.raids;
+    const lead = R?.leader(0);
+    const plane = this.air.playerPlaneSlot()?.plane;
+    if (!R || !lead || !plane) return;
+    const slot = R.size(0);
+    const { heading } = attitude(lead.state.quat);
+    const steer = R.formationSteer(0, slot, lead.state.pos, 0.8);
+    const pos = steer ? steer.aim.clone().addScaledVector(new THREE.Vector3(-Math.sin(heading), 0, -Math.cos(heading)), -220) : lead.state.pos.clone().add(new THREE.Vector3(60, 0, 60));
+    plane.reset(pos, heading, true);
+    plane.state.throttle = 0.8;
+    this.air.enter(this.player, plane);
+    this.air.setStation(plane, plane.turrets.some((t) => t.def.id === "top") ? "top" : (plane.turrets[0]?.def.id ?? null));
+    this.air.formation = (p) => (p === plane ? (R.formationSteer(0, slot, p.state.pos, p.state.throttle) ?? null) : null);
+    useGameStore.getState().pushFeed("You're aboard, in the formation — on the top turret. 1–6 / V change station; the bombsight drops your stick");
   }
 
   /** One enemy transport's stick of paratroopers over the airfield (k of n in this wave). */

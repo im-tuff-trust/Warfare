@@ -80,6 +80,30 @@ export class BomberRaids {
     };
   }
 
+  /**
+   * Flying in a side's formation in slot `k` (the player's own bomber joining it): the point to
+   * steer for and the throttle that keeps station, or null with no formation.
+   */
+  formationSteer(team: number, k: number, pos: THREE.Vector3, throttle: number): { aim: THREE.Vector3; throttle: number } | null {
+    const R = BALANCE.raid;
+    const leader = this.leader(team);
+    if (!leader) return null;
+    const lh = attitude(leader.state.quat).heading;
+    const lfwd = new THREE.Vector3(-Math.sin(lh), 0, -Math.cos(lh));
+    const lright = new THREE.Vector3(-lfwd.z, 0, lfwd.x);
+    const side = k % 2 === 1 ? 1 : -1;
+    const rank = Math.ceil(k / 2);
+    const slot = leader.state.pos.clone().addScaledVector(lright, side * rank * R.slotOutM).addScaledVector(lfwd, -rank * R.slotBackM);
+    const along = slot.clone().sub(pos).dot(lfwd);
+    const want = THREE.MathUtils.clamp(0.8 + along * 0.01, 0.55, 1);
+    return { aim: slot.addScaledVector(lfwd, 220), throttle: throttle < want - 0.02 ? 1 : throttle > want + 0.02 ? -1 : 0 };
+  }
+
+  /** How many bombers a side's formation set off with (the next free slot). */
+  size(team: number): number {
+    return this.raids.find((x) => x.team === team)?.bombers.length ?? 0;
+  }
+
   /** The lead bomber of a side's formation (markers, the escort's HUD). */
   leader(team: number): Plane | null {
     return this.raids.find((x) => x.team === team)?.bombers.find((b) => b.alive && !b.lost) ?? null;
