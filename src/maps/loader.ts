@@ -15,6 +15,7 @@ import { TownBuilder, type TownData } from "./town";
 import { WaterMap, type CrossingData, type RiverData, type SeaData } from "./water";
 import { buildSea } from "../render/sea";
 import { climateOf, type Climate, type ClimateId } from "../data/climates";
+import { metricBoxUvs, surfaceFor, surfaceMaterial } from "../render/surfaces";
 import { buildMountain, terrainHeight, type MountainData, type SniperNest } from "./mountain";
 
 export interface MapObject {
@@ -406,7 +407,7 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
 
   // Lights: cool sky fill from above, warm bounce from the grass, warm sun. On medium/high the
   // sky's environment map (see skyEnvironment) lights everything too, so the fill is lower.
-  scene.add(new THREE.HemisphereLight(cl.hemiSky, cl.hemiGround, quality === "low" ? 1.8 : 1.15));
+  scene.add(new THREE.HemisphereLight(cl.hemiSky, cl.hemiGround, quality === "low" ? 1.8 : BALANCE.render.skyFill));
   const dir = new THREE.DirectionalLight(cl.sun, cl.sunIntensity);
   dir.position.copy(sun).multiplyScalar(150);
   dir.castShadow = quality !== "low";
@@ -724,15 +725,19 @@ export function buildMap(world: World, map: MapData, quality: "low" | "medium" |
   const materials = new Map<string, THREE.Material>();
   const cover: CoverPoint[] = [];
   for (const o of map.objects) {
-    let mat = materials.get(o.color);
+    const [w, h, d] = o.size;
+    // Medium/high: a surface for what the box is (hedge, sandbags, stone…); low: flat colour.
+    const kind = rich ? surfaceFor(o.color, o.size) : null;
+    let mat = kind ? surfaceMaterial(o.color, kind) : materials.get(o.color);
     if (!mat) {
       mat = new THREE.MeshStandardMaterial({ color: o.color, roughness: 0.95 });
       materials.set(o.color, mat);
     }
-    const [w, h, d] = o.size;
     const bottom = o.atTop !== undefined ? o.atTop - h : o.pos[1];
     const centre = { x: o.pos[0], y: bottom + h / 2, z: o.pos[2] };
-    world.addStaticBox(centre, { x: w, y: h, z: d }, mat, { rotY: o.rotY });
+    const mesh = world.addStaticBox(centre, { x: w, y: h, z: d }, mat, { rotY: o.rotY });
+    // Texture in metres, offset per box so neighbours don't repeat in step.
+    if (kind) metricBoxUvs(mesh.geometry, w, h, d, kind, (Math.abs(centre.x * 0.37 + centre.z * 0.71) % 1));
     if (o.label) {
       const s = labelSprite(o.label);
       s.position.set(centre.x, bottom + h + 0.6, centre.z);

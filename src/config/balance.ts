@@ -369,6 +369,8 @@ export const BALANCE = {
     minRenderScale: 0.6,
     /** Medium/high: how strongly the sky's environment map lights and reflects on materials. */
     envIntensity: 0.07,
+    /** Medium/high: sky fill light (hemisphere) — how lit the faces turned away from the sun are. */
+    skyFill: 1.45,
     /** High: post-processing — ambient occlusion strength, bloom (strength, radius, threshold). */
     aoIntensity: 0.85,
     bloomStrength: 0.1,
