@@ -2,7 +2,7 @@
  * Map climates: the colours of the ground, foliage, hills, sky haze and light for each kind of
  * battlefield. A map picks one with `climate` in its map.json (default temperate).
  */
-export type ClimateId = "temperate" | "winter" | "desert" | "nordic";
+export type ClimateId = "temperate" | "winter" | "desert" | "nordic" | "steppe";
 
 type HSL = [number, number, number];
 
@@ -97,6 +97,27 @@ export const CLIMATES: Record<ClimateId, Climate> = {
     snowLine: 1,
     snow: 0xeef2f5,
     pine: 0x4a5532,
+  },
+  // Late-summer steppe: sun-bleached grass, wheat-gold bushes (tall grain to hide in), pale birch.
+  steppe: {
+    fog: 0xc8d0d4,
+    fogLow: 0xbac2c6,
+    hemiSky: 0xcbdaf0,
+    hemiGround: 0x76703f,
+    sun: 0xfff0cc,
+    sunIntensity: 4.8,
+    turbidity: 7,
+    rayleigh: 2.2,
+    lush: [0.9, 0.97, 0.82],
+    dry: [1.12, 1.05, 0.8],
+    conifer: [0.28, 0.3, 0.17],
+    broad: [0.2, 0.35, 0.24],
+    bush: [0.13, 0.45, 0.42],
+    grass: [0x5f6230, 0xbfae62],
+    hill: [0x7f7c45, 0x958b55, 0x7a7466, 0x9a958a],
+    snowLine: 1,
+    snow: 0xeef2f5,
+    pine: 0x2c4224,
   },
   nordic: {
     fog: 0xb4c2cf,

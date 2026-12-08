@@ -7,6 +7,10 @@
 //   Ardennes Winter — snow, dense pine forest, log bunkers and foxholes, the Ourthe and its bridge.
 //   Tobruk Coast    — desert scrub, a harbour town on the sea, a stone fort, an escarpment.
 //   Narvik Fjord    — a fjord along the west edge, snow-capped mountains to the east, pine woods.
+//   Eastern Front Steppe — open grassland and wheat for long-range tank fights: shelterbelts,
+//                          a kolkhoz, a grain elevator, an anti-tank ditch, burial mounds.
+//   France 1940 Countryside — a canal with a lock and bridges, poplar-lined roads, a château
+//                          in its walled park, a watermill, orchards.
 import { writeFileSync, mkdirSync } from "node:fs";
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -98,6 +102,7 @@ function generate(spec) {
 
   // Building blocks shared by the maps' fortifications.
   const ctx = {
+    clear,
     rnd,
     box,
     trees,
@@ -545,6 +550,223 @@ const STONE = "#d2c4a0";
       { team: 0, x: -40, z: 110, yaw: 0, count: 3 },
       { team: 0, x: RAIL.x, z: RAIL.z + 90, yaw: 0, count: 3 },
       { team: 0, x: -120, z: 334, yaw: 0, count: 2, role: "heavy" },
+    ],
+  });
+}
+
+/** A row of trees along a line, every `step` m, skipping roads, places and camps. */
+function treeRow(ctx, ax, az, bx, bz, step, tree) {
+  const n = Math.floor(Math.hypot(bx - ax, bz - az) / step);
+  for (let i = 0; i <= n; i++) {
+    const x = ax + ((bx - ax) * i) / n + (ctx.rnd() - 0.5) * 1.5;
+    const z = az + ((bz - az) * i) / n + (ctx.rnd() - 0.5) * 1.5;
+    if (ctx.clear(x, z, 3)) continue;
+    ctx.trees.push({ x: Math.round(x), z: Math.round(z), ...tree(ctx.rnd) });
+  }
+}
+
+// ── Eastern Front Steppe ──────────────────────────────────────────────────────────────────────
+// Rolling grassland and wheat where tanks fight at long range. Shelterbelts of birch and poplar
+// cross the fields (the only cover for a hull), an anti-tank ditch with dragon's teeth guards the
+// kolkhoz, the grain elevator watches everything, and burial mounds (kurgans) give the snipers
+// their hills.
+{
+  const KOLKHOZ = { x: 0, z: 0 };
+  const ELEVATOR = { x: 360, z: 220 };
+  const DITCH = { x: -300, z: -230 };
+  const HALT = { x: 380, z: -300 };
+  generate({
+    id: "steppe",
+    name: "Eastern Front Steppe",
+    climate: "steppe",
+    seed: 1943,
+    groundColor: "#8f8c4e",
+    dropZone: [160, 420],
+    town: { x: KOLKHOZ.x, z: KOLKHOZ.z, seed: 88, name: "Krasny Oktyabr", halfLength: 60, halfWidth: 70 },
+    roads: [
+      { width: 9, points: [[0, 760], [0, 400], [0, 120], [0, -120], [0, -400], [0, -760]] },
+      { width: 7, points: [[-900, 10], [-400, 0], [0, 0], [ELEVATOR.x, 40], [ELEVATOR.x, ELEVATOR.z], [900, 260]] },
+      // The railway (drawn as a road) through the halt.
+      { width: 5, points: [[HALT.x - 20, 900], [HALT.x - 10, 300], [HALT.x, HALT.z], [HALT.x + 10, -900]] },
+      { width: 6, points: [[0, -230], [DITCH.x, DITCH.z], [-700, -240]] },
+    ],
+    rivers: [
+      { name: "Mius", width: 14, depth: 1.8, points: [[-640, -3000], [-600, -1500], [-560, -700], [-620, -100], [-580, 400], [-640, 900], [-600, 1500], [-630, 3000]] },
+    ],
+    crossings: [
+      { x: -620, z: -100, r: 8, kind: "bridge", yaw: Math.PI / 2 },
+      { x: -580, z: 400, r: 14, kind: "ford" },
+    ],
+    mountains: [
+      // Kurgans: low, round burial mounds, and a long rise.
+      { x: -640, z: 620, r: 110, h: 22, seed: 31, label: "Kurgan 1" },
+      { x: 640, z: -620, r: 110, h: 22, seed: 33, label: "Kurgan 2" },
+      { x: 760, z: 520, r: 220, h: 30, seed: 35, label: "Saur rise" },
+    ],
+    objectives: [
+      { id: "A", name: "Grain elevator", x: ELEVATOR.x, z: ELEVATOR.z, r: 32 },
+      { id: "B", name: "Kolkhoz", x: KOLKHOZ.x, z: KOLKHOZ.z, r: 32 },
+      { id: "C", name: "Railway halt", x: HALT.x, z: HALT.z, r: 30 },
+      { id: "D", name: "Tank ditch", x: DITCH.x, z: DITCH.z, r: 34 },
+    ],
+    woodScale: 420,
+    // DESIGN-NOTE: the steppe is open on purpose: few woods; the shelterbelts (rows) are the cover.
+    woods: { tries: 20000, max: 900, threshold: 0.7, zoneThin: 0.1, conifer: 0, r: [3, 4], h: [9, 14] },
+    scrub: { tries: 30000, max: 9000, base: 0.3, r: [1, 2.2] },
+    build: (ctx) => {
+      const { box, ruin, nest, wall, rnd } = ctx;
+      // Grain elevator: a tall concrete block with bins, a loading shed.
+      box(ELEVATOR.x + 14, ELEVATOR.z - 6, 12, 26, 10, "#c9c2ae", { cover: true, label: "Grain elevator" });
+      for (let k = 0; k < 3; k++) box(ELEVATOR.x + 6 + k * 6, ELEVATOR.z + 8, 5, 18, 5, "#bdb6a2", { cover: true });
+      ruin(ELEVATOR.x - 14, ELEVATOR.z - 4, 14, 9, 4, "#8e7d62", "front");
+      // Railway halt: a platform, a wooden station, wagons on the siding.
+      box(HALT.x - 8, HALT.z, 3, 0.9, 40, "#8a857a", { cover: true });
+      ruin(HALT.x - 18, HALT.z, 8, 12, 3.6, "#6f8a6a", "front");
+      for (let k = 0; k < 4; k++) box(HALT.x + 8, HALT.z - 30 + k * 13, 2.8, 2.6, 11, "#5a3e2e", { cover: true });
+      box(HALT.x + 18, HALT.z + 10, 1, 1, 1, "#6e6a62", { label: "Railway halt" });
+      // Anti-tank ditch: two earth banks with a trench between, dragon's teeth in front (north).
+      wall(DITCH.x - 160, DITCH.z - 4, DITCH.x + 120, DITCH.z - 4, 1.4, "#6e5f3e", 12);
+      wall(DITCH.x - 160, DITCH.z + 4, DITCH.x + 120, DITCH.z + 4, 0.9, "#6e5f3e", 12);
+      for (let x = DITCH.x - 150; x < DITCH.x + 110; x += 5) if ((x - DITCH.x) % 60 !== 0) box(x, DITCH.z + 16 + ((x / 5) % 2) * 3, 1.2, 1.1, 1.2, "#9c988d", { cover: true, rotY: 0.785 });
+      for (const k of [-2, 0, 2]) nest(DITCH.x + k * 40, DITCH.z - 14, 0, "#7d7048");
+      box(DITCH.x + 10, DITCH.z - 22, 1, 1, 1, "#6e6a62", { label: "Tank ditch" });
+      // Haystacks and burnt-out tanks out in the open.
+      for (let i = 0; i < 40; i++) {
+        const x = (rnd() - 0.5) * 1400;
+        const z = (rnd() - 0.5) * 1300;
+        if (ctx.clear(x, z, 4)) continue;
+        if (i % 4 === 0) box(x, z, 3.2, 2.2, 6.2, "#3d3a33", { cover: true, rotY: r2(rnd() * 3) });
+        else box(x, z, 3 + rnd(), 2.6, 3 + rnd(), "#c2a65a", { cover: true, rotY: r2(rnd() * 3) });
+      }
+      // Shelterbelts: tree rows along field edges, east-west every ~260 m, with gaps for tracks.
+      for (const z of [-520, -380, -120, 140, 400, 560]) {
+        for (let x0 = -900; x0 < 900; x0 += 240) treeRow(ctx, x0, z + (rnd() - 0.5) * 20, x0 + 170, z + (rnd() - 0.5) * 20, 7, (r) => ({ r: 3, h: 11 + Math.round(r() * 5), k: 0 }));
+      }
+    },
+    sniperNests: [
+      [-640, 620, "Kurgan 1 — top"],
+      [760, 520, "Saur rise — crest"],
+      [ELEVATOR.x - 30, ELEVATOR.z + 40, "Elevator yard (low)"],
+      [-200, 260, "Shelterbelt (low)"],
+    ],
+    npcs: [
+      { team: 1, x: 640, z: -620, yaw: face(640, -620), count: 1, role: "sniper" },
+      { team: 1, x: 560, z: -560, yaw: face(560, -560), count: 1, role: "sniper" },
+      { team: 1, x: -20, z: -200, yaw: Math.PI, count: 4 },
+      { team: 1, x: DITCH.x, z: DITCH.z - 14, yaw: 0, count: 4, role: "heavy" },
+      { team: 1, x: HALT.x, z: HALT.z - 40, yaw: Math.PI, count: 3 },
+      { team: 1, x: 150, z: -330, yaw: Math.PI, count: 2 },
+      { team: 0, x: ELEVATOR.x, z: ELEVATOR.z + 40, yaw: 0, count: 3 },
+      { team: 0, x: -40, z: 110, yaw: 0, count: 3 },
+      { team: 0, x: 30, z: 150, yaw: 0, count: 3 },
+      { team: 0, x: -200, z: 300, yaw: 0, count: 2, role: "heavy" },
+    ],
+  });
+}
+
+// ── France 1940 Countryside ───────────────────────────────────────────────────────────────────
+// Early summer on the Aisne: a canal with a lock and two bridges, roads lined with poplars, a
+// château in its walled park, a watermill, orchards around the village.
+{
+  const VILLAGE = { x: 0, z: 0 };
+  const CHATEAU = { x: -360, z: 260 };
+  const LOCK = { x: 330, z: 30 };
+  const MILL = { x: -330, z: -280 };
+  const canal = [[350, -3000], [340, -1500], [335, -700], [330, -300], [330, 30], [332, 400], [338, 900], [345, 1500], [350, 3000]];
+  generate({
+    id: "france",
+    name: "France 1940 Countryside",
+    climate: "temperate",
+    seed: 1940,
+    groundColor: "#5d7040",
+    dropZone: [150, 420],
+    town: { x: VILLAGE.x, z: VILLAGE.z, seed: 17, name: "Vailly-sur-Aisne", halfLength: 68, halfWidth: 78 },
+    roads: [
+      { width: 9, points: [[0, 760], [0, 400], [0, 120], [0, -120], [0, -400], [0, -760]] },
+      { width: 7, points: [[-900, 10], [-500, 6], [0, 0], [LOCK.x - 40, 20], [LOCK.x + 60, 40], [900, 60]] },
+      { width: 6, points: [[0, 260], [CHATEAU.x + 60, 260], [CHATEAU.x, CHATEAU.z]] },
+      { width: 6, points: [[0, -280], [MILL.x, MILL.z], [-700, -300]] },
+      // Towpath along the canal.
+      { width: 4, points: canal.map(([x, z]) => [x - 16, z]) },
+    ],
+    rivers: [{ name: "Canal latéral à l'Aisne", width: 16, depth: 2.4, points: canal }],
+    crossings: [
+      { x: LOCK.x, z: 30, r: 8, kind: "bridge", yaw: Math.PI / 2 },
+      { x: 336, z: -420, r: 8, kind: "bridge", yaw: Math.PI / 2 },
+      { x: 340, z: 520, r: 8, kind: "bridge", yaw: Math.PI / 2 },
+    ],
+    mountains: [
+      { x: -660, z: 600, r: 160, h: 48, seed: 41, label: "Chemin des Dames" },
+      { x: 680, z: -580, r: 160, h: 46, seed: 43, label: "Mont Sapin" },
+    ],
+    objectives: [
+      { id: "A", name: "Château", x: CHATEAU.x, z: CHATEAU.z, r: 34 },
+      { id: "B", name: "Village square", x: VILLAGE.x, z: VILLAGE.z, r: 32 },
+      { id: "C", name: "Canal lock", x: LOCK.x - 30, z: LOCK.z, r: 30 },
+      { id: "D", name: "Watermill", x: MILL.x, z: MILL.z, r: 30 },
+    ],
+    woodScale: 360,
+    woods: { tries: 60000, max: 6500, threshold: 0.52, zoneThin: 0.12, conifer: 0.1, r: [3, 5], h: [10, 17] },
+    scrub: { tries: 20000, max: 8000, base: 0.2, r: [0.8, 1.8] },
+    build: (ctx) => {
+      const { box, ruin, nest, wall, rnd, trees } = ctx;
+      // Château: the house, two wings, a walled park with a gate on the drive.
+      ruin(CHATEAU.x, CHATEAU.z - 10, 30, 12, 9, "#d9d0bb", "front");
+      ruin(CHATEAU.x - 20, CHATEAU.z + 4, 10, 16, 7, "#d9d0bb", "front");
+      ruin(CHATEAU.x + 20, CHATEAU.z + 4, 10, 16, 7, "#d9d0bb", "front");
+      box(CHATEAU.x, CHATEAU.z + 14, 2, 1, 2, "#8e8676", { cover: true, label: "Château" });
+      wall(CHATEAU.x - 70, CHATEAU.z + 60, CHATEAU.x - 6, CHATEAU.z + 60, 2.2, "#b5ab95");
+      wall(CHATEAU.x + 6, CHATEAU.z + 60, CHATEAU.x + 70, CHATEAU.z + 60, 2.2, "#b5ab95");
+      wall(CHATEAU.x - 70, CHATEAU.z - 60, CHATEAU.x + 70, CHATEAU.z - 60, 2.2, "#b5ab95", 9);
+      wall(CHATEAU.x - 70, CHATEAU.z - 60, CHATEAU.x - 70, CHATEAU.z + 60, 2.2, "#b5ab95", 9);
+      wall(CHATEAU.x + 70, CHATEAU.z - 60, CHATEAU.x + 70, CHATEAU.z + 60, 2.2, "#b5ab95", 9);
+      // Clipped trees in the park.
+      for (let i = 0; i < 6; i++) for (const sx of [-1, 1]) trees.push({ x: CHATEAU.x + sx * 50, z: CHATEAU.z - 45 + i * 16, r: 3, h: 10, k: 0 });
+      // Canal lock: the lock chamber walls, the keeper's house, sandbags at the bridge.
+      box(LOCK.x, LOCK.z + 30, 22, 1.4, 1.2, "#8a857a", { cover: true });
+      box(LOCK.x, LOCK.z - 30, 22, 1.4, 1.2, "#8a857a", { cover: true });
+      ruin(LOCK.x - 34, LOCK.z + 22, 9, 8, 4, "#cfc6b0", "back");
+      for (const dz of [-12, 12]) nest(LOCK.x - 28, LOCK.z + dz, Math.PI / 2 * -1, "#a89a72");
+      box(LOCK.x - 40, LOCK.z - 14, 1, 1, 1, "#6e6a62", { label: "Canal lock" });
+      // Watermill on a mill race (a pond), barn, orchard.
+      ruin(MILL.x + 10, MILL.z - 8, 14, 10, 6, "#a8a08e", "front");
+      ruin(MILL.x - 16, MILL.z + 12, 12, 8, 4.5, "#8a6e4e", "back");
+      box(MILL.x + 19, MILL.z - 8, 0.8, 5, 5, "#4e3b29", { label: "Watermill" });
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) trees.push({ x: MILL.x - 90 + i * 11 + Math.round(rnd() * 2), z: MILL.z + 30 + j * 11, r: 3, h: 6 + Math.round(rnd() * 2), k: 0 });
+      // Poplar-lined roads: tall, narrow trees in rows along both sides.
+      const poplar = (r) => ({ r: 2, h: 18 + Math.round(r() * 5), k: 1 });
+      for (const sx of [-1, 1]) {
+        treeRow(ctx, sx * 13, 120, sx * 13, 640, 12, poplar);
+        treeRow(ctx, sx * 13, -120, sx * 13, -640, 12, poplar);
+        treeRow(ctx, -900, 8 + sx * 13, -120, 8 + sx * 13, 12, poplar);
+      }
+      // Field walls and hay in the open; a column of abandoned civilian carts on the road.
+      for (let i = 0; i < 30; i++) {
+        const x = (rnd() - 0.5) * 1300;
+        const z = (rnd() - 0.5) * 1200;
+        if (ctx.clear(x, z, 4)) continue;
+        if (i % 3 === 0) box(x, z, 2.2, 1.6, 4.2, "#4f4a3e", { cover: true, rotY: r2(rnd() * 3) });
+        else box(x, z, 1.6, 1.2, 1.2, "#c2a65a", { cover: true });
+      }
+    },
+    sniperNests: [
+      [-660, 600, "Chemin des Dames — crest"],
+      [-580, 540, "Chemin des Dames — south slope"],
+      [CHATEAU.x - 60, CHATEAU.z - 40, "Château park wall (low)"],
+      [260, 300, "Canal towpath (low)"],
+    ],
+    npcs: [
+      { team: 1, x: 680, z: -580, yaw: face(680, -580), count: 1, role: "sniper" },
+      { team: 1, x: 600, z: -520, yaw: face(600, -520), count: 1, role: "sniper" },
+      { team: 1, x: -20, z: -200, yaw: Math.PI, count: 4 },
+      { team: 1, x: 24, z: -230, yaw: Math.PI, count: 4 },
+      { team: 1, x: MILL.x, z: MILL.z - 30, yaw: Math.PI, count: 3 },
+      { team: 1, x: LOCK.x + 30, z: LOCK.z - 60, yaw: Math.PI, count: 3, role: "heavy" },
+      { team: 1, x: 150, z: -330, yaw: Math.PI, count: 2 },
+      { team: 0, x: CHATEAU.x, z: CHATEAU.z + 70, yaw: 0, count: 3 },
+      { team: 0, x: -40, z: 110, yaw: 0, count: 3 },
+      { team: 0, x: LOCK.x - 40, z: LOCK.z + 80, yaw: 0, count: 3 },
+      { team: 0, x: 30, z: 150, yaw: 0, count: 2, role: "heavy" },
     ],
   });
 }
