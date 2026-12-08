@@ -53,6 +53,9 @@ interface PlaneSlot {
   phase?: "wait" | "roll" | "air";
   launchIn?: number;
   base?: AirbaseData;
+  /** Parked on the enemy pad, nobody aboard (there to be commandeered); or taken by the player. */
+  parked?: boolean;
+  captured?: boolean;
 }
 
 export interface PlaneHud extends PlaneHudState {
@@ -330,11 +333,12 @@ export class AirController {
   }
 
   playerPlaneSlot(): PlaneSlot | undefined {
-    return this.slots.find((s) => s.plane.team === 0 && !s.brain);
+    return this.slots.find((s) => s.plane.team === 0 && !s.brain && !s.captured);
   }
 
   nearPlane(s: Soldier): Plane | null {
-    return this.slots.map((x) => x.plane).find((p) => p.canEnter(s)) ?? null;
+    // Your own side's AI-flown planes are theirs; an enemy one can be taken from them.
+    return this.slots.find((x) => x.plane.canEnter(s) && (x.plane.team !== s.team || !x.brain))?.plane ?? null;
   }
 
   /**
@@ -386,7 +390,23 @@ export class AirController {
     return [null, ...p.turrets.map((t) => t.def.id), ...(p.def.bombBay ? ["sight"] : [])];
   }
 
+  /** Whether entering this plane would be commandeering it from the enemy. */
+  isEnemyPlane(s: Soldier, p: Plane): boolean {
+    return p.team !== s.team;
+  }
+
   enter(s: Soldier, p: Plane) {
+    if (p.team !== s.team) {
+      // Commandeered: off the enemy's books for good (no AI, no respawn as theirs).
+      const slot = this.slots.find((x) => x.plane === p);
+      if (slot) {
+        slot.brain = undefined;
+        slot.phase = undefined;
+        slot.parked = false;
+        slot.captured = true;
+      }
+      p.commandeer(s);
+    }
     this.station = null;
     p.manned = null;
     p.mount(s);
@@ -521,8 +541,9 @@ export class AirController {
         const intent = !p.alive ? emptyPlaneIntent() : grounded ? this.takeoffIntent(slot, dt) : slot.brain ? slot.brain.update(dt) : slot.orbit ? this.orbitIntent(p, slot.orbit) : emptyPlaneIntent();
         p.update(dt, intent);
       }
-      const ai = p.team === 1 || !!slot.brain;
-      if (!p.alive || (ai && !grounded && !p.occupant && p.state.onGround)) {
+      if (slot.captured && !p.alive) continue;
+      const ai = (p.team === 1 || !!slot.brain) && !slot.captured;
+      if (!p.alive || (ai && !slot.parked && !grounded && !p.occupant && p.state.onGround)) {
         // No supplies left at its airbase: no replacement.
         const supply = slot.base ? this.supplies(slot.base.team) : 1;
         if (supply <= 0) continue;
@@ -730,6 +751,19 @@ export class AirController {
    */
   dressAirfields(friendly: NationId, enemy: NationId) {
     this.fields.forEach((f, i) => dressAirfield(this.world, f.r, f.pad, f.team === 0 ? friendly : enemy, i + 1));
+    // Real enemy aircraft parked on their service pad: get there and you can fly one away.
+    for (const b of this.bases) {
+      if (b.team === 0 || !b.pad) continue;
+      const roster = planesOf(enemy, true).filter((d) => !d.rammer);
+      for (let k = 0; k < Math.min(BALANCE.airbase.parkedEnemy, roster.length); k++) {
+        const def = roster[k % roster.length];
+        const a = (k / BALANCE.airbase.parkedEnemy) * Math.PI * 2;
+        const pos = new THREE.Vector3(b.pad.x + Math.cos(a) * b.pad.radius * 0.55, 0, b.pad.z + Math.sin(a) * b.pad.radius * 0.55);
+        const plane = new Plane(this.world, this.combat, this.effects, def, b.team, pos, a + Math.PI / 2, def.defaultItems, false);
+        this.add(plane, { pos, yaw: a + Math.PI / 2 }, false);
+        this.slots[this.slots.length - 1].parked = true;
+      }
+    }
   }
 
   private drawRunway(r: AirbaseData["runway"], pad0: { x: number; z: number; radius: number }, team = 0) {

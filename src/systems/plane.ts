@@ -205,7 +205,8 @@ export class Plane implements Damageable {
     private combat: Combat,
     private effects: Effects,
     readonly baseDef: PlaneDef,
-    readonly team: number,
+    /** Mutable: a commandeered plane changes sides. */
+    public team: number,
     pos: THREE.Vector3Like,
     yaw: number,
     readonly items: readonly string[] = baseDef.defaultItems,
@@ -465,7 +466,18 @@ export class Plane implements Damageable {
   // ── Crew ──────────────────────────────────────────────────────────────
 
   canEnter(s: Soldier): boolean {
-    return this.alive && !this.occupant && s.team === this.team && this.state.onGround && this.state.speed < 1 && s.position.distanceTo(this.state.pos) < this.def.wingspanM * 0.5 + 9;
+    return this.alive && !this.occupant && this.state.onGround && this.state.speed < 1 && s.position.distanceTo(this.state.pos) < this.def.wingspanM * 0.5 + 9;
+  }
+
+  /**
+   * Commandeer an enemy plane standing on the ground (user request): its pilot is turned out, it
+   * changes sides and is the soldier's to fly.
+   */
+  commandeer(s: Soldier) {
+    this.team = s.team;
+    this.aiPilot = false;
+    this.manned = null;
+    this.onEvent?.(this, `Commandeered an enemy ${this.def.name}!`);
   }
 
   mount(s: Soldier) {

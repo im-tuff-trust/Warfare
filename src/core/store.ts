@@ -214,6 +214,8 @@ export interface HudState {
   damageFlash: number;
   mode: "infantry" | "tank" | "plane";
   nearPlane: boolean;
+  /** The plane in reach is the enemy's (E commandeers it). */
+  nearEnemyPlane: boolean;
   /** Free fall / parachute after bailing out. */
   chute: "none" | "freefall" | "open";
   /** Standing next to an enterable tank (show "E: enter"). */
@@ -439,6 +441,7 @@ const defaultHud: HudState = {
   damageFlash: 0,
   mode: "infantry",
   nearPlane: false,
+  nearEnemyPlane: false,
   chute: "none",
   nearTank: false,
   nearEnemyTank: false,

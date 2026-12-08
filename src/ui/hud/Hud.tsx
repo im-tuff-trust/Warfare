@@ -205,7 +205,7 @@ export function Hud() {
       ) : <Crosshair spreadDeg={hud.spreadDeg} aiming={hud.aiming} />}
       {hud.nearTank && <div className="prompt">E — enter tank</div>}
       {hud.nearEnemyTank && <div className="prompt warn">E — force the hatch open (the crew will fight!)</div>}
-      {hud.nearPlane && <div className="prompt">E — enter plane</div>}
+      {hud.nearPlane && <div className="prompt">{hud.nearEnemyPlane ? "E — commandeer enemy plane" : "E — enter plane"}</div>}
       {hud.para && (
         <div className={`jump-light ${hud.para.light}`}>
           <i />

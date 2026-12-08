@@ -1064,8 +1064,9 @@ export class Game {
       else if (enemy) this.forceHatch(enemy);
       else if (pl) {
         this.closeWheel(false);
+        const stolen = this.air.isEnemyPlane(this.player, pl);
         this.air.enter(this.player, pl);
-        useGameStore.getState().pushFeed(`Flying the ${pl.def.name} — W throttle up, pull up past ${pl.def.stallKmh + 20} km/h`);
+        useGameStore.getState().pushFeed(`${stolen ? "Commandeered! " : ""}Flying the ${pl.def.name} — W throttle up, pull up past ${pl.def.stallKmh + 20} km/h`);
         return;
       }
     }
@@ -2486,6 +2487,7 @@ export class Game {
         nearEnemyTank: !tank && !plane && this.tanks.some((s) => s.tank.canForceHatch(p)),
         para: this.playerRun ? this.para.hud(this.playerRun) : null,
         nearPlane: !tank && !plane && !!this.air.nearPlane(p),
+        nearEnemyPlane: !tank && !plane && !!this.air.nearPlane(p) && this.air.isEnemyPlane(p, this.air.nearPlane(p)!),
         chute: p.chute,
       });
       store.setTankHud(

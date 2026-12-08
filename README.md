@@ -290,6 +290,8 @@ Transports are AI-flown in v1 (used for the paratrooper spawn). The player flies
 
 **Bailing out:** when a multi‑crew aircraft goes out of control or is shot down in the air, its crew jump one after another, free‑fall a moment and drift down under white canopies.
 
+**Commandeering enemy aircraft** (user request): walk up to an empty enemy plane standing on the ground and press `E` (the prompt reads "E — commandeer enemy plane"). That works on planes waiting on the runway at the enemy airbase, and on the two parked on the enemy service pad (`BALANCE.airbase.parkedEnemy`). The pilot is turned out, the plane changes sides and it's yours to fly; it keeps its enemy markings. The enemy doesn't get it back, and its AI won't use it again.
+
 **Crew stations:** in the B-17, `1` is the pilot's seat, `2`–`5` put you on the chin, top, ball or tail guns, and `6` is the **bombsight** (`V` steps to the next). On the bombsight you look down from the nose at where the bombs would land; `A`/`D` steer the autopilot onto the target, hold `Space` as the target meets the cross, and the wheel zooms. On a gun the camera is at the turret (inside the ball, looking out between the barrels) and the mouse aims it, `LMB` fires, and the bomber holds the heading and height it had when you left the controls. That gunner's figure steps aside while you're there.
 
 **Airfields** (user request: lots of aircraft, a real airfield): each runway is dressed for its own side's nation (`src/render/airfield.ts`):

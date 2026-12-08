@@ -409,6 +409,8 @@ export const BALANCE = {
   },
   airbase: {
     dumpHealth: 1200,
+    /** Real enemy planes parked on their pad (to be commandeered). */
+    parkedEnemy: 2,
     /** Bullets do this fraction of their damage to a dump; blasts this multiple. */
     bulletMult: 0.6,
     blastMult: 1.6,
