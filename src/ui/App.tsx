@@ -191,7 +191,8 @@ export function App() {
   }, []);
   const startHosted = useCallback(() => {
     audio.unlock();
-    const map = net.start();
+    const sel = useGameStore.getState().selection;
+    const map = net.start({ weather: sel.weather ?? "clear", timeOfDay: sel.timeOfDay ?? "day" });
     if (!map) return;
     const lobby = net.status.lobby!;
     useGameStore.getState().updateSelection({ map, enemy: lobby.nations[1] });

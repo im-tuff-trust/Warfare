@@ -7,6 +7,8 @@ import { getPlane } from "../data/planes";
 import type { RoleId } from "../data/roles";
 import { getTank, tankDims } from "../data/tanks";
 import { buildHeadquarters, campSpawnPoint } from "../maps/camp";
+import { Atmosphere } from "../render/weather";
+import { Buildings } from "../systems/buildings";
 import { buildMap, fetchMap, labelSprite, type MapData } from "../maps/loader";
 import { unpack } from "../net/hostBridge";
 import { STANCES, WEAPON_CLASSES, r3, vec, type EntitySpec, type HostMsg, type Snapshot, type StartInfo } from "../net/protocol";
@@ -94,6 +96,8 @@ export class ClientGame {
   private viewModel = new ViewModel();
   private world!: World;
   private effects!: Effects;
+  private atmosphere: Atmosphere | null = null;
+  private buildings: Buildings | null = null;
   private combat!: Combat;
   private input!: Input;
   private map!: MapData;
@@ -163,6 +167,14 @@ export class ClientGame {
     for (const c of this.map.camps ?? []) buildHeadquarters(this.world, c, labelSprite);
     this.world.finishStatics(before);
     this.sun = this.world.scene.getObjectByName("sun") as THREE.DirectionalLight | undefined;
+    // The host's weather and hour.
+    // DESIGN-NOTE: night flares are this client's own (fired at random over the fighting, as the
+    // host's are); they're light only — who can see whom is the host's business.
+    this.atmosphere = new Atmosphere(this.world.scene, this.renderer, this.info.weather ?? "clear", this.info.timeOfDay ?? "day");
+    // Houses come down when the host says so.
+    // DESIGN-NOTE: the rubble heap is laid out here at random, so its stones may sit a little
+    // differently from the host's.
+    this.buildings = new Buildings(this.world, this.effects);
     if (this.map.objectives?.length) {
       this.battle = new Battle(this.map.objectives);
       this.objectiveMarkers = new ObjectiveMarkers(this.world.scene, this.battle.points, labelSprite, (x, z) => this.world.terrainHeight(x, z));
@@ -256,6 +268,9 @@ export class ClientGame {
       }
       case "feed":
         useGameStore.getState().pushFeed(m.text);
+        break;
+      case "house":
+        this.buildings?.collapseAt(m.i, true);
         break;
       case "end":
         this.result = { winner: m.winner, reason: m.reason };
@@ -544,10 +559,8 @@ export class ClientGame {
         const moved = p.last ? Math.hypot(root.position.x - p.last.x, root.position.z - p.last.z) : 0;
         (p.last ??= new THREE.Vector3()).copy(root.position);
         root.updateMatrixWorld();
-        p.model.animate(dt, dt > 0 ? Math.min(1, moved / dt / 14) : 0, root.position.y > -2, p.alive);
-        // Speed for the wake, flag and screws, from how far the boat moves between snapshots.
-        const v = root.position.distanceTo(p.target) / Math.max(dt, 1e-3) * k;
-        p.model.animate(dt, Math.min(1, v / Math.max(1, p.model.def.maxSpeedKmh / 3.6)), root.position.y > -2, p.alive);
+        const v = dt > 0 ? moved / dt : 0;
+        p.model.animate(dt, Math.min(1, v / Math.max(1, (p.model.def.maxSpeedKmh * BALANCE.naval.speedMult[p.model.def.kind]) / 3.6)), root.position.y > -2, p.alive);
       } else if (p.kind === "t") root.quaternion.slerp(p.quat, k);
       else if (p.kind === "p") {
         root.quaternion.slerp(p.quat, k);
@@ -571,6 +584,9 @@ export class ClientGame {
       this.sun.position.copy(me.position).addScaledVector(toSun, 150);
     }
     if (this.battle) this.objectiveMarkers?.update(this.battle.points, this.world.time);
+    this.atmosphere?.update(dt, this.camera, () =>
+      (this.battle?.points ?? []).filter((o) => o.present[0] > 0 || o.present[1] > 0).map((o) => new THREE.Vector3(o.x, this.world.terrainHeight(o.x, o.z), o.z)),
+    );
     updateSea(this.world.time);
     this.aircraftMarkers?.update(this.flying(), this.camera);
     this.effects.update(dt, this.camera);
@@ -727,6 +743,7 @@ export class ClientGame {
     audio.stopAll();
     SoldierModel.detachLod();
     this.aircraftMarkers?.dispose();
+    this.atmosphere?.dispose();
     window.removeEventListener("resize", this.onResize);
     this.input?.dispose();
     this.renderer?.dispose();

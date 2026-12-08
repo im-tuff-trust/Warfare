@@ -571,6 +571,7 @@ export class Game {
     this.buildings = new Buildings(this.world, this.effects);
     this.combat.onExplosion = (by, at, r, dmg) => this.buildings.explosion(at, r, dmg, by);
     this.buildings.onCollapse = (h, by) => {
+      this.mp?.houseDown(this.world.houses.indexOf(h));
       if (by && (by === this.player || by.id === this.playerTank?.id || by.id === this.air.playerPlaneSlot()?.plane.id)) {
         this.stats.buildingsDown++;
         useGameStore.getState().pushFeed("You brought a building down");

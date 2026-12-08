@@ -82,19 +82,30 @@ export class Buildings {
     }
   }
 
-  /** Knock a house down now (tests, and the collapse above). */
-  collapseAt(i: number) {
+  /**
+   * Knock a house down now (tests, and multiplayer clients told by the host). `quiet`: the house
+   * and its ruin only — no dust, noise or crush damage (a client gets those from the host).
+   */
+  collapseAt(i: number, quiet = false) {
     const h = this.houses[i];
-    if (h && !h.down) this.collapse(h, null);
+    if (!h || h.down) return;
+    if (!quiet) return this.collapse(h, null);
+    h.down = true;
+    this.takeDown(h.h);
+    this.buildRuin(h.h);
+  }
+
+  private takeDown(h: TownHouse) {
+    h.mesh.removeFromParent();
+    h.mesh.geometry.dispose();
+    this.world.removeSolid(h.body as RAPIER.RigidBody | null);
   }
 
   private collapse(x: House, by: Damageable | null) {
     const B = BALANCE.buildings;
     x.down = true;
-    const { spec: s, mesh, body } = x.h;
-    mesh.removeFromParent();
-    mesh.geometry.dispose();
-    this.world.removeSolid(body as RAPIER.RigidBody | null);
+    const s = x.h.spec;
+    this.takeDown(x.h);
     const centre = new THREE.Vector3(s.x, 0, s.z);
     // Dust and the crash.
     const size = Math.max(s.w, s.d);

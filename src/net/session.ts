@@ -1,3 +1,4 @@
+import type { TimeOfDay, WeatherId } from "../data/weather";
 import Peer, { type DataConnection } from "peerjs";
 import type { MapId } from "../data/maps";
 import type { NationId } from "../data/nations";
@@ -141,7 +142,7 @@ class NetSession {
   }
 
   /** Host: close the vote and start. Returns the map that won. */
-  start(): MapId | null {
+  start(sky?: { weather: WeatherId; timeOfDay: TimeOfDay }): MapId | null {
     const lobby = this.status.lobby;
     if (!lobby || !this.isHost) return null;
     const votes = lobby.players.map((p) => p.vote).filter((v): v is MapId => !!v);
@@ -149,7 +150,7 @@ class NetSession {
     this.set({ phase: "battle" });
     for (const p of lobby.players) {
       if (p.host) continue;
-      this.sendTo(p.id, { t: "start", info: { map, nations: lobby.nations, difficulty: lobby.difficulty, team: p.team, role: p.role, fireMode: p.fireMode } });
+      this.sendTo(p.id, { t: "start", info: { map, nations: lobby.nations, difficulty: lobby.difficulty, team: p.team, role: p.role, fireMode: p.fireMode, ...sky } });
     }
     return map;
   }

@@ -253,6 +253,11 @@ export class HostBridge {
     }
   }
 
+  /** A town house came down: clients knock down theirs. */
+  houseDown(i: number) {
+    for (const r of this.remotes.values()) net.sendTo(r.player.id, { t: "house", i });
+  }
+
   /** The battle is decided. */
   end(winner: 0 | 1, reason: string) {
     const name = (t: 0 | 1) => NATIONS[this.view.nations[t]].adjective;

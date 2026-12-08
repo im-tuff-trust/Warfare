@@ -1,3 +1,4 @@
+import type { TimeOfDay, WeatherId } from "../data/weather";
 /**
  * Multiplayer wire protocol (team PvP + AI over peer-to-peer WebRTC).
  *
@@ -68,6 +69,9 @@ export interface StartInfo {
   team: 0 | 1;
   role: string;
   fireMode: "semi" | "auto";
+  /** The host's weather and hour (clear day when missing: an older host). */
+  weather?: WeatherId;
+  timeOfDay?: TimeOfDay;
 }
 
 /** Static facts about an entity, sent once before it first appears in a snapshot. */
@@ -116,6 +120,8 @@ export type HostMsg =
   | { t: "sfx"; list: [string, Vec3, number][] }
   | { t: "you"; hp: number; max: number; alive: boolean; respawnIn: number; teleport?: Vec3; yaw?: number }
   | { t: "feed"; text: string }
+  /** A town house came down (index into the map's houses); dust and noise come as fx/sfx. */
+  | { t: "house"; i: number }
   | { t: "end"; winner: 0 | 1 | -1; reason: string }
   | { t: "kicked"; reason: string };
 
