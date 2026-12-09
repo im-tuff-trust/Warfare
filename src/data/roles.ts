@@ -176,3 +176,30 @@ export function resolveLoadout(nation: NationId, role: RoleId, mode: FireMode): 
   const secondary = rule.secondary ? set[rule.secondary] : undefined;
   return { primary, secondary, pistol: set.pistol };
 }
+
+/**
+ * Fire modes for a batch of AI soldiers, so each role mostly carries its signature weapon: machine
+ * gunners the LMG (every third one the semi-auto rifle and anti-tank launcher instead, so the AI
+ * can still fight tanks), light troops the SMG, recon and snipers the scoped rifle, regulars a
+ * mix of rifle and assault rifle/SMG. Before this, the mode simply alternated man by man, so half
+ * of every role had the plain semi-auto rifle and looked and fought like a regular (user report:
+ * "german soldiers all deploy as regulars").
+ * Call the returned function once per soldier, in order.
+ */
+export function aiFireModes(): (role: RoleId) => FireMode {
+  const seen: Partial<Record<RoleId, number>> = {};
+  return (role) => {
+    const n = (seen[role] = (seen[role] ?? -1) + 1);
+    switch (role) {
+      case "heavy":
+        return n % 3 === 2 ? "semi" : "auto";
+      case "light":
+      case "spotter":
+        return "auto";
+      case "regular":
+        return n % 2 === 1 ? "semi" : "auto";
+      default:
+        return "semi";
+    }
+  };
+}

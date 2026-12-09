@@ -57,7 +57,7 @@ import { checkDropZone, compassDirection } from "../systems/dropZone";
 import { planesOf, type PlaneDef } from "../data/planes";
 import type { NationId } from "../data/nations";
 import type { MapData, VehicleSpawn } from "../maps/loader";
-import type { RoleId } from "../data/roles";
+import { aiFireModes, type RoleId } from "../data/roles";
 import { Tank, emptyTankIntent, type TankIntent } from "../systems/tank";
 import { battleTanksOf, CREW_NAMES, getTank, spaagOf, tanketteOf, type CrewRole, type ShellKind } from "../data/tanks";
 import { ballisticDropAngle } from "../systems/ballistics";
@@ -1348,6 +1348,7 @@ export class Game {
   private spawnNpcs() {
     const roles: RoleId[] = ["regular", "light", "heavy", "regular", "recon"];
     const count: Record<0 | 1, number> = { 0: 0, 1: 0 };
+    const modeFor = [aiFireModes(), aiFireModes()];
     const playerNation = useGameStore.getState().selection.nation;
     const A = this.assault;
     for (const g0 of this.mapData.npcs ?? []) {
@@ -1367,15 +1368,16 @@ export class Game {
         const post = new THREE.Vector3(g.x + Math.cos(gy) * off, 0, g.z - Math.sin(gy) * off);
         const role: RoleId = g.role ?? roles[i % roles.length];
         const sniper = role === "sniper";
+        const mode = modeFor[g.team](role);
         const make0 = (at: THREE.Vector3) =>
           new Soldier(this.world, this.combat, {
             nation,
             role,
-            fireMode: sniper || i % 2 === 1 ? "semi" : "auto",
+            fireMode: mode,
             team: g.team,
             position: at,
             yaw: camp?.yaw ?? g.yaw,
-            label: `${side} ${sniper ? "sniper" : role === "heavy" ? "machine gunner" : role === "recon" ? "marksman" : "rifleman"}`,
+            label: `${side} ${sniper ? "sniper" : role === "heavy" ? (mode === "auto" ? "machine gunner" : "anti-tank soldier") : role === "recon" ? "marksman" : role === "light" ? "assault trooper" : "rifleman"}`,
           });
         // The landing force (start and every reinforcement) goes into a landing craft offshore.
         const make = (at: THREE.Vector3) => {
@@ -1415,12 +1417,13 @@ export class Game {
       const nation = st.selection.nation;
       const roles: RoleId[] = ["regular", "heavy", "light", "regular", "recon"];
       const right = new THREE.Vector3(Math.cos(h.yaw), 0, -Math.sin(h.yaw));
+      const modeOf = aiFireModes();
       for (let k = 0; k < free; k++) {
         const role = roles[k % roles.length];
         const s = new Soldier(this.world, this.combat, {
           nation,
           role,
-          fireMode: k % 2 ? "semi" : "auto",
+          fireMode: modeOf(role),
           team: 0,
           position: h.pos.clone().addScaledVector(right, 3),
           yaw: h.yaw,
@@ -2243,13 +2246,14 @@ export class Game {
     // In from the enemy's side of the map.
     const from = { x: dz.x + (Math.random() - 0.5) * 400, y: dz.z - 2200 };
     const roles: RoleId[] = ["regular", "light", "heavy", "regular", "recon", "light"];
+    const modeOf = aiFireModes();
     const riders: Soldier[] = [];
     for (let i = 0; i < BALANCE.para.enemySquadSize; i++) {
       riders.push(
         new Soldier(this.world, this.combat, {
           nation: this.enemyNation,
           role: roles[i % roles.length],
-          fireMode: i % 2 === 0 ? "auto" : "semi",
+          fireMode: modeOf(roles[i % roles.length]),
           team: 1,
           position: { x: from.x, y: 200, z: from.y },
           label: `${NATIONS[this.enemyNation].adjective} paratrooper`,
@@ -2271,12 +2275,13 @@ export class Game {
     this.enemyDropIn = lo + Math.random() * (hi - lo);
     const d = drops[Math.floor(Math.random() * drops.length)];
     const roles: RoleId[] = ["regular", "light", "heavy", "regular", "recon", "light"];
+    const modeOf = aiFireModes();
     const riders: Soldier[] = [];
     for (let i = 0; i < BALANCE.para.enemySquadSize; i++) {
       const s = new Soldier(this.world, this.combat, {
         nation: this.enemyNation,
         role: roles[i % roles.length],
-        fireMode: i % 2 === 0 ? "auto" : "semi",
+        fireMode: modeOf(roles[i % roles.length]),
         team: 1,
         position: { x: d.from[0], y: 200, z: d.from[1] },
         label: `${NATIONS[this.enemyNation].adjective} paratrooper`,

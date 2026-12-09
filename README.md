@@ -147,7 +147,7 @@ Order feedback: a short voice line/text callout ("Taking cover!") and a marker o
 
 ### 3.3 Soldier roles
 
-The player picks a **role** for each soldier on the Loadout Screen. Each role also gets a **fire mode choice: Automatic or Semi-automatic**, set per soldier.
+The player picks a **role** for each soldier on the Loadout Screen. Each role also gets a **fire mode choice: Automatic or Semi-automatic**, set per soldier. AI soldiers carry their role's signature weapon (`aiFireModes` in `src/data/roles.ts`): machine gunners the LMG (one in three the semi-auto rifle and anti-tank launcher instead), light troops the SMG, recon the scoped rifle, regulars a mix of rifle and assault rifle/SMG.
 
 | Role | Purpose | Stats & abilities | Weapon options |
 |---|---|---|---|
