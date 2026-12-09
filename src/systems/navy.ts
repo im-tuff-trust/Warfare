@@ -176,13 +176,27 @@ export class Navy {
   // ── Beach assault ─────────────────────────────────────────────────────
 
   /** A landing craft forming up at `start` for troops; `launch` sends it in to `beach`. */
-  spawnLandingRun(team: number, start: THREE.Vector3, beach: THREE.Vector3): Boat {
+  spawnLandingRun(team: number, start: THREE.Vector3, beach: THREE.Vector3, model?: string): Boat {
     const yaw = Math.atan2(-(beach.x - start.x), -(beach.z - start.z));
-    const b = this.spawn(team, "landing", { pos: start, yaw });
+    const b = this.spawn(team, "landing", { pos: start, yaw }, model);
     const c = this.newCaptain();
     c.landing = { beach: beach.clone(), phase: "form", t: 0 };
     this.captains.set(b, c);
     return b;
+  }
+
+  /** A beached craft's tank drives off down the ramp onto the sand. */
+  private putTankAshore(b: Boat) {
+    const t = b.cargo;
+    b.cargo = null;
+    if (!t) return;
+    if (!t.alive) {
+      t.carrier = null;
+      return;
+    }
+    const f = b.forward(new THREE.Vector3());
+    t.landAt(b.pos.clone().addScaledVector(f, b.def.lengthM / 2 + t.dims.hull[2] / 2 + 2), b.yaw);
+    setTimeout(() => (b.rampOpen = false), 3000);
   }
 
   launch(b: Boat) {
@@ -202,7 +216,10 @@ export class Navy {
       }
     } else if (l.phase === "unload") {
       i.throttle = 0.3; // keep her pushed onto the sand
-      if (b.passengers.length === 0 && l.t > 2) {
+      if (b.cargo) {
+        b.rampOpen = true;
+        if (l.t > 1.5) this.putTankAshore(b);
+      } else if (b.passengers.length === 0 && l.t > 2) {
         l.phase = "leave";
         l.t = 0;
       } else if (l.t > 20) this.unload(b, now, true);
@@ -378,6 +395,8 @@ export class Navy {
       if (this.retire.has(b)) {
         this.retire.delete(b);
         for (const s of [...b.aboard()]) b.unboard(s);
+        if (b.cargo) b.cargo.carrier = null;
+        b.cargo = null;
       } else if (!b.sunk) continue;
       this.boats.splice(i, 1);
       this.captains.delete(b);
@@ -719,8 +738,12 @@ export class Navy {
         const wa = B.def.lengthM / (A.def.lengthM + B.def.lengthM);
         A.pos.addScaledVector(n, -ov * wa);
         B.pos.addScaledVector(n, ov * (1 - wa));
-        if (closing > 2) {
-          const dmg = closing * 3.6 * N.rammingDamagePerKmh;
+        // DESIGN-NOTE: damage goes by the closing speed the real boats would have had (boats run
+        // several times faster than life, BALANCE.naval.speedMult), or landing craft forming up
+        // side by side at ten times speed would stave each other in on a nudge.
+        const real = closing / Math.max(N.speedMult[A.def.kind], N.speedMult[B.def.kind]);
+        if (real > 2) {
+          const dmg = real * 3.6 * N.rammingDamagePerKmh;
           A.applyExplosion(dmg * (B.def.lengthM / A.def.lengthM) * 0.5, B.id);
           B.applyExplosion(dmg * (A.def.lengthM / B.def.lengthM) * 0.5, A.id);
           A.speed *= 0.4;

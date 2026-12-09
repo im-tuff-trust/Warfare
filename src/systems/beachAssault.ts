@@ -4,6 +4,9 @@ import type { AssaultData } from "../maps/loader";
 import type { Boat } from "./boat";
 import type { Soldier } from "./infantry";
 import type { Navy } from "./navy";
+import type { Tank } from "./tank";
+import { boatsOf } from "../data/boats";
+import type { NationId } from "../data/nations";
 
 /**
  * Beach assault (user request: in Normandy everyone on the attacking side starts in a landing
@@ -16,6 +19,9 @@ export class BeachAssault {
   private forming: { boat: Boat; wait: number }[] = [];
   private nextLane = 0;
   private perLane: number[];
+  /** Craft carrying a tank, waiting to sail. */
+  private tankCraft: { boat: Boat; wait: number }[] = [];
+  private tanksSent = 0;
 
   constructor(
     private navy: Navy,
@@ -63,6 +69,26 @@ export class BeachAssault {
     return f.boat;
   }
 
+  /**
+   * A tank into a landing craft of its own (the nation's biggest), which sails after `wait`
+   * seconds, beaches on a lane and lets it drive off the ramp (user request: in Normandy the
+   * attackers' infantry and tanks come from the sea).
+   */
+  embarkTank(t: Tank, nation: NationId, wait: number = BALANCE.beachAssault.formSec): Boat {
+    const k = this.tanksSent++;
+    const lane = k % this.data.lanes.length;
+    const l = this.data.lanes[lane];
+    const across = ((Math.floor(k / this.data.lanes.length) % 3) - 1) * 16;
+    const craft = boatsOf(nation, "landing").reduce<{ id: string; lengthM: number } | null>((a, b) => (!a || b.lengthM > a.lengthM ? b : a), null);
+    const start = this.startOf(lane);
+    const boat = this.navy.spawnLandingRun(this.attacker, start.setZ(start.z + across), new THREE.Vector3(l.beach[0], 0, l.beach[1] + across), craft?.id);
+    boat.cargo = t;
+    t.carrier = boat;
+    t.ride(boat.deckPoint(new THREE.Vector3()), boat.yaw);
+    this.tankCraft.push({ boat, wait });
+    return boat;
+  }
+
   /** Where attacker k heads once ashore. */
   exit(k: number): THREE.Vector3 {
     const e = this.data.exits[k % this.data.exits.length];
@@ -75,6 +101,13 @@ export class BeachAssault {
   }
 
   tick(dt: number) {
+    this.tankCraft = this.tankCraft.filter((f) => {
+      f.wait -= dt;
+      if (!f.boat.alive) return false;
+      if (f.wait > 0) return true;
+      this.navy.launch(f.boat);
+      return false;
+    });
     this.forming = this.forming.filter((f) => f.boat.alive);
     for (const f of [...this.forming]) {
       f.wait -= dt;

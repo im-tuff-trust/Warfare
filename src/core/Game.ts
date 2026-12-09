@@ -196,7 +196,8 @@ export class Game {
   /** Normandy: the attackers come ashore in landing craft. */
   private assault: BeachAssault | null = null;
   /** …and their AI tanks once the first craft have beached. */
-  private pendingArmour: (() => void)[] = [];
+  /** Beach assault: the first tank off a landing craft has been announced. */
+  private armourAshore = false;
   private heliPadPos = new THREE.Vector3();
   private squad!: Squad;
   private dummies: TargetDummy[] = [];
@@ -526,11 +527,21 @@ export class Game {
         brain.reset();
       }
       this.tanks.push({ tank, spawn: { pos, yaw }, respawnIn: 0, brain });
+      // Beach assault: the landing side's armour comes in from the sea, each tank in a landing
+      // craft of its own that sails with the first wave (the player's too), and drives off
+      // the ramp in its lane. `spawn` stays the spot on the sand, for respawns.
+      if (A && v.team === A.attacker && !v.aa) {
+        tank.onLanded = (t) => {
+          brain?.reset();
+          if (this.armourAshore) return;
+          this.armourAshore = true;
+          useGameStore.getState().pushFeed(t.team === 0 ? "Our tanks are coming ashore" : "Enemy tanks are coming ashore!");
+        };
+        A.embarkTank(tank, side);
+      }
     };
     for (const v of map.vehicles ?? []) {
-      // Beach assault: the landing side's AI armour waits for the first wave to hit the beach.
-      if (this.assault && v.team === this.assault.attacker && !v.aa && !(v.team === 0 && !v.ai && sel.deployAs === "tank")) this.pendingArmour.push(() => spawnVehicle(v));
-      else spawnVehicle(v);
+      spawnVehicle(v);
     }
 
     if (sel.deployAs === "tank") this.deployInTank();
@@ -2733,17 +2744,13 @@ export class Game {
       this.squad.updateAI(dt);
       this.heliOps.tick(dt, this.world.time, this.player, this.squad.members, this.heliOps.heliOf(this.player) ? (this.walk.active ? emptyHeliIntent() : this.buildHeliIntent()) : null);
       this.assault?.tick(dt);
-      if (this.pendingArmour.length && this.assault && (this.world.time > BALANCE.beachAssault.armourLatestSec || this.navy?.boats.some((b) => b.def.kind === "landing" && b.team === this.assault!.attacker && b.beached))) {
-        for (const f of this.pendingArmour) f();
-        this.pendingArmour = [];
-        useGameStore.getState().pushFeed(this.assault.attacker === 0 ? "Our tanks are coming ashore" : "Enemy tanks are coming ashore!");
-      }
       this.navy?.tick(dt, this.world.time, this.player, this.navy.boatOf(this.player)?.captain === this.player ? (this.walk.active ? emptyBoatIntent() : this.buildBoatIntent()) : null);
       const camp = this.campOf(0);
       if (camp && this.command.canReinforce(0)) {
         const back = this.squad.reinforce(dt, (i) => campSpawnPoint(camp, i, "infantry"), camp.yaw, BALANCE.battle.memberRespawnSec);
         for (const m of back) {
-          if (this.assault?.attacker === 0) {
+          const bySea = this.assault?.attacker === 0 && (useGameStore.getState().selection.deployAs === "infantry" || useGameStore.getState().selection.deployAs === "tank");
+          if (bySea && this.assault) {
             this.assault.embark(m);
             useGameStore.getState().pushFeed(`${m.slot} · ${m.role.name} is coming in with the next landing craft`);
           } else useGameStore.getState().pushFeed(`${m.slot} · ${m.role.name} is back at the camp and moving up`);
@@ -2759,7 +2766,11 @@ export class Game {
         for (const s of this.squad.trimToBase()) s.dispose();
         this.crewOrigin.clear();
         // The player's own tank is replaced at the depot when the squad redeploys.
-        for (const s of this.tanks) if (s.tank.team === 0 && !s.brain) s.tank.reset(s.spawn.pos, s.spawn.yaw);
+        for (const s of this.tanks)
+          if (s.tank.team === 0 && !s.brain) {
+            s.tank.reset(s.spawn.pos, s.spawn.yaw);
+            if (this.assault?.attacker === 0 && !s.tank.def.aa) this.assault.embarkTank(s.tank, s.tank.nation.id, 2);
+          }
         // Off any boat they were on.
         if (this.navy)
           for (const m of this.squad.members) {
@@ -2832,6 +2843,8 @@ export class Game {
           // A fresh crew comes out of their camp's vehicle park and drives back up (README §10).
           t.reset(slot.spawn.pos, slot.spawn.yaw);
           slot.brain.reset();
+          // Beach assault: the landing side's replacements come in by sea too.
+          if (this.assault?.attacker === t.team && !t.def.aa) this.assault.embarkTank(t, t.nation.id);
           if (t.team === 0) useGameStore.getState().pushFeed(`A new ${t.def.name} is moving up from the camp`);
         }
       } else if (slot.brain) slot.respawnIn = 0;

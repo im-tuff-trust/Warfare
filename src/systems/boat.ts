@@ -10,6 +10,7 @@ import type { Effects } from "../render/effects";
 import { randomInCone } from "./ballistics";
 import type { Combat } from "./combat";
 import type { Soldier } from "./infantry";
+import type { Tank } from "./tank";
 import { headingDir, hullDistance } from "./naval";
 import { createWeaponState, updateWeapon, type WeaponState } from "./weaponState";
 
@@ -67,6 +68,8 @@ export class Boat implements Damageable {
   /** Captain (player or AI soldier at the helm) and the men carried. */
   captain: Soldier | null = null;
   readonly passengers: Soldier[] = [];
+  /** A tank carried in a landing craft's well (beach assault): put ashore when she beaches. */
+  cargo: Tank | null = null;
   /** Landing craft ramp, 0 closed … 1 down. */
   ramp = 0;
   rampOpen = false;
@@ -190,8 +193,9 @@ export class Boat implements Damageable {
     const i = this.passengers.indexOf(s);
     if (i >= 0) this.passengers.splice(i, 1);
   }
-  /** Room for more troops. */
+  /** Room for more troops (none in a craft carrying a tank). */
   get room(): number {
+    if (this.cargo) return 0;
     return Math.max(0, (this.def.kind === "landing" ? this.def.passengers : 6) - this.passengers.length);
   }
 
@@ -263,6 +267,10 @@ export class Boat implements Damageable {
     this.effects.explosion(this.centre(new THREE.Vector3()).setY(0.5), Math.min(10, 3 + this.def.lengthM / 10));
     this.effects.splash(this.pos, Math.min(6, 2 + this.def.lengthM / 20));
     this.model.setDestroyed(true);
+    // A tank in the well goes down with her.
+    const tank = this.cargo;
+    this.cargo = null;
+    tank?.sinkWith(this.lastAttacker);
     // Everyone aboard ends up in the water (from a deep submarine, nobody gets out).
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     this.aboard().forEach((s, i) => {
@@ -364,6 +372,13 @@ export class Boat implements Damageable {
     this.weapons(dt, i);
     this.sync(dt);
     for (const s of this.aboard()) s.carryTo(new THREE.Vector3(this.pos.x, Math.max(0.3, this.sinkY + this.def.freeboardM), this.pos.z), this.yaw);
+    this.cargo?.ride(this.deckPoint(new THREE.Vector3()), this.yaw);
+  }
+
+  /** Where a tank in the well sits: on the bottom boards, a little aft of amidships. */
+  deckPoint(out: THREE.Vector3): THREE.Vector3 {
+    const f = this.forward(new THREE.Vector3());
+    return out.set(this.pos.x, this.sinkY + 0.25, this.pos.z).addScaledVector(f, -this.def.lengthM * 0.08);
   }
 
   private weapons(dt: number, i: BoatIntent) {

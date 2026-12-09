@@ -31,6 +31,7 @@ import {
 } from "./ballistics";
 import type { Combat } from "./combat";
 import type { Soldier } from "./infantry";
+import type { Boat } from "./boat";
 import { createWeaponState, updateWeapon, reloadProgress, type WeaponState } from "./weaponState";
 import { applyModules, type TankLoadoutSpec } from "./tankLoadout";
 import {
@@ -220,6 +221,13 @@ export class Tank implements Damageable {
   private cmdHead: RAPIER.Collider;
   private cmdTorso: RAPIER.Collider;
   private vy = 0;
+  /**
+   * Beach assault: the landing craft carrying this tank in. While aboard the tracks are idle (the
+   * turret and guns still work); the craft puts it ashore with `landAt`.
+   */
+  carrier: Boat | null = null;
+  /** Put ashore off a landing craft (the AI crew picks up its orders from there). */
+  onLanded?: (t: Tank) => void;
   private burnTimer = 0;
   private burnLeft = 0;
   private swayT = 0;
@@ -749,6 +757,8 @@ export class Tank implements Damageable {
   /** Restore a tank as new (target respawn / redeploy). */
   reset(pos: THREE.Vector3Like, yaw: number) {
     if (this.occupant) this.dismount();
+    if (this.carrier?.cargo === this) this.carrier.cargo = null;
+    this.carrier = null;
     this.alive = true;
     this.abandoned = false;
     this.commanderReplaced = false;
@@ -779,6 +789,37 @@ export class Tank implements Damageable {
     this.model.setDestroyed(false, this.nation.vehicleColor);
     this.syncModel();
     this.syncTurretBody(true);
+  }
+
+  /** Carried along in a landing craft's well (called by the craft as she moves). */
+  ride(at: THREE.Vector3, yaw: number) {
+    this.position.copy(at);
+    this.hullYaw = yaw;
+    this.speed = 0;
+    this.vy = 0;
+    this.body.setNextKinematicTranslation(this.position);
+    this.body.setNextKinematicRotation(this.yawQuat(yaw));
+    this.syncModel();
+  }
+
+  /** Off the ramp onto the sand. */
+  landAt(at: THREE.Vector3, yaw: number) {
+    this.carrier = null;
+    this.position.set(at.x, this.world.terrainHeight(at.x, at.z) + 0.3, at.z);
+    this.hullYaw = yaw;
+    this.speed = 0;
+    this.vy = 0;
+    this.body.setTranslation(this.position, true);
+    this.body.setRotation(this.yawQuat(yaw), true);
+    this.syncModel();
+    this.syncTurretBody(true);
+    this.onLanded?.(this);
+  }
+
+  /** The landing craft carrying it sank: the tank goes to the bottom, crew and all. */
+  sinkWith(attackerId: number) {
+    this.carrier = null;
+    this.knockOut(attackerId, "wreck");
   }
 
   // ── Fire & repair ─────────────────────────────────────────────────────
@@ -1147,7 +1188,7 @@ export class Tank implements Damageable {
     const hatchStep = dt / BALANCE.tank.hatchSec;
     this.hatchT = Math.max(0, Math.min(1, this.hatchT + (this.hatchOpen ? hatchStep : -hatchStep)));
 
-    this.updateDrive(dt, intent);
+    if (!this.carrier) this.updateDrive(dt, intent);
     this.updateTurret(dt, intent);
     this.syncModel();
     this.syncTurretBody();
