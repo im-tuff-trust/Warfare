@@ -2106,7 +2106,8 @@ export class Game {
 
   /**
    * Before the map loads: the mode decides some of the choices. Campaign battles use the stage's
-   * map, weather and hour; the airfield is defended on foot; escorts fly.
+   * map, weather and hour (you still choose how you deploy); the airfield is defended on foot;
+   * escorts fly.
    * (Changes the selection for this battle only: it isn't saved.)
    */
   private applyMode() {
@@ -2120,7 +2121,9 @@ export class Game {
       saveCampaign(c);
       this.campaign = c;
       const stage = currentStage(c);
-      patch = { map: stage.map, weather: stage.weather, timeOfDay: stage.timeOfDay, deployAs: "infantry" };
+      // How you go in is yours to pick, as in any battle (user report: a submarine picked for
+      // Normandy came out as a landing craft, because the campaign forced infantry).
+      patch = { map: stage.map, weather: stage.weather, timeOfDay: stage.timeOfDay };
     } else if (this.mode === "airfield") patch = { deployAs: "infantry" };
     else if (this.mode === "escort") patch = { deployAs: "plane" };
     useGameStore.setState({ selection: { ...sel, ...patch } });

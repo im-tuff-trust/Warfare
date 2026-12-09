@@ -94,6 +94,7 @@ Pick one at the top of the main menu's first page (`src/systems/missions.ts`, `B
 A status line under the battle bar shows the mission's state: the wave and countdown, enemy paratroopers left and how close the field is to being overrun, or the bombers alive and their distance from you.
 
 **Campaign rules** (`src/systems/campaign.ts`, `src/data/campaign.ts`, `BALANCE.campaign`):
+- You deploy however you picked in the menu (infantry, tank, plane, helicopter, paratroopers, glider, sniper or navy); on Normandy only infantry and tanks come in by landing craft. A sea choice on a map without a sea goes in on foot.
 - Win a battle to move on. Lose and you fight the same battle again, weaker.
 - Losses carry over. Every man of your squad killed costs a slot in the next battle, down to 2. Each victory brings one replacement.
 - Every man your side has lost trims its starting tickets by 0.4%, down to half.
